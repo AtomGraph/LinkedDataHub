@@ -82,6 +82,9 @@ public class CreateAuthorization extends BaseCommand
     @Option(names = "--write", description = "Grant acl:Write mode")
     private boolean write;
 
+    @Option(names = "--if-absent", description = "Succeed without writing when a document already exists at the URI, leaving it as it is (like mkdir -p); without it, an existing document fails the command")
+    private boolean ifAbsent;
+
     @Override
     public Integer call() throws Exception
     {
@@ -100,7 +103,7 @@ public class CreateAuthorization extends BaseCommand
         if (read) modes.add(ACL.Read);
         if (write) modes.add(ACL.Write);
 
-        put(getClient(), doc, Acl.authorization(doc, uri, label, comment, agents, agentClasses, agentGroups, to, below, toAllIn, modes));
+        create(getClient(), doc, Acl.authorization(doc, uri, label, comment, agents, agentClasses, agentGroups, to, below, toAllIn, modes), ifAbsent);
         print(doc);
 
         return 0;

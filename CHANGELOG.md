@@ -1,8 +1,16 @@
 ## [Unreleased]
+### Migration
+- `ldh admin acl create group|authorization` and `ldh admin ontologies create ontology` only create: a document already at the URI fails the command instead of being replaced; scripts that re-run them pass `--if-absent`
+
 ### Added
 - `ldh get --timemap` and `--timegate` follow the `Link` the document advertises, and `--timegate` waits as a `503` with `Retry-After` asks
+- `ldh put|post|patch|delete --if-match ETAG` writes against a state read earlier (a change since is refused `412`), and `ldh put --create-only` only creates, as a Web-Algebra plan's writes are conditional on what the plan read
+- `ldh admin acl create group|authorization` and `ldh admin ontologies create ontology` take `--if-absent`
 
 ### Changed
+- `ldh add xhtml-block` and `ldh add object-block` are one `PATCH` the server evaluates, appending the block at the next free position, where they read the document and posted: two blocks added at once no longer take one position
+- `ldh import csv|rdf` upload the file, then write the query and the import in one request, and `ldh admin ontologies import --source` writes the vocabulary and its constructors in one request: a failure no longer leaves part of them; `--file` replaces the namespace document only if it is still the one read
+- `ldh delete` of a document already gone succeeds
 - A TimeGate asked for a document whose latest change is still being committed answers `503` with `Retry-After` (a second per commit queued on its branch, up to a minute) instead of redirecting to the version before it, and `500` when that commit failed; dataspaces without versioning answer as before
 
 ## [6.4.0] - 2026-11-02

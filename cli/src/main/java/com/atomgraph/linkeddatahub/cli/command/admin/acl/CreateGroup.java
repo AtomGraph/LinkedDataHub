@@ -54,13 +54,16 @@ public class CreateGroup extends BaseCommand
     @Option(names = "--member", required = true, paramLabel = "MEMBER_URI", description = "URI of a group member (repeatable)")
     private List<URI> members;
 
+    @Option(names = "--if-absent", description = "Succeed without writing when a document already exists at the URI, leaving it as it is (like mkdir -p); without it, an existing document fails the command")
+    private boolean ifAbsent;
+
     @Override
     public Integer call() throws Exception
     {
         URI base = getAdminBase(baseMixin.require(getSpec()));
         URI doc = URIs.childURI(URI.create(base + "acl/groups/"), slug != null ? slug : Slugs.defaultSlug());
 
-        put(getClient(), doc, Acl.group(doc, uri, name, description, members));
+        create(getClient(), doc, Acl.group(doc, uri, name, description, members), ifAbsent);
         print(doc);
 
         return 0;
