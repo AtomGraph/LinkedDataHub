@@ -222,6 +222,9 @@ ldh add object-block --value "${container}#children" "$container"
   file, then writes the query and the import together, and `admin ontologies import --source` writes
   the vocabulary and the constructors derived from it together; `--file` replaces the namespace
   document only if it is still the one read.
+- A resource added to a document is named with `--uri`, a reference resolved against the document (`#rows`, or an
+  absolute URI), or `--fragment`, a name in it (`rows` is `#rows`, never a sibling of the document); not both. With
+  neither it is a blank node. Web-Algebra's operations take the same, as `<uri>` and `<fragment>`.
 - `post` appends to a document that exists; it never creates one (`404`). `delete` of a document
   that is already gone succeeds, saying so on stderr, so a re-run converges.
 - `post`/`put` read RDF from an optional `FILE` argument, recognizing the syntax from its

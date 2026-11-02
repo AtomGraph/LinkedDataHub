@@ -44,8 +44,11 @@ public class AddXHTMLBlock extends BaseCommand
     @Option(names = "--description", paramLabel = "DESCRIPTION", description = "Description of the block (optional)")
     private String description;
 
-    @Option(names = "--uri", paramLabel = "URI", description = "URI of the block (optional, blank node if not set)")
+    @Option(names = "--uri", paramLabel = "URI", description = "URI of the block: a reference resolved against the document, #name or absolute (optional, blank node if not set)")
     private String uri;
+
+    @Option(names = "--fragment", paramLabel = "NAME", description = "Name of the block in the document: NAME is #NAME (optional; excludes --uri)")
+    private String fragment;
 
     @Parameters(paramLabel = "TARGET_URI", description = "URI of the document")
     private URI target;
@@ -53,6 +56,7 @@ public class AddXHTMLBlock extends BaseCommand
     @Override
     public Integer call() throws Exception
     {
+        uri = com.atomgraph.linkeddatahub.cli.util.Identities.of(uri, fragment, getSpec());
         // one update the server evaluates: the block takes the next free position of the document as it is then, so no
         // read of it here can be stale (the position given to the builder is replaced)
         HttpException.checkWrite(target, getClient().patch(target, Updates.appendBlock(target, Blocks.xhtml(target, RDF.li(1), uri, value, title, description)))).close();

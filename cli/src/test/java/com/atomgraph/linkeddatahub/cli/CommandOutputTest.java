@@ -360,6 +360,25 @@ public class CommandOutputTest
     }
 
     @Test
+    public void aFragmentNamesTheBlockInTheDocumentAndExcludesAUri() throws Exception
+    {
+        try (StubServer server = new StubServer())
+        {
+            server.responds(204, "").respondsWithHeader("ETag", "\"v1\"");
+            URI target = server.baseURI().resolve("page/");
+            StringWriter out = new StringWriter(), err = new StringWriter();
+
+            assertEquals(0, commandLine(out, err).execute("add", "xhtml-block",
+                "-c", keyStorePath().toString(), "-p", "changeit", "--fragment", "intro", "--value", "<p xmlns=\"http://www.w3.org/1999/xhtml\">Hi</p>", target.toString()), err.toString());
+            assertTrue(server.getLastBody().contains("<" + target + "#intro>"), "intro is #intro in the document: " + server.getLastBody());
+
+            assertEquals(2, commandLine(out, err).execute("add", "xhtml-block",
+                "-c", keyStorePath().toString(), "-p", "changeit", "--fragment", "intro", "--uri", "#other", "--value", "<p xmlns=\"http://www.w3.org/1999/xhtml\">Hi</p>", target.toString()),
+                "a usage error: one name or the other");
+        }
+    }
+
+    @Test
     public void aBlockIsAppendedByOneUpdateTheServerEvaluates() throws Exception
     {
         try (StubServer server = new StubServer())

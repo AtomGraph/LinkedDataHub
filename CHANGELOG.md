@@ -6,6 +6,7 @@
 - `ldh get --timemap` and `--timegate` follow the `Link` the document advertises, and `--timegate` waits as a `503` with `Retry-After` asks
 - `ldh put|post|patch|delete --if-match ETAG` writes against a state read earlier (a change since is refused `412`), and `ldh put --create-only` only creates, as a Web-Algebra plan's writes are conditional on what the plan read
 - `ldh admin acl create group|authorization` and `ldh admin ontologies create ontology` take `--if-absent`
+- `--fragment NAME` beside `--uri` on the commands that add a resource to a document (`add select|construct|view|result-set-chart|generic-service|xhtml-block|object-block`): a name in the document, `NAME` being `#NAME`, never a sibling; as Web-Algebra's `<fragment>`, and `--uri` as its `<uri>`
 
 ### Changed
 - `ldh add xhtml-block` and `ldh add object-block` are one `PATCH` the server evaluates, appending the block at the next free position, where they read the document and posted: two blocks added at once no longer take one position
