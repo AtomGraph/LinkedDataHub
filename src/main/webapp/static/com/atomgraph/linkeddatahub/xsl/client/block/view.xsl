@@ -378,7 +378,7 @@ exclude-result-prefixes="#all"
 
                 <div class="head">
                     <span class="pname">
-                        <xsl:value-of select="@rdf:about"/>
+                        <xsl:value-of select="ac:label(.)"/>
                     </span>
                     <button type="button" class="clear">
                         <xsl:apply-templates select="key('resources', 'clear-facet', ldh:translations())" mode="ac:label"/>
@@ -2477,7 +2477,7 @@ exclude-result-prefixes="#all"
                         <div class="facet-pop" role="menu" aria-label="{string(button[contains-token(@class, 'facet-pill')]/span[contains-token(@class, 'pred')])}">
                             <div class="head">
                                 <span class="pname">
-                                    <xsl:value-of select="$predicate"/>
+                                    <xsl:value-of select="button[contains-token(@class, 'facet-pill')]/span[contains-token(@class, 'pred')]"/>
                                 </span>
                                 <button type="button" class="clear">
                                     <xsl:apply-templates select="key('resources', 'clear-facet', ldh:translations())" mode="ac:label"/>
