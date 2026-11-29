@@ -241,3 +241,7 @@ The ID token path is not replayed. It needs a provider's signed tokens.
   for the caller.
 - **The request body a hop carries:** whether it is forwarded, and with which media type, an empty one included. It is
   the caller's payload, not a credential or a header the model's `forwarded` decides.
+- **Which URI a read is proxied to:** `ProxyRequestFilter.describedBy` turns a read of `?uri=X&endpoint=E` into the
+  SPARQL protocol's GET of `E` with `DESCRIBE <X>`. That target then goes through `Proxy.target` and `Proxy.follow`
+  as any other: its credentials are those of `E`'s origin and the method's, its hops are followed and validated the
+  same way, and the forwarded headers are unchanged. Which target a request names is the caller's choice, as `?uri=` is.
