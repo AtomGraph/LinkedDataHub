@@ -469,4 +469,44 @@ public class ProxyRequestFilterTest
         return context;
     }
 
+    /** ?uri=X&endpoint=E: a read of X goes to E as the SPARQL protocol's GET of DESCRIBE <X>, X whole; a write goes to X. */
+    @Test
+    public void testEndpointDescribesTheResource()
+    {
+        URI resource = URI.create("https://shop.example/order/17#this");
+        UriInfo uriInfo = mock(UriInfo.class);
+        jakarta.ws.rs.core.MultivaluedMap<String, String> params = new jakarta.ws.rs.core.MultivaluedHashMap<>();
+        params.putSingle("endpoint", "https://ontop.example/sparql");
+        when(uriInfo.getQueryParameters()).thenReturn(params);
+        when(requestContext.getUriInfo()).thenReturn(uriInfo);
+        when(requestContext.getProperty(AC.uri.getURI())).thenReturn(resource);
+        when(requestContext.getMethod()).thenReturn("GET");
+
+        URI target = filter.describedBy(requestContext, resource);
+        assertEquals("ontop.example", target.getHost());
+        assertEquals("/sparql", target.getPath());
+        org.apache.jena.query.Query query = org.apache.jena.query.QueryFactory.create(
+            java.net.URLDecoder.decode(target.getRawQuery().replaceFirst("^query=", ""), StandardCharsets.UTF_8));
+        assertTrue(query.isDescribeType());
+        assertEquals(List.of(org.apache.jena.graph.NodeFactory.createURI(resource.toString())), query.getResultURIs());
+
+        when(requestContext.getMethod()).thenReturn("PUT");
+        assertEquals(resource, filter.describedBy(requestContext, resource), "a write goes to the resource");
+    }
+
+    /** Without ?endpoint=, or for a request that names no ?uri=, the target is the resource itself. */
+    @Test
+    public void testNoEndpointLeavesTheTarget()
+    {
+        URI resource = URI.create("https://example.org/resource");
+        assertEquals(resource, filter.describedBy(requestContext, resource), "no ?uri=");
+
+        UriInfo uriInfo = mock(UriInfo.class);
+        when(uriInfo.getQueryParameters()).thenReturn(new jakarta.ws.rs.core.MultivaluedHashMap<>());
+        when(requestContext.getUriInfo()).thenReturn(uriInfo);
+        when(requestContext.getProperty(AC.uri.getURI())).thenReturn(resource);
+        when(requestContext.getMethod()).thenReturn("GET");
+        assertEquals(resource, filter.describedBy(requestContext, resource), "no ?endpoint=");
+    }
+
 }

@@ -319,10 +319,11 @@ public class ProxyRequestFilter implements ContainerRequestFilter
      */
     protected URI describedBy(ContainerRequestContext requestContext, URI targetURI)
     {
-        String endpoint = requestContext.getUriInfo().getQueryParameters().getFirst(AC.endpoint.getLocalName());
-        if (endpoint == null || endpoint.isBlank()) return targetURI;
         if (requestContext.getProperty(AC.uri.getURI()) == null) return targetURI;
         if (!HttpMethod.GET.equalsIgnoreCase(requestContext.getMethod()) && !HttpMethod.HEAD.equalsIgnoreCase(requestContext.getMethod())) return targetURI;
+        if (requestContext.getUriInfo() == null || requestContext.getUriInfo().getQueryParameters() == null) return targetURI;
+        String endpoint = requestContext.getUriInfo().getQueryParameters().getFirst(AC.endpoint.getLocalName());
+        if (endpoint == null || endpoint.isBlank()) return targetURI;
 
         URI endpointURI;
         try
