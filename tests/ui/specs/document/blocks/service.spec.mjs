@@ -13,7 +13,7 @@
 // way as one that never looked - this pins which endpoint it asked.
 import { test, expect } from '../../../lib/console.mjs';
 import { goto } from '../../../lib/settle.mjs';
-import { fixtures } from '../../../lib/fixtures.mjs';
+import { fixtures, serviceEndpoint } from '../../../lib/fixtures.mjs';
 import { endUserBase } from '../../../lib/stack.mjs';
 import { mockService, things, kindCounts } from '../../../lib/service.mjs';
 import { listTitles, resultCount, counting } from '../../../lib/view.mjs';
@@ -71,6 +71,33 @@ test.describe('blocks over a query that names a service', { tag: '@owner' }, () 
         // The view wraps the query in a DESCRIBE of its first variable.
         expect(remote.some(query => /^DESCRIBE/.test(query) && /\?thing/.test(query))).toBe(true);
         expect(local.filter(isServiceQuery)).toEqual([]);
+    });
+
+    // A resource the view drew from another endpoint need not resolve (remote.example does not): its row asks the platform
+    // to have that endpoint describe it, ?uri=<thing>&endpoint=<service's endpoint>, and the page shows what it says.
+    test('a row of the view opens its resource as the service describes it', async ({ page }) => {
+        await mockService(page);
+        const thing = things.toSorted((a, b) => a.title.localeCompare(b.title))[0];
+        const described = [];
+        await page.route(url => new URL(url).searchParams.get('uri') === thing.uri, route => {
+            described.push(new URL(route.request().url()).searchParams.get('endpoint'));
+            return route.fulfill({ status: 200, contentType: 'application/rdf+xml',
+                body: '<?xml version="1.0"?>\n<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:dct="http://purl.org/dc/terms/">'
+                    + `<rdf:Description rdf:about="${thing.uri}"><dct:title>${thing.title}</dct:title></rdf:Description></rdf:RDF>` });
+        });
+        await goto(page, fixtures.serviceDocument);
+
+        const view = block(page, fixtures.serviceView);
+        await expect(listTitles(view)).toHaveText(things.map(t => t.title).toSorted(), { timeout: 30_000 });
+        const row = view.locator('a.row', { hasText: thing.title });
+        const href = new URL(await row.getAttribute('href'));
+        expect(href.searchParams.get('uri')).toBe(thing.uri);
+        expect(href.searchParams.get('endpoint'), 'the row carries the endpoint its resource came from').toBe(serviceEndpoint);
+
+        await row.click();
+        await expect(page.getByText(thing.title, { exact: true }).first()).toBeVisible({ timeout: 30_000 });
+        expect(described.length, 'the resource was asked for').toBeGreaterThan(0);
+        expect(described.every(endpoint => endpoint === serviceEndpoint), `asked with: ${described}`).toBe(true);
     });
 
     test('a chart over the query plots the service\'s results', async ({ page }) => {

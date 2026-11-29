@@ -174,6 +174,11 @@ public class ProxyRequestFilter implements ContainerRequestFilter
 
         URI targetURI = targetOpt.get();
 
+        // ?uri=X&endpoint=E: X described by the SPARQL endpoint E rather than dereferenced - a resource a view drew from
+        // another endpoint, whose URI need not resolve to anything (a virtual graph's). The read becomes the SPARQL
+        // protocol's GET of E with DESCRIBE <X>, so E is validated, delegated and followed like any other target
+        targetURI = describedBy(requestContext, targetURI);
+
         // strip #fragment (servers do not receive fragment identifiers)
         if (targetURI.getFragment() != null)
         {
@@ -301,6 +306,39 @@ public class ProxyRequestFilter implements ContainerRequestFilter
             if (log.isWarnEnabled()) log.warn("Could not dereference proxied URI: {}", targetURI, ex);
             throw new BadGatewayException(ex);
         }
+    }
+
+    /**
+     * The target a read of {@code ?uri=X&endpoint=E} goes to: the SPARQL endpoint {@code E} asked {@code DESCRIBE <X>}
+     * by the protocol's GET, with {@code X} whole, its fragment included. Any other request goes to {@code X} as it is:
+     * a request without {@code endpoint}, a write, or one proxied by an {@code lds:Dataset}.
+     *
+     * @param requestContext the current request context
+     * @param targetURI the resource the request names
+     * @return the URI to proxy to
+     */
+    protected URI describedBy(ContainerRequestContext requestContext, URI targetURI)
+    {
+        String endpoint = requestContext.getUriInfo().getQueryParameters().getFirst(AC.endpoint.getLocalName());
+        if (endpoint == null || endpoint.isBlank()) return targetURI;
+        if (requestContext.getProperty(AC.uri.getURI()) == null) return targetURI;
+        if (!HttpMethod.GET.equalsIgnoreCase(requestContext.getMethod()) && !HttpMethod.HEAD.equalsIgnoreCase(requestContext.getMethod())) return targetURI;
+
+        URI endpointURI;
+        try
+        {
+            endpointURI = new URI(endpoint);
+        }
+        catch (URISyntaxException ex)
+        {
+            throw new jakarta.ws.rs.BadRequestException("The endpoint is not a URI: " + endpoint, ex);
+        }
+        if (!endpointURI.isAbsolute()) throw new jakarta.ws.rs.BadRequestException("The endpoint is not an absolute URI: " + endpoint);
+
+        org.apache.jena.query.Query describe = new org.apache.jena.query.Query();
+        describe.setQueryDescribeType();
+        describe.addDescribeNode(org.apache.jena.graph.NodeFactory.createURI(targetURI.toString()));
+        return jakarta.ws.rs.core.UriBuilder.fromUri(endpointURI).queryParam("query", "{query}").build(describe.toString());
     }
 
     /**

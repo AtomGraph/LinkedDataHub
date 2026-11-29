@@ -1661,15 +1661,26 @@ exclude-result-prefixes="#all"
         <xsl:apply-templates select="*" mode="#current"/>
     </xsl:template>
 
+    <!-- where a result links: its document, or, for a result a view drew from another endpoint and whose URI is not
+         this origin's, the resource itself described by that endpoint (?uri=&amp;endpoint=, ProxyRequestFilter): such a
+         URI need not resolve to anything, a virtual graph's does not -->
+    <xsl:function name="ldh:result-href" as="xs:anyURI">
+        <xsl:param name="uri" as="xs:anyURI"/>
+        <xsl:param name="endpoint" as="xs:anyURI?"/>
+
+        <xsl:sequence select="if (exists($endpoint) and not(ldh:is-local($uri))) then ldh:href($uri, map{ 'endpoint': string($endpoint) }) else ldh:href(ac:document-uri($uri), map{})"/>
+    </xsl:function>
+
     <!-- a result renders as one row carrying its own label, description and type: a document is a
          document, not the thing it is about, which its own page shows. URI-named rows are the link to
          their document; blank-node rows render the same anatomy inert -->
     <xsl:template match="*[*][@rdf:about or @rdf:nodeID]" mode="ac:List" priority="0.8">
+        <xsl:param name="endpoint" as="xs:anyURI?" tunnel="yes"/>
         <li>
             <xsl:element name="{if (@rdf:about) then 'a' else 'div'}" namespace="http://www.w3.org/1999/xhtml">
                 <xsl:attribute name="class" select="'row'"/>
                 <xsl:if test="@rdf:about">
-                    <xsl:attribute name="href" select="ldh:href(ac:document-uri(xs:anyURI(@rdf:about)), map{})"/>
+                    <xsl:attribute name="href" select="ldh:result-href(xs:anyURI(@rdf:about), $endpoint)"/>
                     <xsl:attribute name="title" select="@rdf:about"/>
                 </xsl:if>
 
@@ -1739,13 +1750,14 @@ exclude-result-prefixes="#all"
     <!-- a result renders as one card carrying its own image, label and description. URI-named cards are the
          link to their document; blank-node cards render the same anatomy inert -->
     <xsl:template match="*[*][@rdf:about or @rdf:nodeID]" mode="ac:Grid" priority="0.8">
+        <xsl:param name="endpoint" as="xs:anyURI?" tunnel="yes"/>
         <xsl:variable name="pos" select="position()" as="xs:integer"/>
 
         <li>
             <xsl:element name="{if (@rdf:about) then 'a' else 'div'}" namespace="http://www.w3.org/1999/xhtml">
                 <xsl:attribute name="class" select="'card'"/>
                 <xsl:if test="@rdf:about">
-                    <xsl:attribute name="href" select="ldh:href(ac:document-uri(xs:anyURI(@rdf:about)), map{})"/>
+                    <xsl:attribute name="href" select="ldh:result-href(xs:anyURI(@rdf:about), $endpoint)"/>
                     <xsl:attribute name="title" select="@rdf:about"/>
                 </xsl:if>
 
