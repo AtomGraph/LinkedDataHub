@@ -120,11 +120,13 @@ exclude-result-prefixes="#all"
     <!-- representation-selecting query params (unlike display state such as ?mode, these select a different representation of
          the document URI) - they must survive the RDF re-fetch and every URL rebuild. ?version and ?timemap are the Memento
          roles; the SPARQL protocol's three are the same thing for an endpoint document, whose representation is the result of
-         the query it is asked - dropped, the re-fetch asks the endpoint for nothing and is answered 400 -->
+         the query it is asked - dropped, the re-fetch asks the endpoint for nothing and is answered 400; ?endpoint
+         is the endpoint a resource of another origin is described by (a row of a view over that endpoint), dropped, the
+         re-fetch dereferences a URI that may resolve to nothing -->
     <xsl:function name="ldh:representation-params" as="map(xs:string, xs:string*)">
         <xsl:param name="query-params" as="map(xs:string, xs:string*)"/>
 
-        <xsl:sequence select="map:merge(for $name in ('version', 'timemap', 'query', 'default-graph-uri', 'named-graph-uri') return if (map:contains($query-params, $name)) then map{ $name: $query-params($name) } else ())"/>
+        <xsl:sequence select="map:merge(for $name in ('version', 'timemap', 'query', 'default-graph-uri', 'named-graph-uri', 'endpoint') return if (map:contains($query-params, $name)) then map{ $name: $query-params($name) } else ())"/>
     </xsl:function>
 
     <!-- the endpoint a block queries: the one its ldh:service names, else this dataspace's own -->
