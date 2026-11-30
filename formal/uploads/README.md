@@ -152,3 +152,5 @@ workflow diffs that copy against the model's output.
 - `HEAD`, which answers as the 200 a GET without `Range` would, and the front servers' caching.
 - The authorization decision itself, which `formal/acl` models over documents; `uploadReadable` takes its answer for
   the upload's own context and for each recorded document as given.
+- Mounts: `AuthorizationFilter` decides a request for a mounted URI over its mount point, and the graph store refuses
+  to create a document under a mount point; neither reads nor writes an upload.

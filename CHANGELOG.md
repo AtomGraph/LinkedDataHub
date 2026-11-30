@@ -4,6 +4,7 @@
 - Package stylesheets pass `for-class` to platform templates, where they passed `forClass`
 - A running instance gets the indexed search by copying the end-user text index from `config/fuseki/config.ttl` and the `sd:propertyFeature` line from `config/system.trig`, restarting, and running `make reindex`
 - A running instance answers SPARQL at `/context` for everyone by adding `acl:Append` to the public context authorization (`acl/authorizations/public-context/` in the root admin dataspace), as `platform/datasets/admin.trig` now seeds it: a query is POSTed
+- A context that declares an `lds:Dataset` (`lds:prefix`, `lds:backendProxy`) declares an `lds:Mount` instead (`lds:mountPoint`, `lds:target`) and grants access to its mount point: a mounted request is now authorized
 
 ### Security
 - nginx's rate limits exempt the platform's own requests by the proxy secret in `Rate-Limit-Exempt`; a private source address no longer exempts a client
@@ -11,6 +12,7 @@
 - `PATCH /settings` refuses to change `lds:versioningRepository`
 
 ### Added
+- A view row, grid card or table row over another endpoint (a query naming its own `ldh:service`) links a resource that is none of this instance's dataspaces' to `DESCRIBE <resource>` on that endpoint, where it is described, instead of dereferencing its URI
 - `/context` answers SPARQL over the public context, as `/ns` does over the ontology: `GET ?query=`, and a query POSTed as a form or as itself; updates are refused (`405`). A view whose query's service is `/context` lists the deployment's dataspaces
 - A query federates to another dataspace - of this deployment or of another LinkedDataHub - on behalf of the agent who asked: `SERVICE <https://people.example/sparql>` reaches that endpoint as the secretary with `On-Behalf-Of` naming the agent, and the endpoint's own access control decides, as for a write the Linked Data proxy sends. The platform marks each `https` `SERVICE` IRI with the agent and the secretary's signature (`ServiceTargets`, `SERVICE_DELEGATION`, on by default); the triplestore's new LinkedDataHub module (`fuseki-module/`) checks the marker and, where the target asks for a client certificate, makes the call on the agent's behalf, and anonymously anywhere else
 - `atomgraph/linkeddatahub-fuseki`: the triplestore image with that module, built from the `fuseki` stage of the `Dockerfile` and released with the platform; the compose file builds it in place of `atomgraph/fuseki`
@@ -22,6 +24,7 @@
 - A view's facet on a string-ranged property is a case-insensitive text input (#99)
 
 ### Changed
+- `lds:Dataset` is replaced by `lds:Mount`: part of the deployment's URI space mapped onto another server's, declared in the context with `lds:mountPoint` and `lds:target`. A mount point ending in `/` maps its subtree (mount point + rest to target + rest), any other exactly its own URI; the query string passes through, and the longest mount point wins. A mounted request is authenticated and authorized like any other, by its method against the mount point, then forwarded with its headers and body to the target, reached directly; the target's status, headers and entity tag come back, and its body is streamed untouched, with no response length limit. A document is never created under a mount point (`409`). A mounted URI is accepted as a `SERVICE` target and called on the asker's behalf, so the mount's access rule decides. It is no longer a case of the `?uri=` proxy, which ran it ahead of access control and kept the request's whole path
 - A `SERVICE` clause naming an internal or loopback address, or a variable, answers `400` before the query goes out, instead of the empty result `SILENT` gave a refused call; `ALLOW_INTERNAL_URLS` does not open it, since a query's targets that are the platform's own are its dataspaces' endpoints, reached through their doors. A dataspace of this deployment named by anything but its endpoint is `400` too. An https target on the deployment's own domain (another deployment under it, such as `remote.localhost` on a local stack) is reached through the front door, not checked by the address its name has inside the network
 - `PATCH` accepts leaving a resource the document describes untyped; the document itself still needs its type
 - A container's children view lists its documents themselves: `ldh:SelectChildren` no longer selects their `foaf:primaryTopic`

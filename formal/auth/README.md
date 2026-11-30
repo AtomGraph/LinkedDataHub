@@ -40,10 +40,11 @@ formal/auth/tracks-code.sh origin/develop
 
 ## The model
 
-- **The chain (`authenticate`):** a request matched to an `lds:Dataset` is never authenticated. Otherwise the WebID
-  filter runs, then each ID token filter in turn. The first filter that sets an agent ends the chain, and so does
-  the first failure. Every failure is answered by an exception mapper (`AuthError`: `400`, a `303` to log in again,
-  `500`) or caught, which leaves the request anonymous.
+- **The chain (`authenticate`):** the WebID filter runs, then each ID token filter in turn. The first filter that sets
+  an agent ends the chain, and so does the first failure. Every request goes through it: a request for a mounted URI
+  (`lds:Mount`) is authenticated and authorized like any other, so the chain has no case for it. (It had one for
+  `lds:Dataset`, which it never authenticated, before mounts replaced it.) Every failure is answered by an exception
+  mapper (`AuthError`: `400`, a `303` to log in again, `500`) or caught, which leaves the request anonymous.
 - **The certificate:**
   - `Client-Cert` counts only on a request whose `Proxy-Secret` matches, which nginx sets.
   - Its WebID is the first subjectAltName URI, and only with an RSA key.
