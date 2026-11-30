@@ -130,3 +130,22 @@
         a:graphStore <http://fuseki:3030/end-user/> ;
         a:quadStore <http://fuseki:3030/end-user/> .
 }
+
+# mounts - a part of the deployment's URI space mapped onto another server's, authorized against the mount point.
+# The tests in mount/ read through them. An exact mount point: this URI only, onto the end-user dataset's query endpoint
+
+<urn:linkeddatahub:mounts/sparql>
+{
+    <urn:linkeddatahub:mounts/sparql> a lds:Mount ;
+        lds:mountPoint <https://localhost:4443/mounted-sparql> ;
+        lds:target <http://fuseki:3030/end-user/> .
+}
+
+# a subtree mount point: everything beneath it, the rest of the path appended to the store's root
+
+<urn:linkeddatahub:mounts/store>
+{
+    <urn:linkeddatahub:mounts/store> a lds:Mount ;
+        lds:mountPoint <https://localhost:4443/mounted/> ;
+        lds:target <http://fuseki:3030/> .
+}
