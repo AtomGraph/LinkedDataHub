@@ -17,7 +17,6 @@
 package com.atomgraph.linkeddatahub.server.filter.request;
 
 import com.atomgraph.linkeddatahub.dataspaces.model.Dataspace;
-import com.atomgraph.linkeddatahub.dataspaces.model.Dataset;
 import com.atomgraph.linkeddatahub.dataspaces.model.EndUserDataspace;
 import com.atomgraph.linkeddatahub.client.SesameProtocolClient;
 import com.atomgraph.linkeddatahub.model.Service;
@@ -55,7 +54,6 @@ public abstract class AuthenticationFilter implements ContainerRequestFilter
     
     @Inject com.atomgraph.linkeddatahub.Application system;
     @Inject jakarta.inject.Provider<Optional<com.atomgraph.linkeddatahub.dataspaces.model.Dataspace>> app;
-    @Inject jakarta.inject.Provider<Optional<com.atomgraph.linkeddatahub.dataspaces.model.Dataset>> dataset;
 
     /**
      * Returns authentication scheme ID.
@@ -98,7 +96,6 @@ public abstract class AuthenticationFilter implements ContainerRequestFilter
         if (log.isDebugEnabled()) log.debug("Authenticating request URI: {}", request.getUriInfo().getRequestUri());
 
         if (request.getSecurityContext().getUserPrincipal() != null) return; // skip filter if agent already authorized
-        if (getDataset().isPresent()) return; // skip proxied dataspaces
 
         //if (isLogoutForced(request, getScheme())) logout(getDataspace(), request);
         
@@ -192,16 +189,6 @@ public abstract class AuthenticationFilter implements ContainerRequestFilter
         return app.get();
     }
 
-    /**
-     * Currently matched dataset (optional).
-     * 
-     * @return optional dataset
-     */
-    public Optional<Dataset> getDataset()
-    {
-        return dataset.get();
-    }
-    
     /**
      * Returns system application.
      * 

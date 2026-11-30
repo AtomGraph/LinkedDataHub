@@ -98,7 +98,6 @@ public class ResponseHeadersFilterTest
         filter = new ResponseHeadersFilter();
         filter.system = system;
         filter.app = () -> Optional.of(application);
-        filter.dataset = () -> Optional.empty();
         filter.authorizationContext = () -> Optional.<AuthorizationContext>empty();
 
         headers = new MultivaluedHashMap<>();
@@ -351,6 +350,18 @@ public class ResponseHeadersFilterTest
 
         assertTrue(link().contains("<" + BASE_URI + "sparql>; rel=\"" + SD.endpoint.getURI() + "\""));
         assertTrue(link().contains("<" + APP_URI + ">; rel=\"" + LDS.dataspace.getURI() + "\""));
+    }
+
+    // a mounted URI answers with its target's hypermedia: the platform's own would point a client at the wrong endpoint
+    @Test
+    public void testDoesNotAdvertiseEndpointOnMountedResponse() throws IOException
+    {
+        when(request.getProperty(LDS.Mount.getURI())).thenReturn(Optional.of(mock(com.atomgraph.linkeddatahub.dataspaces.model.Mount.class)));
+
+        filter.filter(request, response);
+
+        assertFalse(link().contains(SD.endpoint.getURI()));
+        assertFalse(link().contains(LDS.dataspace.getURI()));
     }
 
     // the property functions the endpoint supports, as the dataspace's service declares them: the page asks a text

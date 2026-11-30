@@ -11,7 +11,6 @@
 @prefix sp:	<http://spinrdf.org/sp#> .
 @prefix spin:	<http://spinrdf.org/spin#> .
 @prefix spl:	<http://spinrdf.org/spl#> .
-@prefix void:	<http://rdfs.org/ns/void#> .
 @prefix foaf:	<http://xmlns.com/foaf/0.1/> .
 @prefix dct:	<http://purl.org/dc/terms/> .
 @prefix doap:	<http://usefulinc.com/ns/doap#> .
@@ -66,21 +65,21 @@
 :service a owl:ObjectProperty, owl:FunctionalProperty ;
     rdfs:range sd:Service ;
     rdfs:label "SPARQL service" ;
-    rdfs:comment "The service implementing SPARQL Protocol and Graph Store Protocol that backs a dataspace or a proxied dataset" ;
+    rdfs:comment "The service implementing SPARQL Protocol and Graph Store Protocol that backs a dataspace" ;
     rdfs:isDefinedBy : .
 
-:backendProxy a owl:ObjectProperty ;
-    rdfs:domain :Dataset ;
+:mountPoint a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:domain :Mount ;
     rdfs:range rdfs:Resource ;
-    rdfs:label "Backend proxy" ;
-    rdfs:comment "An intermediary server (such as cache) that proxies backend requests to service" ;
+    rdfs:label "Mount point" ;
+    rdfs:comment "The URI of this deployment a mount publishes. Ending in a slash, it maps its subtree: the mount point followed by the rest of a path maps to the target followed by the same rest. Otherwise it maps exactly that URI. The query string passes through" ;
     rdfs:isDefinedBy : .
 
-:prefix a owl:ObjectProperty ;
-    rdfs:domain :Dataset ;
+:target a owl:ObjectProperty, owl:FunctionalProperty ;
+    rdfs:domain :Mount ;
     rdfs:range rdfs:Resource ;
-    rdfs:label "Prefix" ;
-    rdfs:comment "The URL path prefix under which this dataset is proxied" ;
+    rdfs:label "Target" ;
+    rdfs:comment "The URI a mount forwards its mount point to, usually on an internal network. Its path is used: the rest of a subtree's path is appended to it" ;
     rdfs:isDefinedBy : .
 
 :public a owl:DatatypeProperty ;
@@ -106,12 +105,11 @@
 
 # CLASSES
 
-# dataset
+# mount
 
-:Dataset a rdfs:Class, owl:Class ;
-    rdfs:subClassOf void:Dataset ;
-    rdfs:label "Linked Data dataset" ;
-    rdfs:comment "An external dataset that returns RDF Linked Data, proxied under a URL path prefix of this deployment" ;
+:Mount a rdfs:Class, owl:Class ;
+    rdfs:label "Mount" ;
+    rdfs:comment "Part of this deployment's URI space mapped onto part of another server's, as a volume is mounted into a filesystem. A request for a mounted URI is authenticated and authorized against the mount point like any other, then forwarded to the target with its body streamed, never parsed. It says nothing about the protocol spoken over it. Declared by the administrator in the context, never in a dataspace" ;
     rdfs:isDefinedBy : .
 
 # dataspace
