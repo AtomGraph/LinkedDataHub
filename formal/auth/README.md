@@ -235,6 +235,9 @@ The ID token path is not replayed. It needs a provider's signed tokens.
   them as terms, and the replay sends the key as `WebIDFilter` writes it.
 - **Writes other than the account:** the agent document, the authorization and the `acl:delegates` the first login
   writes. `login` models only the triples the token path reads.
+- **Which dataspace a group belongs to:** an authorization may name a group of another dataspace of this instance,
+  whose members that dataspace's admin dataset holds; that is the ACL model's (`formal/acl`, "Not modelled"). The agent
+  this model establishes is the same input to it.
 - **The read-allowed dataspace shortcut, and what the proxy is allowed to do:** both are past authentication, and the
   ACL model's. `Proxy.lean` covers only what the proxy sends.
 - **The proxy's responses:** which body is re-serialized and which relayed, and the headers it returns, among them the

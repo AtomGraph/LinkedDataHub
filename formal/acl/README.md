@@ -191,3 +191,9 @@ The other two are facts about the platform rather than its data, and nothing a r
   whatever the request's URI beneath a subtree mount point. No document is there, so the context is the mount point's
   URI alone, and the mode is its method's (`ACCESS_MODES`): a create-only `PUT` is a `PUT`, there being nothing to
   create. The `PUT` to a document that does not exist, decided by its container, has no mount case.
+- **Groups of other dataspaces:** when the ACL query grants no authorization with the mode, `AuthorizationFilter` adds
+  the authorizations of the document that name a group another admin dataspace of this instance describes
+  (`aclGroupQuery`), for each such group the agent is a member of in that dataspace's own admin dataset, by the group's
+  own document (`groupMemberQuery`), asked once per request. The model's membership is the requesting dataspace's
+  (`FinAdmin`); read with the other dataspace's admin dataset in place of it for those groups, the decision is the same
+  one. A group of another instance is not followed.

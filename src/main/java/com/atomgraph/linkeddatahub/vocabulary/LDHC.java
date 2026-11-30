@@ -73,6 +73,12 @@ public class LDHC
     /** ACL query property */
     public static final Property aclQuery = m_model.createDataProperty( NS + "aclQuery" );
 
+    /** Query of the authorizations that name a group, whoever its members */
+    public static final Property aclGroupQuery = m_model.createDataProperty( NS + "aclGroupQuery" );
+
+    /** Query of a group's member in the group's own admin dataspace */
+    public static final Property groupMemberQuery = m_model.createDataProperty( NS + "groupMemberQuery" );
+
     /** WebID query property */
     public static final Property webIDQuery = m_model.createDataProperty( NS + "webIDQuery" );
 
