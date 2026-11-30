@@ -17,6 +17,7 @@
 package com.atomgraph.linkeddatahub.server.util;
 
 import com.atomgraph.linkeddatahub.dataspaces.model.Dataspace;
+import com.atomgraph.linkeddatahub.dataspaces.model.impl.MountImpl;
 import com.atomgraph.linkeddatahub.server.exception.InternalURLException;
 import jakarta.ws.rs.BadRequestException;
 import java.net.URI;
@@ -58,6 +59,7 @@ public class ServiceTargetsTest
 {
 
     private static final URI PEOPLE = URI.create("https://people.example/");
+    private static final URI MOUNTED = URI.create("https://people.example/services/shop-db/endpoints/1/sparql");
     private static final String AGENT = "https://admin.example/acl/agents/1/#this";
     private static final Instant NOW = Instant.parse("2026-11-22T12:00:00Z");
     private static final String HOST = "example";
@@ -83,12 +85,12 @@ public class ServiceTargetsTest
 
     private ServiceTargets anonymous()
     {
-        return new ServiceTargets(uri -> byOrigin.get(uri.resolve("/")), new URLValidator(true), HOST, null, null, Clock.fixed(NOW, ZoneOffset.UTC));
+        return new ServiceTargets(uri -> byOrigin.get(uri.resolve("/")), uri -> MountImpl.matches(MOUNTED, uri), new URLValidator(true), HOST, null, null, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     private ServiceTargets delegating()
     {
-        return new ServiceTargets(uri -> byOrigin.get(uri.resolve("/")), new URLValidator(true), HOST, AGENT, secretary.getPrivate(), Clock.fixed(NOW, ZoneOffset.UTC));
+        return new ServiceTargets(uri -> byOrigin.get(uri.resolve("/")), uri -> MountImpl.matches(MOUNTED, uri), new URLValidator(true), HOST, AGENT, secretary.getPrivate(), Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     private static List<String> targets(Query query)
@@ -186,6 +188,43 @@ public class ServiceTargetsTest
     }
 
     @Test
+    public void testAMountedURIOnADataspaceOriginIsAcceptedAndMarked()
+    {
+        // the dataspace branch would answer 400 for anything on the origin but its endpoint: mounts are decided first
+        String target = targets(delegating().rewrite(QueryFactory.create("SELECT * { SERVICE <" + MOUNTED + "> { ?s ?p ?o } }"))).get(0);
+
+        assertTrue(target.startsWith(MOUNTED + "?"), target);
+        assertEquals(AGENT, params(target).get(ServiceDelegation.ON_BEHALF_OF));
+    }
+
+    @Test
+    public void testAMountedURIWithAQueryStringIsAccepted()
+    {
+        String target = targets(anonymous().rewrite(QueryFactory.create("SELECT * { SERVICE <" + MOUNTED + "?default-graph-uri=urn:g> { ?s ?p ?o } }"))).get(0);
+
+        assertEquals(MOUNTED + "?default-graph-uri=urn:g", target);
+    }
+
+    @Test
+    public void testAMountedURIIsNotCheckedByAddress()
+    {
+        // a mount's target is internal, but the query names the mount point, which the store calls through the front door
+        URLValidator refusing = mock(URLValidator.class);
+        when(refusing.validateRemote(any())).thenThrow(new InternalURLException(MOUNTED, "127.0.0.1"));
+        ServiceTargets targets = new ServiceTargets(uri -> byOrigin.get(uri.resolve("/")), uri -> MountImpl.matches(MOUNTED, uri), refusing, HOST, null, null, Clock.fixed(NOW, ZoneOffset.UTC));
+
+        assertEquals(MOUNTED.toString(), targets(targets.rewrite(QueryFactory.create("SELECT * { SERVICE <" + MOUNTED + "> { ?s ?p ?o } }"))).get(0));
+        verify(refusing, never()).validateRemote(any());
+    }
+
+    @Test
+    public void testAnUnmountedURIBesideAMountIsStillRefused()
+    {
+        assertThrows(BadRequestException.class,
+            () -> delegating().rewrite(QueryFactory.create("SELECT * { SERVICE <" + MOUNTED + "/x> { ?s ?p ?o } }")));
+    }
+
+    @Test
     public void testAVariableTargetIsRefused()
     {
         assertThrows(BadRequestException.class,
@@ -209,7 +248,7 @@ public class ServiceTargetsTest
         // here; the store reaches it through the deployment's front door, never at that address
         URLValidator refusing = mock(URLValidator.class);
         when(refusing.validateRemote(any())).thenThrow(new InternalURLException(URI.create("https://remote.example/"), "127.0.0.1"));
-        ServiceTargets targets = new ServiceTargets(uri -> byOrigin.get(uri.resolve("/")), refusing, HOST, AGENT, secretary.getPrivate(), Clock.fixed(NOW, ZoneOffset.UTC));
+        ServiceTargets targets = new ServiceTargets(uri -> byOrigin.get(uri.resolve("/")), uri -> MountImpl.matches(MOUNTED, uri), refusing, HOST, AGENT, secretary.getPrivate(), Clock.fixed(NOW, ZoneOffset.UTC));
 
         String target = targets(targets.rewrite(QueryFactory.create("SELECT * { SERVICE <https://remote.example:4443/sparql> { ?s ?p ?o } }"))).get(0);
 
@@ -223,7 +262,7 @@ public class ServiceTargetsTest
         // the store would call it itself, at whatever address the name has there
         URLValidator refusing = mock(URLValidator.class);
         when(refusing.validateRemote(any())).thenThrow(new InternalURLException(URI.create("http://admin.example:3030/"), "127.0.0.1"));
-        ServiceTargets targets = new ServiceTargets(uri -> byOrigin.get(uri.resolve("/")), refusing, HOST, AGENT, secretary.getPrivate(), Clock.fixed(NOW, ZoneOffset.UTC));
+        ServiceTargets targets = new ServiceTargets(uri -> byOrigin.get(uri.resolve("/")), uri -> MountImpl.matches(MOUNTED, uri), refusing, HOST, AGENT, secretary.getPrivate(), Clock.fixed(NOW, ZoneOffset.UTC));
 
         assertThrows(InternalURLException.class,
             () -> targets.rewrite(QueryFactory.create("SELECT * { SERVICE <http://admin.example:3030/admin/> { ?s ?p ?o } }")));
