@@ -16,7 +16,8 @@ import { goto } from '../../../lib/settle.mjs';
 import { fixtures } from '../../../lib/fixtures.mjs';
 import { endUserBase } from '../../../lib/stack.mjs';
 import { mockService, things, kindCounts } from '../../../lib/service.mjs';
-import { listTitles, resultCount, counting } from '../../../lib/view.mjs';
+import { serviceEndpoint } from '../../../lib/fixtures.mjs';
+import { listRows, listTitles, resultCount, counting } from '../../../lib/view.mjs';
 import { chartBlock, canvas } from '../../../lib/chart.mjs';
 
 const block = (page, about) => page.locator(`div.block.ldh-block[about="${about}"]`);
@@ -71,6 +72,31 @@ test.describe('blocks over a query that names a service', { tag: '@owner' }, () 
         // The view wraps the query in a DESCRIBE of its first variable.
         expect(remote.some(query => /^DESCRIBE/.test(query) && /\?thing/.test(query))).toBe(true);
         expect(local.filter(isServiceQuery)).toEqual([]);
+    });
+
+    // The service's resources have no document in this instance: a row opens one as a DESCRIBE on the endpoint
+    // the view read it from, which is where it is described, rather than dereferencing its URI
+    test('a row of the view opens DESCRIBE on the view\'s endpoint', async ({ page }) => {
+        const remote = await mockService(page);
+        await goto(page, fixtures.serviceDocument);
+
+        const view = block(page, fixtures.serviceView);
+        await expect(listTitles(view)).toHaveText(things.map(t => t.title).toSorted(), { timeout: 30_000 });
+
+        const thing = things[0];
+        const describe = `DESCRIBE <${thing.uri}>`;
+        const row = listRows(view).filter({ hasText: thing.title });
+        const target = new URL(new URL(await row.getAttribute('href'), endUserBase).searchParams.get('uri'));
+        expect(target.origin + target.pathname).toBe(serviceEndpoint);
+        expect(target.searchParams.get('query')).toBe(describe);
+
+        await row.click();
+        await expect.poll(() => remote.includes(describe), { timeout: 30_000 }).toBe(true);
+        // the page now addresses the DESCRIBE, through the proxy as any resource of another origin
+        await expect.poll(() => {
+            const opened = new URL(page.url()).searchParams.get('uri');
+            return opened && new URL(opened).searchParams.get('query');
+        }).toBe(describe);
     });
 
     test('a chart over the query plots the service\'s results', async ({ page }) => {
