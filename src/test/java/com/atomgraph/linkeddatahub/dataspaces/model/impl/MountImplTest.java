@@ -41,6 +41,11 @@ public class MountImplTest
     private static final URI SUBTREE = URI.create("https://ops.example.com/archive/");
     private static final URI SUBTREE_TARGET = URI.create("http://archive:8080/data/");
 
+    static
+    {
+        org.apache.jena.sys.JenaSystem.init(); // before BuiltinPersonalities, whose static initializer otherwise starts Jena out of order
+    }
+
     @BeforeAll
     public static void personality()
     {
