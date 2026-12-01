@@ -67,3 +67,40 @@
         a:graphStore <http://fuseki:3030/end-user/> ;
         a:quadStore <http://fuseki:3030/end-user/> .
 }
+
+# PlantConnectome admin
+
+<urn:linkeddatahub:apps/plantconnectome/admin>
+{
+    <urn:linkeddatahub:apps/plantconnectome/admin> a lds:AdminDataspace ;
+        lds:service <urn:linkeddatahub:services/plantconnectome/admin> .
+}
+
+<urn:linkeddatahub:services/plantconnectome/admin>
+{
+    <urn:linkeddatahub:services/plantconnectome/admin> a sd:Service ;
+        dct:title "PlantConnectome admin service" ;
+        sd:supportedLanguage sd:SPARQL11Query, sd:SPARQL11Update ;
+        sd:endpoint <http://fuseki:3030/plantconnectome.admin/> ;
+        a:graphStore <http://fuseki:3030/plantconnectome.admin/> ;
+        a:quadStore <http://fuseki:3030/plantconnectome.admin/> .
+}
+
+# PlantConnectome end-user
+
+<urn:linkeddatahub:apps/plantconnectome/end-user>
+{
+    <urn:linkeddatahub:apps/plantconnectome/end-user> a lds:EndUserDataspace ;
+        lds:service <urn:linkeddatahub:services/plantconnectome/end-user> .
+}
+
+<urn:linkeddatahub:services/plantconnectome/end-user>
+{
+    <urn:linkeddatahub:services/plantconnectome/end-user> a sd:Service ;
+        dct:title "PlantConnectome service" ;
+        sd:supportedLanguage sd:SPARQL11Query, sd:SPARQL11Update ;
+        sd:propertyFeature <http://jena.apache.org/text#query> ;
+        sd:endpoint <http://fuseki:3030/plantconnectome.end-user/> ;
+        a:graphStore <http://fuseki:3030/plantconnectome.end-user/> ;
+        a:quadStore <http://fuseki:3030/plantconnectome.end-user/> .
+}

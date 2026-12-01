@@ -29,3 +29,26 @@
         lds:public true .
 
 }
+
+# PlantConnectome admin
+
+<urn:linkeddatahub:apps/plantconnectome/admin>
+{
+    <urn:linkeddatahub:apps/plantconnectome/admin> a lds:Dataspace ;
+        dct:title "PlantConnectome admin" ;
+        lds:origin <https://admin.plantconnectome.localhost:4443> ;
+        lds:ontology <https://w3id.org/atomgraph/linkeddatahub/admin#> ;
+        ac:stylesheet <https://admin.plantconnectome.localhost:4443/static/xsl/admin/layout.xsl> .
+}
+
+# PlantConnectome end-user
+
+<urn:linkeddatahub:apps/plantconnectome/end-user>
+{
+    <urn:linkeddatahub:apps/plantconnectome/end-user> a lds:Dataspace ;
+        dct:title "PlantConnectome" ;
+        lds:origin <https://plantconnectome.localhost:4443> ;
+        lds:ontology <https://plantconnectome.localhost:4443/ns#> ;
+        ac:stylesheet <https://plantconnectome.localhost:4443/static/xsl/layout.xsl> ;
+        lds:public true .
+}
