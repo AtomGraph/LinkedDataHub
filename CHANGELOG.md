@@ -4,6 +4,7 @@
 - Package stylesheets pass `for-class` to platform templates, where they passed `forClass`
 - Indexed search on a running instance: copy the text index (`config/fuseki/config.ttl`) and `sd:propertyFeature` (`config/system.trig`), restart, `make reindex`
 - SPARQL at `/context` needs `acl:Append` on the root admin's public context authorization, as `platform/datasets/admin.trig` now seeds it
+- `ldh admin create group|authorization|ontology` only create, failing on an existing document; scripts that re-run them pass `--if-absent`
 
 ### Security
 - nginx's rate limits exempt the platform's requests by the proxy secret in `Rate-Limit-Exempt`, where a private address used to
@@ -21,6 +22,8 @@
 - A SELECT chart drawn as a Table pages its rows with the view's pager (#219)
 - A view's facet on a string-ranged property is a case-insensitive text input (#99)
 - The `PROV` vocabulary gains activity and agent terms (`used`, `wasAssociatedWith`, `actedOnBehalfOf`, `SoftwareAgent`, `Plan`, …)
+- `ldh put|post|patch|delete --if-match ETAG` write against a state read earlier (`412` if it changed), and `ldh put --create-only` only creates
+- `--fragment NAME` beside `--uri` on the `add` commands names the new resource `#NAME` in the document, as Web-Algebra's `<fragment>`
 
 ### Changed
 - A `SERVICE` naming an internal address or a variable answers `400`, even with `ALLOW_INTERNAL_URLS`; a local dataspace is reached by its endpoint
@@ -31,6 +34,9 @@
 - The `ldh` plugin's dataset skill chunks multi-million-row CSVs, keeps mappings to standard SPARQL 1.1, and runs `arq` from Jena 6.3
 - The assistant sends the dataspace context with a question, so a question spanning dataspaces can be planned
 - Web-Client dependency bumped to 6.1.2, Core to 5.1.1
+- `ldh add xhtml-block|object-block` append with one `PATCH` the server evaluates, so two blocks added at once no longer share a position
+- `ldh import csv|rdf` and `ldh admin import ontology --source` write in one request; `--file` replaces the document only if it is still the one read
+- `ldh delete` of a document already gone succeeds
 
 ### Fixed
 - The assistant's long queries are POSTed, where a GET with the forwarded client certificate overflowed Tomcat's header limit (`400`)

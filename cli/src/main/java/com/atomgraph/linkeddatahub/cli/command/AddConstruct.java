@@ -45,8 +45,11 @@ public class AddConstruct extends BaseCommand
     @Option(names = "--description", paramLabel = "DESCRIPTION", description = "Description of the query (optional)")
     private String description;
 
-    @Option(names = "--uri", paramLabel = "URI", description = "URI of the query (optional, blank node if not set)")
+    @Option(names = "--uri", paramLabel = "URI", description = "URI of the query: a reference resolved against the document, #name or absolute (optional, blank node if not set)")
     private String uri;
+
+    @Option(names = "--fragment", paramLabel = "NAME", description = "Name of the query in the document: NAME is #NAME (optional; excludes --uri)")
+    private String fragment;
 
     @Option(names = "--service", paramLabel = "SERVICE_URI", description = "URI of the SPARQL service (optional)")
     private URI service;
@@ -57,6 +60,7 @@ public class AddConstruct extends BaseCommand
     @Override
     public Integer call() throws Exception
     {
+        uri = com.atomgraph.linkeddatahub.cli.util.Identities.of(uri, fragment, getSpec());
         core(getClient(), target, uri, title, Files.readString(queryFile), service, description);
         print(target);
 
