@@ -62,6 +62,7 @@
 - An empty write through the Linked Data proxy keeps its `Content-Type` and gets `204`
 - An upstream failure's `502` carries a description with its message
 - A view's paging, counting and mapping keep a subquery's own `LIMIT` and `OFFSET`
+- A facet popover's header names the predicate by its label, where it showed the URI (#588)
 
 ## [6.5.2] - 2026-11-12
 ### Fixed
