@@ -318,6 +318,9 @@ WHERE
                     <xsl:if test="$endpoint">
                         <ixsl:set-property name="endpoint" select="$endpoint" object="ixsl:get(ixsl:window(), 'LinkedDataHub')"/>
                     </xsl:if>
+                    <!-- the property functions that endpoint supports, one Link each beside it: the search asks a text index where
+                         they name one. Read here, with the endpoint, and stamped on the pane the same way -->
+                    <xsl:variable name="property-features" select="ldh:link-targets(?headers?link, '&sd;propertyFeature')" as="xs:anyURI*"/>
                     <!-- store application URI from Link header -->
                     <xsl:variable name="application" select="ldh:link-targets(?headers?link, '&lds;dataspace')[1]" as="xs:anyURI?"/>
                     <xsl:if test="$application">
@@ -411,6 +414,9 @@ WHERE
                                 <xsl:for-each select="$reuse-pane">
                                     <ixsl:set-attribute name="data-acl-modes" select="string-join($acl-modes, ' ')" object="."/>
                                     <ixsl:set-attribute name="data-mode" select="string($mode)" object="."/>
+                                    <!-- the server-rendered pane learns its endpoint's property functions here, from the response that
+                                         the client fetched for it: the server stamps the endpoint alone -->
+                                    <ixsl:set-attribute name="data-property-features" select="string-join($property-features, ' ')" object="."/>
                                 </xsl:for-each>
 
                                 <!-- sync the corresponding tab <li> to the new doc URI; data-uri keys downstream lookups -->
@@ -437,6 +443,7 @@ WHERE
                                         <xsl:with-param name="mode" select="$mode"/>
                                         <xsl:with-param name="base" select="$tab-base"/>
                                         <xsl:with-param name="endpoint" select="$endpoint"/>
+                                        <xsl:with-param name="property-features" select="$property-features"/>
                                         <xsl:with-param name="application" select="$application"/>
                                         <xsl:with-param name="acl-modes" select="$acl-modes"/>
                                         <xsl:with-param name="about" select="$doc-uri"/>
@@ -524,8 +531,10 @@ WHERE
                      when the Linked Data proxy is disabled and 406 for an HTML page carrying no JSON-LD, and relays the
                      origin's own error, e.g. a 500 from a site that fails on an RDF Accept but serves the page to a browser.
                      Opened without the user activation of a click (it expired during the request, or the page loaded with
-                     ?uri= in the address bar) the popup is blocked, and the window navigates there itself -->
-                <xsl:when test="?status ge 400 and not(?status = (401, 403, 429)) and not(starts-with($doc-uri, lds:origin(ldh:request-uri())))">
+                     ?uri= in the address bar) the popup is blocked, and the window navigates there itself.
+                     Only an http(s) document is opened: ?uri= is anyone's to set, and a javascript: URL opened here would run
+                     in this origin. Any other scheme renders its error in the pane -->
+                <xsl:when test="?status ge 400 and not(?status = (401, 403, 429)) and matches($doc-uri, '^https?://') and not(starts-with($doc-uri, lds:origin(ldh:request-uri())))">
                     <xsl:variable name="href" select="$doc-uri || (if ($fragment) then '#' || $fragment else '')" as="xs:string"/>
                     <!-- ldh:DocumentNavigate pushed an entry for this document before requesting it, and pointed the address bar
                          and the active pane at it: the entry that stands for it is the one to step back from, not to leave behind -->

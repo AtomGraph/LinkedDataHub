@@ -1,18 +1,126 @@
-## [Unreleased]
+## [6.6.0] - 2026-12-01
 ### Migration
-- `ldh admin acl create group|authorization` and `ldh admin ontologies create ontology` only create: a document already at the URI fails the command instead of being replaced; scripts that re-run them pass `--if-absent`
+- A deployment on a stock Fuseki sets `SERVICE_DELEGATION=false`, since only the LinkedDataHub triplestore handles the delegation marker
+- Package stylesheets pass `for-class` to platform templates, where they passed `forClass`
+- Indexed search on a running instance: copy the text index (`config/fuseki/config.ttl`) and `sd:propertyFeature` (`config/system.trig`), restart, `make reindex`
+- SPARQL at `/context` needs `acl:Append` on the root admin's public context authorization, as `platform/datasets/admin.trig` now seeds it
+- `ldh admin create group|authorization|ontology` only create, failing on an existing document; scripts that re-run them pass `--if-absent`
+
+### Security
+- nginx's rate limits exempt the platform's requests by the proxy secret in `Rate-Limit-Exempt`, where a private address used to
+- `PATCH /settings` refuses to change a dataspace's `lds:origin` or `lds:service` (`422`)
+- `PATCH /settings` refuses to change `lds:versioningRepository`
 
 ### Added
-- `ldh get --timemap` and `--timegate` follow the `Link` the document advertises, and `--timegate` waits as a `503` with `Retry-After` asks
-- `ldh put|post|patch|delete --if-match ETAG` writes against a state read earlier (a change since is refused `412`), and `ldh put --create-only` only creates, as a Web-Algebra plan's writes are conditional on what the plan read
-- `ldh admin acl create group|authorization` and `ldh admin ontologies create ontology` take `--if-absent`
-- `--fragment NAME` beside `--uri` on the commands that add a resource to a document (`add select|construct|view|result-set-chart|generic-service|xhtml-block|object-block`): a name in the document, `NAME` being `#NAME`, never a sibling; as Web-Algebra's `<fragment>`, and `--uri` as its `<uri>`
+- `/context` answers SPARQL over the public context (`GET ?query=` or POST; updates `405`), so a view can list the deployment's dataspaces
+- `SERVICE` federates to another dataspace, local or remote, on behalf of the asking agent, whose access the target decides (`SERVICE_DELEGATION`)
+- `atomgraph/linkeddatahub-fuseki`: the triplestore image with the delegation module (`fuseki-module/`), built and released with the platform
+- The search box queries a text index where the dataspace's service declares `sd:propertyFeature text:query`, and a regex elsewhere (#549)
+- `make reindex` rebuilds a dataset's search index after a bulk load, and `make load` runs it
+- A view's Create opens one form for the new document (container, title, description) above the entity
+- Create > Item and Create > Container prefill the container or parent with the current page, changeable through a lookup
+- A SELECT chart drawn as a Table pages its rows with the view's pager (#219)
+- A view's facet on a string-ranged property is a case-insensitive text input (#99)
+- The `PROV` vocabulary gains activity and agent terms (`used`, `wasAssociatedWith`, `actedOnBehalfOf`, `SoftwareAgent`, `Plan`, …)
+- `ldh put|post|patch|delete --if-match ETAG` write against a state read earlier (`412` if it changed), and `ldh put --create-only` only creates
+- `--fragment NAME` beside `--uri` on the `add` commands names the new resource `#NAME` in the document, as Web-Algebra's `<fragment>`
 
 ### Changed
-- `ldh add xhtml-block` and `ldh add object-block` are one `PATCH` the server evaluates, appending the block at the next free position, where they read the document and posted: two blocks added at once no longer take one position
-- `ldh import csv|rdf` upload the file, then write the query and the import in one request, and `ldh admin ontologies import --source` writes the vocabulary and its constructors in one request: a failure no longer leaves part of them; `--file` replaces the namespace document only if it is still the one read
+- A `SERVICE` naming an internal address or a variable answers `400`, even with `ALLOW_INTERNAL_URLS`; a local dataspace is reached by its endpoint
+- `PATCH` accepts leaving a resource the document describes untyped; the document itself still needs its type
+- A container's children view lists its documents themselves: `ldh:SelectChildren` no longer selects their `foaf:primaryTopic`
+- The stylesheets' `forClass` parameter, variable and context key are renamed `for-class`
+- The `ldh` plugin's skills show how to check a type's property views without a browser
+- The `ldh` plugin's dataset skill chunks multi-million-row CSVs, keeps mappings to standard SPARQL 1.1, and runs `arq` from Jena 6.3
+- The assistant sends the dataspace context with a question, so a question spanning dataspaces can be planned
+- Web-Client dependency bumped to 6.1.2, Core to 5.1.1
+- `ldh add xhtml-block|object-block` append with one `PATCH` the server evaluates, so two blocks added at once no longer share a position
+- `ldh import csv|rdf` and `ldh admin import ontology --source` write in one request; `--file` replaces the document only if it is still the one read
 - `ldh delete` of a document already gone succeeds
+
+### Fixed
+- The assistant's long queries are POSTed, where a GET with the forwarded client certificate overflowed Tomcat's header limit (`400`)
+- A resource header's type chips are centred on its title
+- A property's views show on every class its `owl:unionOf` domain or range names
+- The settings dialog keeps package imports its catalog does not list
+- An empty concept scheme can get its first concept
+- A view's Create form refused on save keeps everything typed into it
+- The bootstrap's graph-by-graph load (QLever) sends N-Triples again, with Jena tools upgraded to 6.3.0 (#272)
+- A class-restricted lookup binds its classes with `VALUES` and applies its 100-result limit: 30 s drops to under a second on 15M quads
+- A linked value added from the property picker is looked up among its constructor's class
+- A value can be added to a resource of more than one class
+- A lookup's panel stays under its field on a CSS-zoomed page
+- The language field of a value in a modal is shown whole
+- A lookup across two classes shows a tag per class
+- A type can be added to a resource that has none
+- A type added in a form starts as an empty lookup
+- A type picked for an existing resource is added to it, keeping the resource and its values
+- A paged view's status counts its rows correctly
+- A dataspace described after startup is versioned when its description says so
+- A row saved in place keeps its properties' ontology labels
+- The assistant waits up to 10 minutes for a plan, where nginx cut it at 120 s
+- An empty write through the Linked Data proxy keeps its `Content-Type` and gets `204`
+- An upstream failure's `502` carries a description with its message
+- A view's paging, counting and mapping keep a subquery's own `LIMIT` and `OFFSET`
+
+## [6.5.2] - 2026-11-12
+### Fixed
+- The `ldh` plugin's app skill holds no shell interpreter line, which the plugin directory reads as an inline shell snippet
+
+## [6.5.1] - 2026-11-12
+### Fixed
+- The `ldh` plugin ships no hook, which the plugin directory refuses: its skills pass the base and certificate settings to `ldh`, and the password comes from `LDH_CERT_PASSWORD` in the user's environment
+
+## [6.5.0] - 2026-11-12
+### Migration
+- Run `make secrets` before `make up`: the stack needs `FUSEKI_ADMIN_PASSWORD` in `.env` for Fuseki's admin API (#531)
+
+### Added
+- Fuseki's admin API is on: `POST /$/datasets` creates a dataset at runtime and `DELETE /$/datasets/<name>` removes one, for the administrator only (`FUSEKI_ADMIN_PASSWORD` in `.env`, which `make secrets` writes); a dataset per dataspace can be made without editing `config.ttl` and restarting. Created datasets live under `./fuseki/run`
+- `ldh get --timemap` and `--timegate` follow the `Link` the document advertises, and `--timegate` waits as a `503` with `Retry-After` asks
+- What the stylesheets put into a page from data someone else controls is formalised in Lean (`formal/xslt/`): XML literals, the assistant's answer, the bootstrap script and a server-side `document()`, with the rendering rules and the editor's canonical form replayed against the stylesheets
+- Uploads are formalised in Lean (`formal/uploads/`): the upload folder under the graph store's writes, what an upload is described and authorized by, and how it is served, replayed against the server and against `ByteRange.parse`
+- `VARNISH_FRONTEND_STORAGE`, `VARNISH_ADMIN_STORAGE` and `VARNISH_END_USER_STORAGE` size each Varnish's main store, so a deployment can fit it under the service's `mem_limit`
+
+### Changed
+- A service of a dataspace added to the descriptions after the platform started (through the context accessor, as `PATCH /settings` changes its own) gets its context on first use instead of a `NullPointerException`; a dataspace description change through `updateApp` makes its services' contexts anew. For an extension: a `ContextPersistenceProvider` found by `ServiceLoader` supplies where the descriptions come from and where a change is kept (the files when there is none, a refusal to start when there are several), `createServiceContext` and `forgetServiceContext` are protected, the backend proxies have getters, and `reloadContext()` reads the descriptions from their persistence again (`ContextEndpointAccessor.reload()`) and makes the contexts of the services whose description changed anew, as a replica does to see a change another made to a persistence they share
+- Agents are created only in the root dataspace's admin, the one holding the secretary's WebID, so an agent URI outlives any other dataspace and no other dataspace's owner can rewrite it: sign-up on another dataspace's admin redirects there (`303`), and a first OAuth login on any dataspace creates the account and agent there. An OAuth login is then recognised on every dataspace of the instance as the same agent, as a WebID certificate already is. Agents and accounts made in other dataspaces before stay where they are and keep working there; nothing is migrated
 - A TimeGate asked for a document whose latest change is still being committed answers `503` with `Retry-After` (a second per commit queued on its branch, up to a minute) instead of redirecting to the version before it, and `500` when that commit failed; dataspaces without versioning answer as before
+- With `ENABLE_LINKED_DATA_PROXY=false`, `?uri=` naming anything other than one of the instance's dataspaces or a mapped document answers `403` for browsers too, instead of rendering the app shell; each distinct `?uri=` had been an uncached server-side render
+- The platform's JVM exits on an `OutOfMemoryError`, and the `linkeddatahub` service restarts `on-failure`; before, the JVM could lose Tomcat's acceptor and poller threads and stay up answering nothing
+- A dataspace counts as seeded only once all its seed uploads have succeeded (the `based-datasets/<app>/.seeded` marker, written last); before, the marker was the folder created before the first upload, so a seed that failed partway was never retried
+- The `ldh` plugin asks for its base, certificate and password when enabled (`userConfig`)
+- The image downloads Jena from Maven Central instead of `archive.apache.org`, which reset connections under load
+- `make sef` finds a deployment's image whatever it's named, takes `SEF_IMAGE` first and keeps stylesheet subpaths; `make public` finds `ldh` on `PATH`
+
+### Removed
+- The Northwind Traders demo dataspace from the default config
+
+### Fixed
+- The server certificate `bin/server-cert-gen.sh` makes names every subdomain of the host (`*.HOST`) beside the host, so `admin.HOST` and every other dataspace's origin pass name checks; it named the host only
+- A SPARQL result under the `/sparql` endpoint's limit is no longer cut short when the Varnish store of SPARQL results is full: the store may evict up to 1000 cached results to make room for it (`nuke_limit`), not 50
+- The `/sparql` endpoint answers `502` for a result the store's response cut short, instead of `200` with the rows that had arrived
+- `ldh admin import ontology --source` imports from a LinkedDataHub document, such as a vocabulary vendored into the dataspace: it leaves the source document's `sioc:has_parent` and `sioc:has_container` out of the import, which the admin application refused with `422`
+- A write refused with `422` for the document hierarchy, the `PATCH` update form or an access request answers with the RDF description of the error, its message as `dct:title`, instead of the servlet container's empty error page
+- `ldh admin create ontology` without `--uri`, which writes a blank node ontology, succeeds instead of failing with `500`
+- A write whose `Origin` is not the dataspace's `lds:origin` answers `403`: a page on another site could submit a form that wrote as the agent, since the browser presents the client certificate to any site's request. Requests without `Origin` (the CLI, Web-Algebra) are unaffected
+- A write through the Linked Data proxy to another LinkedDataHub instance is delegated again, with the platform's certificate and `On-Behalf-Of` naming the caller, so the target's access control decides on the caller: since 6.2.4 it went out anonymous and was refused with `403`, which broke "Add data" to a foreign document. Reads of other origins stay anonymous, including the `GET` a write continues as after a `303 See Other`, and the ID token still goes to this instance's dataspaces only. That `GET` is now sent at all: a proxied write answered with `303` failed with `502`, the redirect hop asking the request again for the body the first hop had consumed
+- A chart attached to a property (`ldh:view`, `ldh:inverseView`) is queried about the page's resource, as a view is, instead of its own block, which matched nothing
+- The front Varnish doesn't cache a `no-store` response, such as a TimeGate redirect: it was cached for a day
+
+### Security
+- A body the Linked Data proxy relays byte for byte, a non-RDF file or an error page, is served with `Content-Security-Policy: default-src 'none'; sandbox`, as an upload is on its own origin: it carried no policy, so a file proxied from another origin was served as this origin's content, unsandboxed. Found by the uploads replay through the proxy (`tests/http/formal/uploads-conformance-proxied.sh`)
+- A `?uri=` that is not `http(s)` is refused with `400`, and the client opens only an `http(s)` document the proxy could not fetch: a link with `?uri=javascript:…` ran its script on the dataspace's origin. Found by the client model, `formal/client/`, which proves the window is sent to `http(s)` URLs only
+- On a proxied document, the assistant's requests stay on the page's origin, and the ontology import's query and the namespace `clear` go through the proxy: a proxied document naming an `lds:dataspace` sent them to its own origin
+- A version restore on a proxied document writes that document, through the proxy, and reads its access modes, TimeMap and version the same way: it wrote the remote's version over the dataspace's root
+- A first OAuth login links its account to an existing agent by email only when the provider verified the address (`email_verified`), and an unverified address is not stored as the new agent's `foaf:mbox`: an address the provider had not verified took over the agent whose mailbox it was. Google's boolean claims reach the login, `email_verified` among them. Found by the authentication model, `formal/auth/`
+- The ID token cache is kept per dataspace: a token used on one dataspace authenticated on another whose admin dataset has no account for it, until the token expired
+- An XML literal renders without what would run on the page: scripts in any namespace, event handlers, a frame's `srcdoc`, and `javascript:`, `vbscript:` and non-image `data:` URLs, read as the browser reads them. A literal written straight to the graph store or imported never passed through the editor's canonical form, and one in a proxied document ran on the proxying dataspace's origin; the editor's live region copied the literal in as it was too, so a handler ran when the editor opened
+- The editor's canonical form takes out a script in any namespace and reads a URL's scheme as the browser does, on an SVG link's `xlink:href` too: it kept `svg:script`, `java&#9;script:` and `xlink:href="javascript:…"` (RDFa-Editor)
+- A server-side `document()` or `doc-available()` of a URI that is not `http(s)` reads an empty document: Saxon opened it itself, so a stored `file:` URI read the server's file when the page looked up its label, and `jar:http:` fetched directly, past the egress proxy
+- An upload is served with the media type it was first uploaded with, which the platform records beside the bytes (`uploads/.types/`): it was a pick among the `dct:format` values any document stated of the file
+- An upload is readable by whoever may read a document it was uploaded into, which the platform records beside the bytes (`uploads/.documents/`): a grant on a document did not reach the files uploaded into it, and only the `nfo:FileDataObject` class grant did
+- An upload's entity tag is the digest its URI is named by: it was read from the upload's description, which every document's graph adds to, so a writer of any document could state another `foaf:sha1` of someone's upload and make its tag a pick between the two
 
 ## [6.4.0] - 2026-11-02
 ### Migration

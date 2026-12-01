@@ -17,6 +17,8 @@
 }
 
 # root admin - service description
+# a:quadStore is optional and read only by the bootstrap, which loads the seed datasets into it as N-Quads in one request;
+# leave it out for a store that takes neither TriG nor N-Quads (QLever), and the bootstrap loads graph by graph into a:graphStore
 
 <urn:linkeddatahub:services/admin>
 {
@@ -58,47 +60,10 @@
     <urn:linkeddatahub:services/end-user> a sd:Service ;
         dct:title "LinkedDataHub service" ;
         sd:supportedLanguage sd:SPARQL11Query, sd:SPARQL11Update ;
+        # the end-user dataset carries a text index (config/fuseki/config.ttl); declared here, the search box asks it.
+        # A service without the line keeps the regex search, so a deployment that has not run `make reindex` works as before
+        sd:propertyFeature <http://jena.apache.org/text#query> ;
         sd:endpoint <http://fuseki:3030/end-user/> ;
         a:graphStore <http://fuseki:3030/end-user/> ;
         a:quadStore <http://fuseki:3030/end-user/> .
-}
-
-# northwind-traders admin - type + service binding
-
-<urn:linkeddatahub:apps/northwind-traders/admin>
-{
-    <urn:linkeddatahub:apps/northwind-traders/admin> a lds:AdminDataspace ;
-        lds:service <urn:linkeddatahub:services/northwind-traders/admin> .
-}
-
-# northwind-traders admin - service description
-
-<urn:linkeddatahub:services/northwind-traders/admin>
-{
-    <urn:linkeddatahub:services/northwind-traders/admin> a sd:Service ;
-        dct:title "Northwind Traders admin service" ;
-        sd:supportedLanguage sd:SPARQL11Query, sd:SPARQL11Update ;
-        sd:endpoint <http://fuseki:3030/northwind-traders.demo.admin/> ;
-        a:graphStore <http://fuseki:3030/northwind-traders.demo.admin/> ;
-        a:quadStore <http://fuseki:3030/northwind-traders.demo.admin/> .
-}
-
-# northwind-traders end-user - type + service binding
-
-<urn:linkeddatahub:apps/northwind-traders/end-user>
-{
-    <urn:linkeddatahub:apps/northwind-traders/end-user> a lds:EndUserDataspace ;
-        lds:service <urn:linkeddatahub:services/northwind-traders/end-user> .
-}
-
-# northwind-traders end-user - service description
-
-<urn:linkeddatahub:services/northwind-traders/end-user>
-{
-    <urn:linkeddatahub:services/northwind-traders/end-user> a sd:Service ;
-        dct:title "Northwind Traders service" ;
-        sd:supportedLanguage sd:SPARQL11Query, sd:SPARQL11Update ;
-        sd:endpoint <http://fuseki:3030/northwind-traders.demo.end-user/> ;
-        a:graphStore <http://fuseki:3030/northwind-traders.demo.end-user/> ;
-        a:quadStore <http://fuseki:3030/northwind-traders.demo.end-user/> .
 }
