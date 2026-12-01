@@ -1,3 +1,69 @@
+## [6.6.0] - 2026-12-01
+### Migration
+- A deployment on a stock Fuseki sets `SERVICE_DELEGATION=false`, since only the LinkedDataHub triplestore handles the delegation marker
+- Package stylesheets pass `for-class` to platform templates, where they passed `forClass`
+- Indexed search on a running instance: copy the text index (`config/fuseki/config.ttl`) and `sd:propertyFeature` (`config/system.trig`), restart, `make reindex`
+- SPARQL at `/context` needs `acl:Append` on the root admin's public context authorization, as `platform/datasets/admin.trig` now seeds it
+- `ldh admin create group|authorization|ontology` only create, failing on an existing document; scripts that re-run them pass `--if-absent`
+
+### Security
+- nginx's rate limits exempt the platform's requests by the proxy secret in `Rate-Limit-Exempt`, where a private address used to
+- `PATCH /settings` refuses to change a dataspace's `lds:origin` or `lds:service` (`422`)
+- `PATCH /settings` refuses to change `lds:versioningRepository`
+
+### Added
+- `/context` answers SPARQL over the public context (`GET ?query=` or POST; updates `405`), so a view can list the deployment's dataspaces
+- `SERVICE` federates to another dataspace, local or remote, on behalf of the asking agent, whose access the target decides (`SERVICE_DELEGATION`)
+- `atomgraph/linkeddatahub-fuseki`: the triplestore image with the delegation module (`fuseki-module/`), built and released with the platform
+- The search box queries a text index where the dataspace's service declares `sd:propertyFeature text:query`, and a regex elsewhere (#549)
+- `make reindex` rebuilds a dataset's search index after a bulk load, and `make load` runs it
+- A view's Create opens one form for the new document (container, title, description) above the entity
+- Create > Item and Create > Container prefill the container or parent with the current page, changeable through a lookup
+- A SELECT chart drawn as a Table pages its rows with the view's pager (#219)
+- A view's facet on a string-ranged property is a case-insensitive text input (#99)
+- The `PROV` vocabulary gains activity and agent terms (`used`, `wasAssociatedWith`, `actedOnBehalfOf`, `SoftwareAgent`, `Plan`, …)
+- `ldh put|post|patch|delete --if-match ETAG` write against a state read earlier (`412` if it changed), and `ldh put --create-only` only creates
+- `--fragment NAME` beside `--uri` on the `add` commands names the new resource `#NAME` in the document, as Web-Algebra's `<fragment>`
+
+### Changed
+- A `SERVICE` naming an internal address or a variable answers `400`, even with `ALLOW_INTERNAL_URLS`; a local dataspace is reached by its endpoint
+- `PATCH` accepts leaving a resource the document describes untyped; the document itself still needs its type
+- A container's children view lists its documents themselves: `ldh:SelectChildren` no longer selects their `foaf:primaryTopic`
+- The stylesheets' `forClass` parameter, variable and context key are renamed `for-class`
+- The `ldh` plugin's skills show how to check a type's property views without a browser
+- The `ldh` plugin's dataset skill chunks multi-million-row CSVs, keeps mappings to standard SPARQL 1.1, and runs `arq` from Jena 6.3
+- The assistant sends the dataspace context with a question, so a question spanning dataspaces can be planned
+- Web-Client dependency bumped to 6.1.2, Core to 5.1.1
+- `ldh add xhtml-block|object-block` append with one `PATCH` the server evaluates, so two blocks added at once no longer share a position
+- `ldh import csv|rdf` and `ldh admin import ontology --source` write in one request; `--file` replaces the document only if it is still the one read
+- `ldh delete` of a document already gone succeeds
+
+### Fixed
+- The assistant's long queries are POSTed, where a GET with the forwarded client certificate overflowed Tomcat's header limit (`400`)
+- A resource header's type chips are centred on its title
+- A property's views show on every class its `owl:unionOf` domain or range names
+- The settings dialog keeps package imports its catalog does not list
+- An empty concept scheme can get its first concept
+- A view's Create form refused on save keeps everything typed into it
+- The bootstrap's graph-by-graph load (QLever) sends N-Triples again, with Jena tools upgraded to 6.3.0 (#272)
+- A class-restricted lookup binds its classes with `VALUES` and applies its 100-result limit: 30 s drops to under a second on 15M quads
+- A linked value added from the property picker is looked up among its constructor's class
+- A value can be added to a resource of more than one class
+- A lookup's panel stays under its field on a CSS-zoomed page
+- The language field of a value in a modal is shown whole
+- A lookup across two classes shows a tag per class
+- A type can be added to a resource that has none
+- A type added in a form starts as an empty lookup
+- A type picked for an existing resource is added to it, keeping the resource and its values
+- A paged view's status counts its rows correctly
+- A dataspace described after startup is versioned when its description says so
+- A row saved in place keeps its properties' ontology labels
+- The assistant waits up to 10 minutes for a plan, where nginx cut it at 120 s
+- An empty write through the Linked Data proxy keeps its `Content-Type` and gets `204`
+- An upstream failure's `502` carries a description with its message
+- A view's paging, counting and mapping keep a subquery's own `LIMIT` and `OFFSET`
+- A facet popover's header names the predicate by its label, where it showed the URI (#588)
+
 ## [6.5.2] - 2026-11-12
 ### Fixed
 - The `ldh` plugin's app skill holds no shell interpreter line, which the plugin directory reads as an inline shell snippet

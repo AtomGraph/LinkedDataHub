@@ -23,7 +23,10 @@ import jakarta.ws.rs.core.MediaType;
 import java.net.URI;
 import java.nio.file.Path;
 import org.apache.jena.rdf.model.Model;
+import com.atomgraph.linkeddatahub.cli.mixin.PreconditionMixin;
 import picocli.CommandLine.Command;
+import picocli.CommandLine.Mixin;
+import picocli.CommandLine.ParameterException;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 
@@ -45,15 +48,30 @@ public class Put extends BaseCommand
     @Parameters(index = "1", arity = "0..1", paramLabel = "FILE", description = "Path to the RDF file (stdin is read when absent)")
     private Path file;
 
+    @Mixin
+    private PreconditionMixin precondition;
+
+    @Option(names = "--create-only", description = "Create the document, never replace one: a document already at the URI fails the write (If-None-Match: *) and is left as it is")
+    private boolean createOnly;
+
     @Override
     public Integer call() throws Exception
     {
+        if (createOnly && precondition.getIfMatch() != null)
+            throw new ParameterException(getSpec().commandLine(), "--create-only and --if-match exclude each other: one creates, the other replaces a state read");
         String mediaType = resolveContentType(contentType, file);
         Model model = file != null ? readModel(mediaType, target, file) : readModel(mediaType, target, System.in);
-        HttpException.checkWrite(target, getClient().put(target, Entity.entity(model, MediaType.valueOf(mediaType)), ACCEPT_TURTLE)).close();
+        HttpException.checkWrite(target, getClient().put(target, Entity.entity(model, MediaType.valueOf(mediaType)), ACCEPT_TURTLE, headers())).close();
         print(target);
 
         return 0;
+    }
+
+    private jakarta.ws.rs.core.MultivaluedMap<String, Object> headers()
+    {
+        jakarta.ws.rs.core.MultivaluedMap<String, Object> headers = precondition.headers();
+        if (createOnly) headers.putSingle(jakarta.ws.rs.core.HttpHeaders.IF_NONE_MATCH, "*");
+        return headers;
     }
 
 }

@@ -22,7 +22,9 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import org.apache.jena.query.Syntax;
 import org.apache.jena.update.UpdateFactory;
+import com.atomgraph.linkeddatahub.cli.mixin.PreconditionMixin;
 import picocli.CommandLine.Command;
+import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Parameters;
 
 /**
@@ -37,6 +39,9 @@ public class Patch extends BaseCommand
     @Parameters(paramLabel = "TARGET_URI", description = "URI of the document")
     private URI target;
 
+    @Mixin
+    private PreconditionMixin precondition;
+
     @Override
     public Integer call() throws Exception
     {
@@ -44,7 +49,7 @@ public class Patch extends BaseCommand
         // validate as standard SPARQL 1.1 before sending; the original text is sent unmodified
         UpdateFactory.create(update, target.toString(), Syntax.syntaxSPARQL_11);
 
-        HttpException.checkWrite(target, getClient().patch(target, update)).close();
+        HttpException.checkWrite(target, getClient().patch(target, update, precondition.headers())).close();
 
         return 0;
     }

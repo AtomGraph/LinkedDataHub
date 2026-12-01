@@ -19,7 +19,9 @@ package com.atomgraph.linkeddatahub.cli.command;
 import com.atomgraph.linkeddatahub.cli.BaseCommand;
 import com.atomgraph.linkeddatahub.cli.http.HttpException;
 import java.net.URI;
+import com.atomgraph.linkeddatahub.cli.mixin.PreconditionMixin;
 import picocli.CommandLine.Command;
+import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Parameters;
 
 /**
@@ -34,10 +36,22 @@ public class Delete extends BaseCommand
     @Parameters(paramLabel = "TARGET_URI", description = "URI of the document")
     private URI target;
 
+    @Mixin
+    private PreconditionMixin precondition;
+
+    /**
+     * Deletes the document. One already gone is the result, as a Web-Algebra plan's <code>DELETE</code> takes it: the
+     * document is not there either way, so a re-run converges; it is said on standard error.
+     */
     @Override
     public Integer call() throws Exception
     {
-        HttpException.checkWrite(target, getClient().delete(target)).close();
+        try (jakarta.ws.rs.core.Response response = getClient().delete(target, ACCEPT_TURTLE, new jakarta.ws.rs.core.MultivaluedHashMap<>(), precondition.headers()))
+        {
+            int status = response.getStatus();
+            if (status == 404 || status == 410) printErr("<" + target + "> is not there (" + status + "): nothing to delete");
+            else HttpException.checkWrite(target, response);
+        }
 
         return 0;
     }

@@ -93,6 +93,13 @@ export const fixtures = {
     serviceChartQuery: `${endUserBase}${slug}-service/#kinds-query`,
     serviceChart: `${endUserBase}${slug}-service/#kinds-chart`,
     serviceChartBlock: `${endUserBase}${slug}-service/#chart-block`,
+    // A view over the deployment's dataspaces: its query names the public dataspace context as its service, which
+    // answers SPARQL - the real endpoint, `${endUserBase}context`, not a mock.
+    contextDocument: `${endUserBase}${slug}-context/`,
+    contextService: `${endUserBase}${slug}-context/#service`,
+    contextQuery: `${endUserBase}${slug}-context/#dataspaces-query`,
+    contextView: `${endUserBase}${slug}-context/#dataspaces-view`,
+    contextViewBlock: `${endUserBase}${slug}-context/#view-block`,
 };
 
 // The endpoint the service fixture names. `.example` is reserved and never resolves, so a request
@@ -236,6 +243,12 @@ ORDER BY ?kind`;
 // The service fixture's queries. Whatever they match is decided by lib/service.mjs, which answers
 // them; they are written as queries a real store of such things would answer, so the page has the
 // variables to render: resources for the view, a category and a number for the chart.
+// The deployment's end-user dataspaces, as the public context describes them
+export const contextQuery = `PREFIX lds: <https://w3id.org/atomgraph/linkeddatahub/dataspaces#>
+
+SELECT DISTINCT ?dataspace
+WHERE { ?dataspace a lds:EndUserDataspace }`;
+
 const serviceQuery = `PREFIX  dct:  <http://purl.org/dc/terms/>
 
 SELECT  ?thing ?title ?kind
@@ -358,6 +371,23 @@ export async function seed() {
         '--value', fixtures.serviceView, fixtures.serviceDocument]);
     await ldh(['add', 'object-block', '--title', 'Fixture remote chart block', '--uri', fixtures.serviceChartBlock,
         '--value', fixtures.serviceChart, fixtures.serviceDocument]);
+
+    // The dataspaces view: the context as a service, a SELECT of its end-user dataspaces, and a view over it
+    await ldh(['create', 'item',
+        '--container', endUserBase,
+        '--title', 'Fixture dataspaces',
+        '--slug', `${slug}-context`]);
+    await ldh(['add', 'generic-service', '--title', 'Fixture dataspace context',
+        '--uri', fixtures.contextService, '--endpoint', `${endUserBase}context`, fixtures.contextDocument]);
+    const contextQueryFile = join(mkdtempSync(join(tmpdir(), 'ui-tests-')), 'dataspaces.rq');
+    writeFileSync(contextQueryFile, contextQuery);
+    await ldh(['add', 'select', '--title', 'Fixture dataspaces',
+        '--uri', fixtures.contextQuery, '--query-file', contextQueryFile,
+        '--service', fixtures.contextService, fixtures.contextDocument]);
+    await ldh(['add', 'view', '--title', 'Fixture dataspaces view',
+        '--uri', fixtures.contextView, '--query', fixtures.contextQuery, fixtures.contextDocument]);
+    await ldh(['add', 'object-block', '--title', 'Fixture dataspaces view block', '--uri', fixtures.contextViewBlock,
+        '--value', fixtures.contextView, fixtures.contextDocument]);
 
     // The cross-origin pair: a document in the other dataspace, created by the same owner (the root
     // owner owns every dataspace of the stack, the entrypoint sees to that), and the host here that
