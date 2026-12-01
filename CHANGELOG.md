@@ -1,39 +1,39 @@
 ## [6.6.0] - 2026-12-01
 ### Migration
-- A deployment that runs a stock Fuseki in place of the compose file's triplestore sets `SERVICE_DELEGATION=false`: a stock Fuseki would send the marker on to the target as it is
+- A deployment on a stock Fuseki sets `SERVICE_DELEGATION=false`, since only the LinkedDataHub triplestore handles the delegation marker
 - Package stylesheets pass `for-class` to platform templates, where they passed `forClass`
-- A running instance gets the indexed search by copying the end-user text index from `config/fuseki/config.ttl` and the `sd:propertyFeature` line from `config/system.trig`, restarting, and running `make reindex`
-- A running instance answers SPARQL at `/context` for everyone by adding `acl:Append` to the public context authorization (`acl/authorizations/public-context/` in the root admin dataspace), as `platform/datasets/admin.trig` now seeds it: a query is POSTed
+- Indexed search on a running instance: copy the text index (`config/fuseki/config.ttl`) and `sd:propertyFeature` (`config/system.trig`), restart, `make reindex`
+- SPARQL at `/context` needs `acl:Append` on the root admin's public context authorization, as `platform/datasets/admin.trig` now seeds it
 
 ### Security
-- nginx's rate limits exempt the platform's own requests by the proxy secret in `Rate-Limit-Exempt`; a private source address no longer exempts a client
+- nginx's rate limits exempt the platform's requests by the proxy secret in `Rate-Limit-Exempt`, where a private address used to
 - `PATCH /settings` refuses to change a dataspace's `lds:origin` or `lds:service` (`422`)
 - `PATCH /settings` refuses to change `lds:versioningRepository`
 
 ### Added
-- `/context` answers SPARQL over the public context, as `/ns` does over the ontology: `GET ?query=`, and a query POSTed as a form or as itself; updates are refused (`405`). A view whose query's service is `/context` lists the deployment's dataspaces
-- A query federates to another dataspace - of this deployment or of another LinkedDataHub - on behalf of the agent who asked: `SERVICE <https://people.example/sparql>` reaches that endpoint as the secretary with `On-Behalf-Of` naming the agent, and the endpoint's own access control decides, as for a write the Linked Data proxy sends. The platform marks each `https` `SERVICE` IRI with the agent and the secretary's signature (`ServiceTargets`, `SERVICE_DELEGATION`, on by default); the triplestore's new LinkedDataHub module (`fuseki-module/`) checks the marker and, where the target asks for a client certificate, makes the call on the agent's behalf, and anonymously anywhere else
-- `atomgraph/linkeddatahub-fuseki`: the triplestore image with that module, built from the `fuseki` stage of the `Dockerfile` and released with the platform; the compose file builds it in place of `atomgraph/fuseki`
+- `/context` answers SPARQL over the public context (`GET ?query=` or POST; updates `405`), so a view can list the deployment's dataspaces
+- `SERVICE` federates to another dataspace, local or remote, on behalf of the asking agent, whose access the target decides (`SERVICE_DELEGATION`)
+- `atomgraph/linkeddatahub-fuseki`: the triplestore image with the delegation module (`fuseki-module/`), built and released with the platform
 - The search box queries a text index where the dataspace's service declares `sd:propertyFeature text:query`, and a regex elsewhere (#549)
 - `make reindex` rebuilds a dataset's search index after a bulk load, and `make load` runs it
 - A view's Create opens one form for the new document (container, title, description) above the entity
 - Create > Item and Create > Container prefill the container or parent with the current page, changeable through a lookup
 - A SELECT chart drawn as a Table pages its rows with the view's pager (#219)
 - A view's facet on a string-ranged property is a case-insensitive text input (#99)
-- The `PROV` vocabulary holds the activity and agent terms a product writes provenance with: `used`, `wasAssociatedWith`, `wasInformedBy`, `actedOnBehalfOf`, `wasEndedBy`, `SoftwareAgent`, `Person`, `Organization` and `Plan`
+- The `PROV` vocabulary gains activity and agent terms (`used`, `wasAssociatedWith`, `actedOnBehalfOf`, `SoftwareAgent`, `Plan`, …)
 
 ### Changed
-- A `SERVICE` clause naming an internal or loopback address, or a variable, answers `400` before the query goes out, instead of the empty result `SILENT` gave a refused call; `ALLOW_INTERNAL_URLS` does not open it, since a query's targets that are the platform's own are its dataspaces' endpoints, reached through their doors. A dataspace of this deployment named by anything but its endpoint is `400` too. An https target on the deployment's own domain (another deployment under it, such as `remote.localhost` on a local stack) is reached through the front door, not checked by the address its name has inside the network
+- A `SERVICE` naming an internal address or a variable answers `400`, even with `ALLOW_INTERNAL_URLS`; a local dataspace is reached by its endpoint
 - `PATCH` accepts leaving a resource the document describes untyped; the document itself still needs its type
 - A container's children view lists its documents themselves: `ldh:SelectChildren` no longer selects their `foaf:primaryTopic`
 - The stylesheets' `forClass` parameter, variable and context key are renamed `for-class`
 - The `ldh` plugin's skills show how to check a type's property views without a browser
-- The `ldh` plugin's dataset skill builds a CSV of millions of rows in chunks, keeps mappings to standard SPARQL 1.1, says when a pre-pass or a one-pass script takes over from the mapping, and runs `arq` from Jena 6.3, which writes quad `CONSTRUCT` results again
+- The `ldh` plugin's dataset skill chunks multi-million-row CSVs, keeps mappings to standard SPARQL 1.1, and runs `arq` from Jena 6.3
 - The assistant sends the dataspace context with a question, so a question spanning dataspaces can be planned
 - Web-Client dependency bumped to 6.1.2, Core to 5.1.1
 
 ### Fixed
-- The assistant's long queries to this instance are POSTed (`WEBALGEBRA_TRUSTED_MAX_GET_REQUEST_SIZE=4096`), where a GET with the forwarded client certificate overflowed Tomcat's header limit and was refused with 400
+- The assistant's long queries are POSTed, where a GET with the forwarded client certificate overflowed Tomcat's header limit (`400`)
 - A resource header's type chips are centred on its title
 - A property's views show on every class its `owl:unionOf` domain or range names
 - The settings dialog keeps package imports its catalog does not list
