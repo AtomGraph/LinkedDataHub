@@ -1,4 +1,4 @@
-## [6.6.0] - 2026-11-25
+## [6.6.0] - 2026-12-01
 ### Migration
 - A deployment that runs a stock Fuseki in place of the compose file's triplestore sets `SERVICE_DELEGATION=false`: a stock Fuseki would send the marker on to the target as it is
 - Package stylesheets pass `for-class` to platform templates, where they passed `forClass`
@@ -20,6 +20,7 @@
 - Create > Item and Create > Container prefill the container or parent with the current page, changeable through a lookup
 - A SELECT chart drawn as a Table pages its rows with the view's pager (#219)
 - A view's facet on a string-ranged property is a case-insensitive text input (#99)
+- The `PROV` vocabulary holds the activity and agent terms a product writes provenance with: `used`, `wasAssociatedWith`, `wasInformedBy`, `actedOnBehalfOf`, `wasEndedBy`, `SoftwareAgent`, `Person`, `Organization` and `Plan`
 
 ### Changed
 - A `SERVICE` clause naming an internal or loopback address, or a variable, answers `400` before the query goes out, instead of the empty result `SILENT` gave a refused call; `ALLOW_INTERNAL_URLS` does not open it, since a query's targets that are the platform's own are its dataspaces' endpoints, reached through their doors. A dataspace of this deployment named by anything but its endpoint is `400` too. An https target on the deployment's own domain (another deployment under it, such as `remote.localhost` on a local stack) is reached through the front door, not checked by the address its name has inside the network
@@ -28,6 +29,8 @@
 - The stylesheets' `forClass` parameter, variable and context key are renamed `for-class`
 - The `ldh` plugin's skills show how to check a type's property views without a browser
 - The `ldh` plugin's dataset skill builds a CSV of millions of rows in chunks, keeps mappings to standard SPARQL 1.1, says when a pre-pass or a one-pass script takes over from the mapping, and runs `arq` from Jena 6.3, which writes quad `CONSTRUCT` results again
+- The assistant sends the dataspace context with a question, so a question spanning dataspaces can be planned
+- Web-Client dependency bumped to 6.1.2, Core to 5.1.1
 
 ### Fixed
 - The assistant's long queries to this instance are POSTed (`WEBALGEBRA_TRUSTED_MAX_GET_REQUEST_SIZE=4096`), where a GET with the forwarded client certificate overflowed Tomcat's header limit and was refused with 400
