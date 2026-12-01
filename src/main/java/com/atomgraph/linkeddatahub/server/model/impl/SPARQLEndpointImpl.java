@@ -197,7 +197,7 @@ public class SPARQLEndpointImpl extends com.atomgraph.core.model.impl.SPARQLEndp
 
         model.listSubjectsWithProperty(RDF.type, SD.Service).
             forEachRemaining(endpoint -> getService().getPropertyFeatures().
-                forEach(feature -> endpoint.addProperty(com.atomgraph.linkeddatahub.vocabulary.SD.propertyFeature, feature)));
+                forEach(feature -> endpoint.addProperty(SD.propertyFeature, feature)));
 
         return model;
     }
