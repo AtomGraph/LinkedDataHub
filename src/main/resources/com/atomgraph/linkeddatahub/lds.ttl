@@ -109,7 +109,7 @@
 
 :Mount a rdfs:Class, owl:Class ;
     rdfs:label "Mount" ;
-    rdfs:comment "Part of this deployment's URI space mapped onto part of another server's, as a volume is mounted into a filesystem. A request for a mounted URI is authenticated and authorized against the mount point like any other, then forwarded to the target with its body streamed, never parsed. It says nothing about the protocol spoken over it. Declared by the administrator in the context, never in a dataspace" ;
+    rdfs:comment "Part of this deployment's URI space mapped onto part of another server's, as a volume is mounted into a filesystem. A request for a mounted URI is authenticated and authorized like any other request, by its own URI, then forwarded to the target with its body streamed, never parsed. It says nothing about the protocol spoken over it. Declared by the administrator in the context, never in a dataspace" ;
     rdfs:isDefinedBy : .
 
 # dataspace

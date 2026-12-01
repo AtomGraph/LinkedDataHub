@@ -9,7 +9,7 @@ How the agent is established: the request filters that run before the authorizat
 * `IDTokenFilterBase`, once per configured provider, reads the `LinkedDataHub.id_token` cookie: a token the provider
   verifies, refreshed if it has expired, names an account by its issuer and subject, and the account names the agent.
 * The first filter that sets an agent wins. A request for a mounted URI (`lds:Mount`) is a request like any other:
-  authenticated here, then authorized against its mount point.
+  authenticated here, then authorized as any other request.
 
 The agent is the authorization decision's input (`LdhAcl.allowRequest`). Every failure is either answered by an
 exception mapper (`AuthError`, never `403`) or caught, which leaves the request anonymous.

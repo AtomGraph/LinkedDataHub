@@ -11,17 +11,26 @@ clear_ontology
 
 # A subtree mount point maps everything beneath it: the rest of the path after the mount point is appended to the
 # target's (config/system.trig: mounted/ onto the store's root), so mounted/end-user/ reaches the end-user dataset. A
-# request beneath the mount point is authorized as the mount point, and the target's own status passes back: a dataset
-# the store does not have is its 404
+# request beneath the mount point is authorized as any other, by its own URI, and the target's own status passes back: a
+# dataset the store does not have is its 404
 
 mount_point="${END_USER_BASE_URL}mounted/"
 
 ldh admin create authorization \
   -c "$OWNER_CERT_KEYSTORE" \
   -p "$OWNER_CERT_PWD" \
-  --label "Read the mounted store" \
+  --label "Read the mounted end-user dataset" \
   --agent "$AGENT_URI" \
-  --to "$mount_point" \
+  --to "${mount_point}end-user/" \
+  --read \
+  "$ADMIN_BASE_URL"
+
+ldh admin create authorization \
+  -c "$OWNER_CERT_KEYSTORE" \
+  -p "$OWNER_CERT_PWD" \
+  --label "Read a mounted path the target does not have" \
+  --agent "$AGENT_URI" \
+  --to "${mount_point}no-such-dataset/" \
   --read \
   "$ADMIN_BASE_URL"
 
@@ -47,7 +56,7 @@ status=$(curl -k -w "%{http_code}" -o /dev/null -s -G \
 echo "DEBUG: a path the target does not have. Expected: $STATUS_NOT_FOUND Got: $status"
 [ "$status" = "$STATUS_NOT_FOUND" ] || exit 1
 
-# beneath the mount point, the reader without an authorization on it is refused as on the mount point itself
+# beneath the mount point, an anonymous request, granted nothing, is refused
 
 status=$(curl -k -w "%{http_code}" -o /dev/null -s -G \
   -H "Accept: application/sparql-results+xml" \

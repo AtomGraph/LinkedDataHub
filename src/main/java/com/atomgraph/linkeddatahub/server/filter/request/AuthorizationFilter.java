@@ -87,7 +87,6 @@ public class AuthorizationFilter implements ContainerRequestFilter
     
     @Inject com.atomgraph.linkeddatahub.Application system;
     @Inject jakarta.inject.Provider<Optional<com.atomgraph.linkeddatahub.dataspaces.model.Dataspace>> app;
-    @Inject jakarta.inject.Provider<Optional<com.atomgraph.linkeddatahub.dataspaces.model.Mount>> mount;
     
     private ParameterizedSparqlString documentContextQuery, aclQuery;
 
@@ -107,9 +106,7 @@ public class AuthorizationFilter implements ContainerRequestFilter
         if (request == null) throw new IllegalArgumentException("ContainerRequestContext cannot be null");
         if (log.isDebugEnabled()) log.debug("Authorizing request URI: {}", request.getUriInfo().getRequestUri());
 
-        // a mounted URI is no document of the store: its method alone says what it does, so a create-only PUT is a PUT
-        Resource accessMode = getMount().isPresent() ? ACCESS_MODES.get(request.getMethod()) :
-            getAccessMode(request.getMethod(), request.getHeaderString(HttpHeaders.IF_NONE_MATCH));
+        Resource accessMode = getAccessMode(request.getMethod(), request.getHeaderString(HttpHeaders.IF_NONE_MATCH));
         if (log.isDebugEnabled()) log.debug("Request method: {} ACL access mode: {}", request.getMethod(), accessMode);
         if (accessMode == null)
         {
@@ -164,14 +161,6 @@ public class AuthorizationFilter implements ContainerRequestFilter
      */
     public Model authorize(ContainerRequestContext request, Resource agent, Resource accessMode)
     {
-        // a mounted URI is authorized as its mount point, whatever it is beneath a subtree mount point: an authorization
-        // names the mount point, the documents of the store say nothing about it, and no document exists under it
-        if (getMount().isPresent())
-        {
-            Resource mountPoint = ResourceFactory.createResource(getMount().get().getMountPoint().toString());
-            return authorize(mountPoint, getDocumentContext(mountPoint), agent, accessMode);
-        }
-
         Resource accessTo = ResourceFactory.createResource(request.getUriInfo().getAbsolutePath().toString());
 
         // special case for PUT requests: if the document does not exist, check access on the *parent* URI instead -
@@ -420,16 +409,6 @@ public class AuthorizationFilter implements ContainerRequestFilter
     public Optional<com.atomgraph.linkeddatahub.dataspaces.model.Dataspace> getDataspace()
     {
         return app.get();
-    }
-
-    /**
-     * Returns the mount the request matched (optional).
-     * 
-     * @return optional mount
-     */
-    public Optional<com.atomgraph.linkeddatahub.dataspaces.model.Mount> getMount()
-    {
-        return mount.get();
     }
 
     /**

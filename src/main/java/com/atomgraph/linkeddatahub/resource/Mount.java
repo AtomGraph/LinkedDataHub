@@ -49,7 +49,7 @@ import org.slf4j.LoggerFactory;
  * <p>
  * It is reached like any other resource, after {@link com.atomgraph.linkeddatahub.server.filter.request.AuthenticationFilter}
  * and {@link com.atomgraph.linkeddatahub.server.filter.request.AuthorizationFilter}, which authorize the request by its
- * method against the mount point. Unlike the Linked Data proxy ({@code ?uri=}), which fetches what a reader names and
+ * method against its own URI, as any other: they have no mount case. Unlike the Linked Data proxy ({@code ?uri=}), which fetches what a reader names and
  * converts it, a mount forwards to a target the administrator declared:
  * <ul>
  *   <li>every method, with the request's content and conditional headers and its body; never its credentials;</li>
