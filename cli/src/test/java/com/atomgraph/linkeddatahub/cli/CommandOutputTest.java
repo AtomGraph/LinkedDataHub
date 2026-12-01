@@ -314,6 +314,37 @@ public class CommandOutputTest
     }
 
     @Test
+    public void putAndPostWriteAgainstTheStateNamed() throws Exception
+    {
+        InputStream in = System.in;
+        try (StubServer server = new StubServer())
+        {
+            server.responds(204, "").respondsWithHeader("ETag", "\"current\"");
+            URI target = server.baseURI().resolve("some/");
+            StringWriter out = new StringWriter(), err = new StringWriter();
+
+            System.setIn(new ByteArrayInputStream("<> <http://purl.org/dc/terms/title> \"Replaced\" .".getBytes(StandardCharsets.UTF_8)));
+            assertEquals(0, commandLine(out, err).execute("put",
+                "-c", keyStorePath().toString(), "-p", "changeit", "-t", "text/turtle", "--if-match", "\"reviewed\"", target.toString()), err.toString());
+            assertEquals("PUT", server.getLastMethod());
+            assertEquals("\"reviewed\"", server.getLastHeader("If-Match"), "the state read earlier, not the current one");
+
+            System.setIn(new ByteArrayInputStream("<> <http://purl.org/dc/terms/description> \"Appended\" .".getBytes(StandardCharsets.UTF_8)));
+            assertEquals(0, commandLine(out, err).execute("post",
+                "-c", keyStorePath().toString(), "-p", "changeit", "-t", "text/turtle", "--if-match", "reviewed", target.toString()), err.toString());
+            assertEquals("POST", server.getLastMethod());
+            assertEquals("\"reviewed\"", server.getLastHeader("If-Match"), "a bare tag is quoted, as HTTP has it");
+
+            assertEquals(List.of("PUT", "POST"), server.getRequests().stream().map(StubServer.Request::method).toList(),
+                "no HEAD for the current state");
+        }
+        finally
+        {
+            System.setIn(in);
+        }
+    }
+
+    @Test
     public void putCreateOnlyNeverReplaces() throws Exception
     {
         InputStream in = System.in;
