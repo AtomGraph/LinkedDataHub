@@ -69,14 +69,13 @@ public class AuthorizationFilterMountTest
         UriInfo uriInfo = mock(UriInfo.class);
         when(uriInfo.getAbsolutePath()).thenReturn(REQUESTED);
         request = mock(ContainerRequestContext.class);
-        when(request.getProperty(AuthorizationFilter.GROUP_MEMBERSHIPS)).thenReturn(new java.util.HashMap<>());
         when(request.getUriInfo()).thenReturn(uriInfo);
         when(request.getMethod()).thenReturn(HttpMethod.PUT);
 
         context = mock(DocumentContext.class);
         granted = ModelFactory.createDefaultModel();
         doReturn(context).when(filter).getDocumentContext(any(Resource.class));
-        doReturn(granted).when(filter).authorize(any(Resource.class), any(DocumentContext.class), any(), any(Resource.class), any());
+        doReturn(granted).when(filter).authorize(any(Resource.class), any(DocumentContext.class), any(), any(Resource.class));
     }
 
     @Test
@@ -87,7 +86,7 @@ public class AuthorizationFilterMountTest
         assertSame(granted, filter.authorize(request, null, ACL.Write));
 
         verify(filter).getDocumentContext(mountPoint);
-        verify(filter).authorize(eq(mountPoint), eq(context), any(), eq(ACL.Write), any());
+        verify(filter).authorize(eq(mountPoint), eq(context), any(), eq(ACL.Write));
         verify(filter, never()).getDocumentContext(ResourceFactory.createResource(REQUESTED.toString()));
     }
 

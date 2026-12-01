@@ -108,56 +108,6 @@ VALUES (?Rel ?Target) { (rdfs:Resource rdfs:Resource) }
 ]]></param-value>
     </context-param>
     <context-param>
-        <param-name>https://w3id.org/atomgraph/linkeddatahub/config#aclGroupQuery</param-name>
-        <param-value><![CDATA[
-PREFIX  rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-PREFIX  acl:  <http://www.w3.org/ns/auth/acl#>
-PREFIX  foaf: <http://xmlns.com/foaf/0.1/>
-
-# the authorizations of a document that name a group, whoever the group's members: matched as the ACL query matches them
-# (see aclQuery), with no member asked for. The ACL query finds a group's members only in this admin dataset; for a group
-# another dataspace of this instance describes, the decision asks that dataspace's admin dataset (groupMemberQuery)
-DESCRIBE ?auth
-WHERE
-  { GRAPH ?g
-      {   { VALUES ?Rel { acl:accessTo acl:default }
-            ?auth  ?Rel  ?Target
-          }
-        UNION
-          { BIND(acl:accessToClass AS ?Rel)
-            ?auth  acl:accessToClass  ?Class
-            GRAPH <urn:x-arq:UnionGraph>
-              { ?Target (rdfs:subClassOf)* ?Class }
-          }
-        ?g     foaf:primaryTopic  ?auth .
-        ?auth  acl:mode           ?Mode ;
-               acl:agentGroup     ?Group
-      }
-    FILTER(strstarts(str(?g), str($base)))
-  }
-# fail-closed default, replaced by DocumentContext.applyTo as in the ACL query
-VALUES (?Rel ?Target) { (rdfs:Resource rdfs:Resource) }
-]]></param-value>
-    </context-param>
-    <context-param>
-        <param-name>https://w3id.org/atomgraph/linkeddatahub/config#groupMemberQuery</param-name>
-        <param-value><![CDATA[
-PREFIX  foaf: <http://xmlns.com/foaf/0.1/>
-
-# whether an agent is a member of a group, run on the admin dataset of the dataspace that describes the group: a member
-# counts only in the group's own document there, as in the ACL query
-SELECT  ?groupG
-WHERE
-  { GRAPH ?groupG
-      { ?groupG  foaf:primaryTopic  $Group .
-        $Group   foaf:member        $agent
-      }
-    FILTER(strstarts(str(?groupG), str($base)))
-  }
-LIMIT   1
-]]></param-value>
-    </context-param>
-    <context-param>
         <param-name>https://w3id.org/atomgraph/linkeddatahub/config#agentQuery</param-name>
         <param-value><![CDATA[
 PREFIX  foaf: <http://xmlns.com/foaf/0.1/>

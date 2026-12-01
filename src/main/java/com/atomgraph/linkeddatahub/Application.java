@@ -297,7 +297,7 @@ public class Application extends ResourceConfig
     private final GraphLocks graphLocks = new GraphLocks();
     private final MediaTypes mediaTypes;
     private final Client client, externalClient, externalNoCertClient, importClient, noCertClient, verifiedClient, mountClient;
-    private final Query documentContextQuery, aclQuery, aclGroupQuery, groupMemberQuery, webIDQuery, agentQuery, userAccountQuery, ontologyQuery, childQuery, fileQuery; // no relative URIs
+    private final Query documentContextQuery, aclQuery, webIDQuery, agentQuery, userAccountQuery, ontologyQuery, childQuery, fileQuery; // no relative URIs
     private final Integer maxGetRequestSize;
     private final Processor xsltProc = new Processor(false);
     private final XsltCompiler xsltComp;
@@ -370,8 +370,6 @@ public class Application extends ResourceConfig
             servletConfig.getServletContext().getInitParameter(LDHC.clientTrustStorePassword.getURI()) != null ? servletConfig.getServletContext().getInitParameter(LDHC.clientTrustStorePassword.getURI()) : null,
             servletConfig.getServletContext().getInitParameter(LDHC.documentContextQuery.getURI()) != null ? servletConfig.getServletContext().getInitParameter(LDHC.documentContextQuery.getURI()) : null,
             servletConfig.getServletContext().getInitParameter(LDHC.aclQuery.getURI()) != null ? servletConfig.getServletContext().getInitParameter(LDHC.aclQuery.getURI()) : null,
-            servletConfig.getServletContext().getInitParameter(LDHC.aclGroupQuery.getURI()),
-            servletConfig.getServletContext().getInitParameter(LDHC.groupMemberQuery.getURI()),
             servletConfig.getServletContext().getInitParameter(LDHC.webIDQuery.getURI()) != null ? servletConfig.getServletContext().getInitParameter(LDHC.webIDQuery.getURI()) : null,
             servletConfig.getServletContext().getInitParameter(LDHC.agentQuery.getURI()) != null ? servletConfig.getServletContext().getInitParameter(LDHC.agentQuery.getURI()) : null,
             servletConfig.getServletContext().getInitParameter(LDHC.userAccountQuery.getURI()) != null ? servletConfig.getServletContext().getInitParameter(LDHC.userAccountQuery.getURI()) : null,
@@ -450,8 +448,6 @@ public class Application extends ResourceConfig
      * @param clientTrustStorePassword client truststore's password
      * @param documentContextQueryString SPARQL string of the document context query
      * @param aclQueryString SPARQL string of the ACL query
-     * @param aclGroupQueryString SPARQL string of the query of the authorizations that name a group, whoever its members
-     * @param groupMemberQueryString SPARQL string of the query of a group's member in the group's own admin dataspace
      * @param webIDQueryString SPARQL string of the WebID validation query
      * @param agentQueryString SPARQL string of the <code>Agent</code> lookup query
      * @param userAccountQueryString SPARQL string of the <code>UserAccount</code> lookup query
@@ -507,7 +503,7 @@ public class Application extends ResourceConfig
             final String clientKeyStoreURIString, final String clientKeyStorePassword,
             final String secretaryCertAlias,
             final String clientTrustStoreURIString, final String clientTrustStorePassword,
-            final String documentContextQueryString, final String aclQueryString, final String aclGroupQueryString, final String groupMemberQueryString,
+            final String documentContextQueryString, final String aclQueryString,
             final String webIDQueryString, final String agentQueryString, final String userAccountQueryString, final String ontologyQueryString,
             final String childQueryString, final String fileQueryString,
             final String baseURIString, final String proxyScheme, final String proxyHostname, final Integer proxyPort,
@@ -562,20 +558,6 @@ public class Application extends ResourceConfig
             throw new ConfigurationException(LDHC.aclQuery);
         }
         this.aclQuery = QueryFactory.create(aclQueryString);
-
-        if (aclGroupQueryString == null)
-        {
-            if (log.isErrorEnabled()) log.error("ACL group SPARQL query is not configured properly");
-            throw new ConfigurationException(LDHC.aclGroupQuery);
-        }
-        this.aclGroupQuery = QueryFactory.create(aclGroupQueryString);
-
-        if (groupMemberQueryString == null)
-        {
-            if (log.isErrorEnabled()) log.error("Group member SPARQL query is not configured properly");
-            throw new ConfigurationException(LDHC.groupMemberQuery);
-        }
-        this.groupMemberQuery = QueryFactory.create(groupMemberQueryString);
         
         if (webIDQueryString == null)
         {
@@ -2462,28 +2444,6 @@ public class Application extends ResourceConfig
     public Query getACLQuery()
     {
         return aclQuery.cloneQuery();
-    }
-
-    /**
-     * Returns the query of the authorizations of a document that name a group, whoever the group's members.
-     * The authorization decision asks a group described in another dataspace of this instance about its members there.
-     *
-     * @return query object
-     * @see #getGroupMemberQuery()
-     */
-    public Query getACLGroupQuery()
-    {
-        return aclGroupQuery.cloneQuery();
-    }
-
-    /**
-     * Returns the query of whether an agent is a member of a group, by the group's own document in its admin dataspace.
-     *
-     * @return query object
-     */
-    public Query getGroupMemberQuery()
-    {
-        return groupMemberQuery.cloneQuery();
     }
     
     /**

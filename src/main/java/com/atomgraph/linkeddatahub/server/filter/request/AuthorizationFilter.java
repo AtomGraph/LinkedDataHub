@@ -16,7 +16,6 @@
  */
 package com.atomgraph.linkeddatahub.server.filter.request;
 
-import com.atomgraph.linkeddatahub.dataspaces.model.AdminDataspace;
 import com.atomgraph.linkeddatahub.dataspaces.model.EndUserDataspace;
 import com.atomgraph.linkeddatahub.client.SesameProtocolClient;
 import com.atomgraph.linkeddatahub.server.exception.auth.AuthorizationException;
@@ -31,14 +30,12 @@ import com.atomgraph.linkeddatahub.server.model.impl.DocumentHierarchyGraphStore
 import com.atomgraph.linkeddatahub.vocabulary.ACL;
 import com.atomgraph.linkeddatahub.vocabulary.DH;
 import com.atomgraph.linkeddatahub.vocabulary.Default;
-import com.atomgraph.linkeddatahub.vocabulary.LDS;
 import com.atomgraph.spinrdf.vocabulary.SPIN;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import jakarta.annotation.PostConstruct;
@@ -60,8 +57,6 @@ import org.apache.jena.query.QuerySolutionMap;
 import org.apache.jena.query.ResultSet;
 import org.apache.jena.query.ResultSetRewindable;
 import org.apache.jena.rdf.model.Model;
-import org.apache.jena.rdf.model.ModelFactory;
-import org.apache.jena.rdf.model.RDFNode;
 import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.rdf.model.ResourceFactory;
 import org.slf4j.Logger;
@@ -94,10 +89,7 @@ public class AuthorizationFilter implements ContainerRequestFilter
     @Inject jakarta.inject.Provider<Optional<com.atomgraph.linkeddatahub.dataspaces.model.Dataspace>> app;
     @Inject jakarta.inject.Provider<Optional<com.atomgraph.linkeddatahub.dataspaces.model.Mount>> mount;
     
-    /** Request property holding the memberships of groups of other dataspaces asked during the request's decision */
-    public static final String GROUP_MEMBERSHIPS = AuthorizationFilter.class.getCanonicalName() + ".groupMemberships";
-
-    private ParameterizedSparqlString documentContextQuery, aclQuery, aclGroupQuery, groupMemberQuery;
+    private ParameterizedSparqlString documentContextQuery, aclQuery;
 
     /**
      * Post-construct initialization.
@@ -107,8 +99,6 @@ public class AuthorizationFilter implements ContainerRequestFilter
     {
         documentContextQuery = new ParameterizedSparqlString(system.getDocumentContextQuery().toString());
         aclQuery = new ParameterizedSparqlString(getSystem().getACLQuery().toString());
-        aclGroupQuery = new ParameterizedSparqlString(getSystem().getACLGroupQuery().toString());
-        groupMemberQuery = new ParameterizedSparqlString(getSystem().getGroupMemberQuery().toString());
     }
     
     @Override
@@ -174,14 +164,12 @@ public class AuthorizationFilter implements ContainerRequestFilter
      */
     public Model authorize(ContainerRequestContext request, Resource agent, Resource accessMode)
     {
-        Map<Resource, Boolean> memberships = getGroupMemberships(request);
-
         // a mounted URI is authorized as its mount point, whatever it is beneath a subtree mount point: an authorization
         // names the mount point, the documents of the store say nothing about it, and no document exists under it
         if (getMount().isPresent())
         {
             Resource mountPoint = ResourceFactory.createResource(getMount().get().getMountPoint().toString());
-            return authorize(mountPoint, getDocumentContext(mountPoint), agent, accessMode, memberships);
+            return authorize(mountPoint, getDocumentContext(mountPoint), agent, accessMode);
         }
 
         Resource accessTo = ResourceFactory.createResource(request.getUriInfo().getAbsolutePath().toString());
@@ -201,10 +189,10 @@ public class AuthorizationFilter implements ContainerRequestFilter
             // only root and containers allow child documents
             if (Collections.disjoint(parentContext.getTypes(), Set.of(Default.Root, DH.Container))) return null;
 
-            return authorize(parent, parentContext, agent, accessMode, memberships); // the document does not exist yet: its container decides
+            return authorize(parent, parentContext, agent, accessMode); // the document does not exist yet: its container decides
         }
 
-        Model authorizations = authorize(accessTo, getDocumentContext(accessTo), agent, accessMode, memberships);
+        Model authorizations = authorize(accessTo, getDocumentContext(accessTo), agent, accessMode);
         if (authorizations == null && ACL.Read.equals(accessMode)) return authorizeUpload(request, agent);
 
         return authorizations;
@@ -245,7 +233,7 @@ public class AuthorizationFilter implements ContainerRequestFilter
             if (!document.toString().startsWith(base)) continue;
 
             Resource uploadedInto = ResourceFactory.createResource(document.toString());
-            Model authorizations = authorize(uploadedInto, getDocumentContext(uploadedInto), agent, ACL.Read, getGroupMemberships(request));
+            Model authorizations = authorize(uploadedInto, getDocumentContext(uploadedInto), agent, ACL.Read);
             if (authorizations != null) return authorizations;
         }
 
@@ -265,112 +253,13 @@ public class AuthorizationFilter implements ContainerRequestFilter
      */
     public Model authorize(Resource accessTo, DocumentContext context, Resource agent, Resource accessMode)
     {
-        return authorize(accessTo, context, agent, accessMode, new HashMap<>());
-    }
-
-    /**
-     * Returns the agent's authorizations on a document, or null if none of them carries the access mode, asking each group
-     * of another dataspace at most once per request.
-     * The ACL query finds a group's members in this admin dataset only. When it grants no authorization with the mode,
-     * the authorizations that name a group another dataspace of this instance describes are added for each such group
-     * the agent is a member of there ({@link #getForeignGroupAuthorizations}).
-     *
-     * @param accessTo document URI
-     * @param context what the dataspace's store says of the document
-     * @param agent agent resource or null
-     * @param accessMode ACL access mode
-     * @param memberships memberships of groups of other dataspaces already asked during this request, by group
-     * @return authorizations model or null if access denied
-     */
-    public Model authorize(Resource accessTo, DocumentContext context, Resource agent, Resource accessMode, Map<Resource, Boolean> memberships)
-    {
         ParameterizedSparqlString pss = new ParameterizedSparqlString(context.applyTo(getACLQuery().asQuery()).toString());
         Model authorizations = loadModel(getAdminService(), pss, new AuthorizationParams(getAdminBase(), accessTo, agent, context.isOwner(agent)).get());
-
-        if (agent != null && getAuthorizationByMode(authorizations, accessMode) == null)
-            authorizations.add(getForeignGroupAuthorizations(accessTo, context, agent, memberships));
 
         // access denied if the agent has no authorization to the requested document with the requested ACL mode
         if (getAuthorizationByMode(authorizations, accessMode) == null) return null;
 
         return authorizations;
-    }
-
-    /**
-     * Returns the authorizations of a document that name a group described in another dataspace of this instance, of
-     * which the agent is a member there. The group's dataspace is the one its URI matches, as for any request
-     * ({@link com.atomgraph.linkeddatahub.Application#matchApp}); it must be an admin dataspace other than this one, and its
-     * own admin dataset is asked, read-only, through its own service, as the platform reads any of its stores. A group of
-     * this dataspace is the ACL query's to decide, and a group of another instance is not followed.
-     *
-     * @param accessTo document URI
-     * @param context what the dataspace's store says of the document
-     * @param agent agent resource
-     * @param memberships memberships already asked during this request, by group; the answers are added to it
-     * @return the authorizations granted through groups of other dataspaces (can be empty)
-     */
-    public Model getForeignGroupAuthorizations(Resource accessTo, DocumentContext context, Resource agent, Map<Resource, Boolean> memberships)
-    {
-        ParameterizedSparqlString pss = new ParameterizedSparqlString(context.applyTo(getACLGroupQuery().asQuery()).toString());
-        Model candidates = loadModel(getAdminService(), pss, new AuthorizationParams(getAdminBase(), accessTo, agent, context.isOwner(agent)).get());
-
-        Model granted = ModelFactory.createDefaultModel();
-        candidates.listStatements(null, ACL.agentGroup, (RDFNode)null).toList().stream().
-            filter(stmt -> stmt.getObject().isURIResource()).
-            filter(stmt -> memberships.computeIfAbsent(stmt.getResource(), group -> isForeignGroupMember(group, agent))).
-            forEach(stmt -> granted.add(candidates.listStatements(stmt.getSubject(), null, (RDFNode)null)));
-
-        return granted;
-    }
-
-    /**
-     * Returns true if the group is described in another admin dataspace of this instance and the agent is a member of it
-     * there, by the group's own document.
-     *
-     * @param group group resource
-     * @param agent agent resource
-     * @return true if a member of a group of another dataspace
-     */
-    public boolean isForeignGroupMember(Resource group, Resource agent)
-    {
-        Resource app = getSystem().matchApp(URI.create(group.getURI()));
-        if (app == null || !app.canAs(AdminDataspace.class)) return false; // not a group of this instance's
-        
-        AdminDataspace admin = app.as(AdminDataspace.class);
-        if (admin.getBase().equals(getAdminBase()) || admin.getService() == null) return false; // this dataspace's: the ACL query decided it
-
-        QuerySolutionMap qsm = new QuerySolutionMap();
-        qsm.add("Group", group);
-        qsm.add("agent", agent);
-        qsm.add(LDS.base.getLocalName(), admin.getBase());
-
-        ResultSetRewindable members = loadResultSet(admin.getService(), getGroupMemberQuery(), qsm);
-        try
-        {
-            return members.hasNext();
-        }
-        finally
-        {
-            members.close();
-        }
-    }
-
-    /**
-     * Returns the memberships of groups of other dataspaces asked during the request's decision, kept on the request so
-     * that the <code>HEAD</code> fallback and the upload documents do not ask again.
-     *
-     * @param request current request
-     * @return memberships by group
-     */
-    @SuppressWarnings("unchecked")
-    public Map<Resource, Boolean> getGroupMemberships(ContainerRequestContext request)
-    {
-        Object memberships = request.getProperty(GROUP_MEMBERSHIPS);
-        if (memberships instanceof Map) return (Map<Resource, Boolean>)memberships;
-
-        Map<Resource, Boolean> created = new HashMap<>();
-        request.setProperty(GROUP_MEMBERSHIPS, created);
-        return created;
     }
 
     /**
@@ -572,26 +461,6 @@ public class AuthorizationFilter implements ContainerRequestFilter
     public ParameterizedSparqlString getACLQuery()
     {
         return aclQuery.copy();
-    }
-
-    /**
-     * Returns the query of the authorizations of a document that name a group, whoever its members.
-     *
-     * @return SPARQL string
-     */
-    public ParameterizedSparqlString getACLGroupQuery()
-    {
-        return aclGroupQuery.copy();
-    }
-
-    /**
-     * Returns the query of a group's member in the group's own admin dataspace.
-     *
-     * @return SPARQL string
-     */
-    public ParameterizedSparqlString getGroupMemberQuery()
-    {
-        return groupMemberQuery.copy();
     }
     
 }
