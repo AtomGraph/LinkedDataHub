@@ -471,6 +471,8 @@ exclude-result-prefixes="#all"
                         <xsl:result-document href="?." method="ixsl:replace-content">
                             <xsl:apply-templates select="$results" mode="ldh:Chart">
                                 <xsl:with-param name="endpoint" select="if (not($endpoint = $local-endpoint)) then $endpoint else ()" tunnel="yes"/>
+                                <!-- the service the query names: what its results name is linked as it says (ldh:resource-href) -->
+                                <xsl:with-param name="service" select="$context('service')" tunnel="yes"/>
                                 <xsl:with-param name="canvas-id" select="$chart-canvas-id"/>
                                 <xsl:with-param name="chart-type" select="$chart-type"/>
                                 <xsl:with-param name="category" select="$category"/>

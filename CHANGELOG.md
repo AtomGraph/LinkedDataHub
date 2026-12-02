@@ -1,3 +1,8 @@
+## [Unreleased]
+### Added
+- A service whose results name resources without documents says `ldh:dereferenceable false`: a view or query block over it links each resource to a `DESCRIBE` of it on the service's endpoint, carrying the service as the `service` display parameter, and the page that opens links what it shows the same way
+- `ldh add generic-service --not-dereferenceable` describes such a service
+
 ## [6.6.0] - 2026-12-01
 ### Migration
 - A deployment on a stock Fuseki sets `SERVICE_DELEGATION=false`, since only the LinkedDataHub triplestore handles the delegation marker

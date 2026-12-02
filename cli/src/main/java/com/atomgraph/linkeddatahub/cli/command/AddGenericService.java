@@ -56,6 +56,9 @@ public class AddGenericService extends BaseCommand
     @Option(names = "--auth-pwd", paramLabel = "AUTH_PASSWORD", description = "Password for HTTP Basic auth (optional)")
     private String authPwd;
 
+    @Option(names = "--not-dereferenceable", description = "The resources the service's results name have no documents: each is described by the service, so links to them are a DESCRIBE on its endpoint (ldh:dereferenceable false)")
+    private boolean notDereferenceable;
+
     @Parameters(paramLabel = "TARGET_URI", description = "URI of the document")
     private URI target;
 
@@ -63,7 +66,7 @@ public class AddGenericService extends BaseCommand
     public Integer call() throws Exception
     {
         uri = com.atomgraph.linkeddatahub.cli.util.Identities.of(uri, fragment, getSpec());
-        post(getClient(), target, Services.service(target, uri, title, endpoint, graphStore, authUser, authPwd, description));
+        post(getClient(), target, Services.service(target, uri, title, endpoint, graphStore, authUser, authPwd, description, !notDereferenceable));
         print(target);
 
         return 0;

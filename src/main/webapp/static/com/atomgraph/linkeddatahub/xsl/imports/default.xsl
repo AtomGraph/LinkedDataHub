@@ -391,6 +391,34 @@ exclude-result-prefixes="#all"
         </xsl:choose>
     </xsl:function>
 
+    <!-- the link to a resource named in data read from a service. A service that says ldh:dereferenceable false describes
+         the resources its results name itself, and they have no documents: the link is a DESCRIBE of the resource on the
+         service's endpoint, carrying the service along as the 'service' display parameter so that the page it opens links
+         its own resources the same way. Without such a service (none, or one that does not say so) the link is to the
+         resource's document, as always -->
+    <xsl:function name="ldh:resource-href" as="xs:anyURI">
+        <xsl:param name="uri" as="xs:anyURI"/>
+        <xsl:param name="fragment" as="xs:string?"/>
+        <xsl:param name="service" as="element()?"/>
+
+        <xsl:variable name="endpoint" select="$service[ldh:is-dereferenceable(.) = false()]/sd:endpoint/@rdf:resource" as="attribute()?"/>
+        <xsl:choose>
+            <xsl:when test="$endpoint">
+                <xsl:sequence select="ldh:href(ac:build-uri(xs:anyURI($endpoint), map{ 'query': 'DESCRIBE &lt;' || $uri || '&gt;' }), map{ 'service': string($service/@rdf:about) }, ())"/>
+            </xsl:when>
+            <xsl:otherwise>
+                <xsl:sequence select="ldh:href(ac:document-uri($uri), map{}, $fragment)"/>
+            </xsl:otherwise>
+        </xsl:choose>
+    </xsl:function>
+
+    <!-- whether the resources a service's results name have documents of their own: true unless it says ldh:dereferenceable false -->
+    <xsl:function name="ldh:is-dereferenceable" as="xs:boolean">
+        <xsl:param name="service" as="element()"/>
+
+        <xsl:sequence select="not($service/ldh:dereferenceable = ('false', '0'))"/>
+    </xsl:function>
+
     <!-- inverse of ldh:href: given a navigable href, return { doc-uri, query-params, fragment }.
          cross-origin direct: href IS the doc URI (its query is part of the resource identity, no LDH display params).
          local proxied (?uri=...): unwrap the inner URI (keeping its query); outer query minus 'uri' is LDH display params.

@@ -1106,6 +1106,9 @@ exclude-result-prefixes="#all"
 
         <!-- total cached by ldh:result-count-response (or the exact-count short-circuit); empty until the first COUNT response arrives -->
         <xsl:variable name="total-count" select="if (ixsl:contains($cache, 'result-count')) then xs:integer(ixsl:get($cache, 'result-count')) else ()" as="xs:integer?"/>
+        <!-- the service the view's query names (ldh:service), cached with its endpoint: when it describes what its results
+             name (ldh:dereferenceable false), every link the results draw is a DESCRIBE on it (ldh:resource-href) -->
+        <xsl:variable name="service" select="if (ixsl:contains($cache, 'service')) then ixsl:get($cache, 'service') else ()" as="element()?"/>
 
         <!-- Skip ViewModeChoice replace-content for GraphMode: its canvas lives in the persistent graph-host (sibling of $container), not in container-results, so re-rendering this area would only churn unused DOM. -->
         <xsl:if test="not($active-mode = '&ac;GraphMode')">
@@ -1124,6 +1127,7 @@ exclude-result-prefixes="#all"
                         <xsl:with-param name="var-predicates" select="$var-predicates"/>
                         <xsl:with-param name="order-by-var-name" select="$order-by-var-name"/>
                         <xsl:with-param name="order-by-desc" select="$order-by-desc"/>
+                        <xsl:with-param name="service" select="$service" tunnel="yes"/>
                     </xsl:call-template>
                 </xsl:result-document>
             </xsl:for-each>
@@ -1187,6 +1191,7 @@ exclude-result-prefixes="#all"
             <xsl:with-param name="object-metadata" select="$object-metadata" tunnel="yes"/>
             <xsl:with-param name="select-xml" select="$unpaged-select-xml" tunnel="yes"/>
             <xsl:with-param name="endpoint" select="$endpoint" tunnel="yes"/>
+            <xsl:with-param name="service" select="$service" tunnel="yes"/>
             <xsl:with-param name="container" select="$container" tunnel="yes"/>
             <xsl:with-param name="container-id" select="$container-id" tunnel="yes"/>
         </xsl:apply-templates>
@@ -1665,11 +1670,13 @@ exclude-result-prefixes="#all"
          document, not the thing it is about, which its own page shows. URI-named rows are the link to
          their document; blank-node rows render the same anatomy inert -->
     <xsl:template match="*[*][@rdf:about or @rdf:nodeID]" mode="ac:List" priority="0.8">
+        <xsl:param name="service" as="element()?" tunnel="yes"/>
+
         <li>
             <xsl:element name="{if (@rdf:about) then 'a' else 'div'}" namespace="http://www.w3.org/1999/xhtml">
                 <xsl:attribute name="class" select="'row'"/>
                 <xsl:if test="@rdf:about">
-                    <xsl:attribute name="href" select="ldh:href(ac:document-uri(xs:anyURI(@rdf:about)), map{})"/>
+                    <xsl:attribute name="href" select="ldh:resource-href(xs:anyURI(@rdf:about), (), $service)"/>
                     <xsl:attribute name="title" select="@rdf:about"/>
                 </xsl:if>
 
@@ -1739,13 +1746,14 @@ exclude-result-prefixes="#all"
     <!-- a result renders as one card carrying its own image, label and description. URI-named cards are the
          link to their document; blank-node cards render the same anatomy inert -->
     <xsl:template match="*[*][@rdf:about or @rdf:nodeID]" mode="ac:Grid" priority="0.8">
+        <xsl:param name="service" as="element()?" tunnel="yes"/>
         <xsl:variable name="pos" select="position()" as="xs:integer"/>
 
         <li>
             <xsl:element name="{if (@rdf:about) then 'a' else 'div'}" namespace="http://www.w3.org/1999/xhtml">
                 <xsl:attribute name="class" select="'card'"/>
                 <xsl:if test="@rdf:about">
-                    <xsl:attribute name="href" select="ldh:href(ac:document-uri(xs:anyURI(@rdf:about)), map{})"/>
+                    <xsl:attribute name="href" select="ldh:resource-href(xs:anyURI(@rdf:about), (), $service)"/>
                     <xsl:attribute name="title" select="@rdf:about"/>
                 </xsl:if>
 
@@ -3064,6 +3072,10 @@ exclude-result-prefixes="#all"
                                 <ixsl:set-property name="initial-var-name" select="$initial-var-name" object="$cache"/>
                                 <!-- store the endpoint -->
                                 <ixsl:set-property name="endpoint" select="$endpoint" object="$cache"/>
+                                <!-- and the service it belongs to, whose description says how the results' resources are linked -->
+                                <xsl:if test="exists($service)">
+                                    <ixsl:set-property name="service" select="$service" object="$cache"/>
+                                </xsl:if>
 
                                 <xsl:variable name="select-xml" as="document-node()">
                                     <xsl:document>
