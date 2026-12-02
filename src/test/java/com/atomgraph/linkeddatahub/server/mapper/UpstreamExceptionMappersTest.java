@@ -25,9 +25,12 @@ import jakarta.ws.rs.core.Request;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.UriInfo;
 import java.net.URI;
+import org.apache.jena.rdf.model.Model;
+import org.apache.jena.vocabulary.DCTerms;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -89,6 +92,17 @@ public class UpstreamExceptionMappersTest
     }
 
     @Test
+    public void testStoreEndpointIsNotDisclosed()
+    {
+        // the message names the store's internal endpoint, which anonymous callers must not learn
+        Response response = upstreamMapper().toResponse(new UpstreamResponseException(ENDPOINT, Response.Status.SERVICE_UNAVAILABLE, MediaType.TEXT_HTML_TYPE));
+        Model model = (Model)response.getEntity();
+
+        assertFalse(model.listObjects().toList().stream().anyMatch(o -> o.toString().contains(ENDPOINT.getHost())));
+        assertEquals(UpstreamResponseExceptionMapper.TITLE, model.listObjectsOfProperty(DCTerms.title).next().asLiteral().getString());
+    }
+
+        @Test
     public void testStoreClientErrorIsBadGateway()
     {
         // the platform sent the query, so a 400 from the store is the platform's failure, not the caller's
