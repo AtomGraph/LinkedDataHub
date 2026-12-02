@@ -35,7 +35,13 @@ const one = things.find(t => t.related);
 const two = things.find(t => t.uri === one.related);
 
 test.describe('a service whose resources have no documents', { tag: '@owner' }, () => {
-    test('a view over a plain service links each row to its document', async ({ page }) => {
+    test('a view over a plain service links each row to its document', async ({ page, allowNoise }) => {
+        // The plain service's page carries a query block too (as in service.spec.mjs), and its editor brings the noise.
+        allowNoise.push({
+            pattern: /prefix\.cc/,
+            reason: 'YASQE 2 fetches http://prefix.cc for prefix completion, which the browser blocks as '
+                + 'mixed content - a platform defect in the editor initialisation, not this spec\'s doing',
+        });
         await mockService(page);
         await goto(page, fixtures.serviceDocument);
 
