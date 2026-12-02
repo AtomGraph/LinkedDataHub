@@ -21,6 +21,7 @@ sources=(
   src/main/java/com/atomgraph/linkeddatahub/server/util/ByteRange.java
   src/main/java/com/atomgraph/linkeddatahub/server/util/UploadRecords.java
   src/main/java/com/atomgraph/linkeddatahub/server/filter/request/AuthorizationFilter.java
+  src/main/java/com/atomgraph/linkeddatahub/server/util/Authorizer.java
   src/main/java/com/atomgraph/linkeddatahub/server/model/impl/DocumentHierarchyGraphStoreImpl.java
 )
 # web.xml is transcribed query by query: only these context params count

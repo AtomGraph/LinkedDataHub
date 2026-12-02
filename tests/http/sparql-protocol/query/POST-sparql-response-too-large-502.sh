@@ -26,6 +26,23 @@ ldh admin add agent \
   --agent "$AGENT_URI" \
   "${ADMIN_BASE_URL}acl/groups/readers/"
 
+# a query reads only the graphs of this dataspace, and a fresh one holds the root alone: 9 triples, which cross-join to
+# 729 rows, well under either bound. One more document of 64 values brings it to about 80 triples, whose three-way cross
+# join reaches the query's limit and is far past both bounds
+
+doc_url="${END_USER_BASE_URL}$(uuidgen | tr '[:upper:]' '[:lower:]')/"
+
+{
+  echo "<${doc_url}> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://w3id.org/atomgraph/linkeddatahub/document-hierarchy#Item> ."
+  echo "<${doc_url}> <http://purl.org/dc/terms/title> \"Cross join data\" ."
+  echo "<${doc_url}> <http://xmlns.com/foaf/0.1/primaryTopic> <${doc_url}#this> ."
+  for i in $(seq 1 64); do echo "<${doc_url}#this> <https://example.org/test#value> \"${i}\" ."; done
+} | ldh put \
+  -c "$OWNER_CERT_KEYSTORE" \
+  -p "$OWNER_CERT_PWD" \
+  -t "application/n-triples" \
+  "$doc_url" > /dev/null
+
 query="SELECT * { GRAPH ?g1 { ?a ?b ?c } GRAPH ?g2 { ?d ?e ?f } GRAPH ?g3 { ?h ?i ?j } } LIMIT 100000"
 
 response=$(mktemp)
