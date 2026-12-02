@@ -81,6 +81,8 @@ test.describe('a service whose resources have no documents', { tag: '@owner' }, 
         await expect(activeBody(page)).toContainText(one.title, { timeout: 30_000 });
         expect(remote).toContain(`DESCRIBE <${one.uri}>`);
         expect(new URL(page.url()).searchParams.get('service')).toBe(fixtures.describingService);
+        // its tab is named by the resource the service describes, not by the DESCRIBE's address
+        await expect(page.locator('#tab-bar-list li.is-active a.ldh-tab')).toHaveText(one.title);
 
         // the resource it names is linked the same way, so the reader can follow it
         const related = activeBody(page).locator(`a[title="${two.uri}"]`).first();

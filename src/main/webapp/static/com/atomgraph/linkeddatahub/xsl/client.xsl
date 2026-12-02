@@ -359,7 +359,9 @@ WHERE
 
                         <!-- set document title from RDF; look up by the resource URI (with fragment) since SKOS Concepts etc. live at doc/#frag -->
                         <xsl:variable name="resource-uri" select="xs:anyURI($doc-uri || (if ($fragment) then '#' || $fragment else ''))" as="xs:anyURI"/>
-                        <xsl:variable name="label" select="if (exists(key('resources', $resource-uri, $results))) then ac:label(key('resources', $resource-uri, $results)) else string($resource-uri)" as="xs:string"/>
+                        <!-- an answer that names no resource by its address (a DESCRIBE on a service's endpoint) is labelled by the one resource it describes, if it describes one -->
+                        <xsl:variable name="described" select="$results/rdf:RDF/rdf:Description[@rdf:about][not(@rdf:about = preceding-sibling::rdf:Description/@rdf:about)]" as="element()*"/>
+                        <xsl:variable name="label" select="if (exists(key('resources', $resource-uri, $results))) then ac:label(key('resources', $resource-uri, $results)) else if (count($described) = 1) then ac:label($described) else string($resource-uri)" as="xs:string"/>
 
                         <!-- align title and URL with the mode detected from the RDF document -->
                         <xsl:call-template name="ldh:SetDocumentState">
