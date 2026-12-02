@@ -33,10 +33,10 @@ References:
   matches the empty string is an error in `REPLACE`.
 - Setup: start every Bash command that runs `ldh` with
   `export LDH_BASE='${user_config.ldh_base}' LDH_CERT_FILE='${user_config.cert_file}';`, the plugin's
-  settings (`/plugin` → ldh → configure); a variable set in one Bash command is gone by the next. `ldh` reads
-  the certificate's password from `LDH_CERT_PASSWORD`, which the user sets in their own environment, such as
-  the `env` block of `~/.claude/settings.json`. If a setting or the password is missing, ask the user for it:
-  never read `secrets/`, search the disk for a certificate or a password, or guess one.
+  settings (`/plugin` → ldh → configure); a variable set in one Bash command is gone by the next. The
+  certificate's password is the plugin's password setting, which `ldh` already has. If a setting is missing
+  or `ldh` reports a missing password, ask the user to set it in the plugin's settings: never read `secrets/`,
+  search the disk for a certificate or a password, or guess one.
   Commands that create a document print its URL as the only stdout line; exit `1` is an HTTP failure, including a redirect (its `Location` is on stderr).
 - **Use an `ldh` that matches the instance.** Build it from the same LinkedDataHub checkout or release
   as the running image (`ldh --version`). An instance whose end-user responses carry no
@@ -384,7 +384,7 @@ position, and a URL minted from a hash of the cells merges identical rows.
   BIND(concat(",", ?cell, ",") AS ?list)              # "a, b, c" -> ",a, b, c,"
   VALUES ?i { 0 1 2 3 4 5 6 7 8 9 10 11 12 }          # 0 is the row itself; at most 12 items
   BIND(IF(?i > 0, REPLACE(?list, concat("^,([^,]*,){", str(?i - 1), "}([^,]*),.*$"), "$2"), ?u) AS ?elem)
-  BIND(IF(?elem != ?list, ?elem, ?u) AS ?item)        # an unchanged string: no item at ?i
+  BIND(IF(?elem = ?list, ?u, ?elem) AS ?item)         # an unchanged string: no item at ?i
   FILTER(?i = 0 || BOUND(?item))
   BIND(REPLACE(?item, "^\\s+|\\s+$", "") AS ?value)  # " b" -> "b"
   ```
