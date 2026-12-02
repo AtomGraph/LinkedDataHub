@@ -364,7 +364,7 @@ public class ResponseHeadersFilterTest
 
         filter.filter(request, response);
 
-        assertTrue(link().contains("<http://jena.apache.org/text#query>; rel=\"" + com.atomgraph.linkeddatahub.vocabulary.SD.propertyFeature.getURI() + "\""));
+        assertTrue(link().contains("<http://jena.apache.org/text#query>; rel=\"" + SD.propertyFeature.getURI() + "\""));
     }
 
     @Test
@@ -372,7 +372,7 @@ public class ResponseHeadersFilterTest
     {
         filter.filter(request, response);
 
-        assertFalse(link().contains(com.atomgraph.linkeddatahub.vocabulary.SD.propertyFeature.getURI()));
+        assertFalse(link().contains(SD.propertyFeature.getURI()));
     }
 
     @Test
