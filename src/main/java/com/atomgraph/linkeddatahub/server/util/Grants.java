@@ -23,9 +23,11 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Supplier;
 import org.apache.jena.graph.Node;
 import org.apache.jena.graph.NodeFactory;
+import org.apache.jena.graph.Triple;
 import org.apache.jena.query.QuerySolution;
 import org.apache.jena.query.ResultSet;
 import org.apache.jena.rdf.model.RDFNode;
@@ -36,6 +38,7 @@ import org.apache.jena.sparql.expr.E_Exists;
 import org.apache.jena.sparql.expr.E_LogicalAnd;
 import org.apache.jena.sparql.expr.E_LogicalOr;
 import org.apache.jena.sparql.expr.E_NotEquals;
+import org.apache.jena.sparql.expr.E_NotExists;
 import org.apache.jena.sparql.expr.E_OneOf;
 import org.apache.jena.sparql.expr.E_SameTerm;
 import org.apache.jena.sparql.expr.E_Str;
@@ -50,6 +53,8 @@ import org.apache.jena.sparql.syntax.ElementBind;
 import org.apache.jena.sparql.syntax.ElementData;
 import org.apache.jena.sparql.syntax.ElementFilter;
 import org.apache.jena.sparql.syntax.ElementGroup;
+import org.apache.jena.sparql.syntax.ElementNamedGraph;
+import org.apache.jena.sparql.syntax.ElementPathBlock;
 import org.apache.jena.sparql.syntax.ElementUnion;
 import org.apache.jena.sparql.syntax.syntaxtransform.ElementTransform;
 import org.apache.jena.sparql.syntax.syntaxtransform.ElementTransformSubst;
@@ -307,6 +312,12 @@ public class Grants
      * on a 34M-triple store. A branch whose tag is a constant no row carries is never evaluated, so a graph the URI
      * tests of {@link #rowMatch} refuse does not walk its ancestors after all.
      * <p>
+     * A branch that requires the graph to have no triples ({@link #requiresEmpty}) is left out: it is there for an
+     * uploaded file, which has no graph of its own, and the guard only tests a graph the query has just read a triple
+     * from, so the branch cannot hold. Leaving it out cannot grant more, only less, and only on a graph with no triples
+     * to read. Kept, it looked its document's type up in every graph of the store (<code>GRAPH ?g</code>) for each
+     * solution the URI tests refuse: 12.8 s against 0.82 s for 20k rows, measured on a 34M-triple store.
+     * <p>
      * A context of any other shape is joined to the rows as a <code>VALUES</code> table, as a whole.
      *
      * @param graph the graph
@@ -323,6 +334,7 @@ public class Grants
         for (Row row : matchRows)
             for (ElementGroup branch : branches)
             {
+                if (requiresEmpty(branch)) continue;
                 ElementGroup instance = instantiate(branch, row);
                 if (instance != null) exists.add(new E_Exists(rename(instance, graph, prefixes.get())));
             }
@@ -386,6 +398,47 @@ public class Grants
         if (!union.getElements().stream().allMatch(ElementGroup.class::isInstance)) return null;
 
         return union.getElements().stream().map(ElementGroup.class::cast).toList();
+    }
+
+    /**
+     * Returns true if a branch of the context requires the graph to have no triples: it has
+     * <code>FILTER NOT EXISTS { GRAPH $this { ?s ?p ?o } }</code>.
+     *
+     * @param branch context branch
+     * @return true if the branch holds only of a graph with no triples
+     */
+    protected static boolean requiresEmpty(ElementGroup branch)
+    {
+        return branch.getElements().stream().anyMatch(element ->
+            element instanceof ElementFilter filter && filter.getExpr() instanceof E_NotExists notExists &&
+                unwrap(notExists.getElement()) instanceof ElementNamedGraph named &&
+                named.getGraphNameNode().isVariable() && named.getGraphNameNode().getName().equals(SPIN.THIS_VAR_NAME) &&
+                unwrap(named.getElement()) instanceof ElementPathBlock block && block.getPattern().size() == 1 &&
+                block.getPattern().get(0).isTriple() && matchesAny(block.getPattern().get(0).asTriple()));
+    }
+
+    /**
+     * Returns true if a triple pattern matches every triple: three distinct variables.
+     *
+     * @param triple triple pattern
+     * @return true if the pattern matches any triple
+     */
+    protected static boolean matchesAny(Triple triple)
+    {
+        return triple.getSubject().isVariable() && triple.getPredicate().isVariable() && triple.getObject().isVariable() &&
+            Set.of(triple.getSubject(), triple.getPredicate(), triple.getObject()).size() == 3;
+    }
+
+    /**
+     * Returns the element a group of one element holds, or the element itself.
+     *
+     * @param element element
+     * @return the innermost element
+     */
+    protected static Element unwrap(Element element)
+    {
+        while (element instanceof ElementGroup group && group.size() == 1) element = group.get(0);
+        return element;
     }
 
     /**

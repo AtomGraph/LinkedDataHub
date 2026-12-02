@@ -107,6 +107,11 @@ from the chain to string prefixes, is not in the model, whose nodes are not stri
 two tests above. A store loaded without the graph store, with documents that state no parent or another one than
 their URI parent, is outside `Inv`, and there the URI reading and the context differ.
 
+`Grants.guard` also leaves out the context query's branch for an uploaded file, which holds only of a graph with no
+triples (`FILTER NOT EXISTS { GRAPH $this { ?s ?p ?o } }`). The guard tests a graph the query has just read a triple
+from, so that branch cannot hold there. `context` has no such branch: it is the context of a present document, and the
+upload's is `formal/uploads`' `upload_context`.
+
 ## Results
 
 Proven with no `sorry`, using only the axioms `propext`, `Quot.sound` and, through case splits on presence,
