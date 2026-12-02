@@ -73,6 +73,7 @@ public class OntologyRepositoryTest
         when(system.getServiceContext(service)).thenReturn(serviceContext);
         when(serviceContext.getSPARQLClient()).thenReturn(sparqlClient);
         when(sparqlClient.query(any(Query.class), eq(Model.class), any(MultivaluedMap.class), any(MultivaluedMap.class))).thenReturn(response);
+        when(sparqlClient.successful(response)).thenReturn(response); // a successful answer passes through
         when(response.readEntity(Model.class)).thenReturn(sparqlResult);
     }
 
