@@ -391,24 +391,6 @@ exclude-result-prefixes="#all"
         </xsl:choose>
     </xsl:function>
 
-    <!-- the link to a resource a query found. Read from a remote endpoint (the tunnelled one a view or a query block passes
-         down, and not the reader's own) and none of this instance's dataspaces', the resource has no document here to
-         open: it opens as a DESCRIBE on the endpoint that described it. Anything else opens its document -->
-    <xsl:function name="ldh:resource-href" as="xs:anyURI">
-        <xsl:param name="uri" as="xs:anyURI"/>
-        <xsl:param name="endpoint" as="xs:anyURI?"/>
-        <xsl:param name="fragment" as="xs:string?"/>
-
-        <xsl:choose>
-            <xsl:when test="exists($endpoint) and not($endpoint = sd:endpoint()) and empty(for $context in lds:context() return key('apps-by-origin', lds:origin($uri), $context))">
-                <xsl:sequence select="ldh:href(ac:build-uri($endpoint, map{ 'query': 'DESCRIBE &lt;' || $uri || '&gt;' }), map{})"/>
-            </xsl:when>
-            <xsl:otherwise>
-                <xsl:sequence select="ldh:href(ac:document-uri($uri), map{}, $fragment)"/>
-            </xsl:otherwise>
-        </xsl:choose>
-    </xsl:function>
-
     <!-- inverse of ldh:href: given a navigable href, return { doc-uri, query-params, fragment }.
          cross-origin direct: href IS the doc URI (its query is part of the resource identity, no LDH display params).
          local proxied (?uri=...): unwrap the inner URI (keeping its query); outer query minus 'uri' is LDH display params.

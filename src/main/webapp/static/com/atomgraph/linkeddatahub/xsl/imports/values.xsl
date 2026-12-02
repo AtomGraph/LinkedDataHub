@@ -285,10 +285,8 @@ exclude-result-prefixes="#all"
     <!-- subject resource -->
     <xsl:template match="@rdf:about" mode="xhtml:Anchor">
 <!--        <xsl:param name="graph" as="xs:anyURI?" tunnel="yes"/>-->
-        <!-- the remote endpoint a view or a query block read its results from: a table row of it links as a list row does -->
-        <xsl:param name="endpoint" as="xs:anyURI?" tunnel="yes"/>
         <xsl:param name="fragment" select="ac:fragment-id(.)" as="xs:string?"/>
-        <xsl:param name="href" select="ldh:resource-href(xs:anyURI(.), $endpoint, $fragment)" as="xs:anyURI"/>
+        <xsl:param name="href" select="ldh:href(ac:document-uri(xs:anyURI(.)), map{}, $fragment)" as="xs:anyURI"/>
         <xsl:param name="id" as="xs:string?"/>
         <xsl:param name="title" select="." as="xs:string?"/>
         <xsl:param name="class" as="xs:string?"/>

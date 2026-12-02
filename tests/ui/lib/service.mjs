@@ -70,13 +70,7 @@ function answer(query) {
     }
 }
 
-// The endpoint as the proxy is asked for it: `uri=` names the endpoint itself, or - for a view row that opens
-// its resource as a DESCRIBE on it - the endpoint with a `query=` of its own.
-const serviceTarget = url => {
-    const target = new URL(url).searchParams.get('uri');
-    return target !== null && target.split('?')[0] === serviceEndpoint ? new URL(target) : null;
-};
-const isServiceRequest = url => serviceTarget(url) !== null;
+const isServiceRequest = url => new URL(url).searchParams.get('uri') === serviceEndpoint;
 
 // Answers the service's endpoint on this page, and returns the queries it was sent, in order. A query
 // of a form it has no answer for is recorded and answered 501, so a spec sees it instead of a hang.
@@ -84,13 +78,11 @@ export async function mockService(page) {
     const queries = [];
     await page.route(isServiceRequest, route => {
         const request = route.request();
-        // a navigation to the proxied URI is the page's own: the platform serves the shell, which then asks for the RDF
-        if (request.resourceType() === 'document') return route.fallback();
         const query = request.method() === 'POST'
             ? (/x-www-form-urlencoded/.test(request.headers()['content-type'] ?? '')
                 ? new URLSearchParams(request.postData() ?? '').get('query')
                 : request.postData())
-            : new URL(request.url()).searchParams.get('query') ?? serviceTarget(request.url()).searchParams.get('query');
+            : new URL(request.url()).searchParams.get('query');
         queries.push(query ?? '');
         const response = query ? answer(query) : null;
         return response

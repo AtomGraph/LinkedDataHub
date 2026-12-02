@@ -1665,13 +1665,11 @@ exclude-result-prefixes="#all"
          document, not the thing it is about, which its own page shows. URI-named rows are the link to
          their document; blank-node rows render the same anatomy inert -->
     <xsl:template match="*[*][@rdf:about or @rdf:nodeID]" mode="ac:List" priority="0.8">
-        <xsl:param name="endpoint" as="xs:anyURI?" tunnel="yes"/>
-
         <li>
             <xsl:element name="{if (@rdf:about) then 'a' else 'div'}" namespace="http://www.w3.org/1999/xhtml">
                 <xsl:attribute name="class" select="'row'"/>
                 <xsl:if test="@rdf:about">
-                    <xsl:attribute name="href" select="ldh:resource-href(xs:anyURI(@rdf:about), $endpoint, ())"/>
+                    <xsl:attribute name="href" select="ldh:href(ac:document-uri(xs:anyURI(@rdf:about)), map{})"/>
                     <xsl:attribute name="title" select="@rdf:about"/>
                 </xsl:if>
 
@@ -1741,14 +1739,13 @@ exclude-result-prefixes="#all"
     <!-- a result renders as one card carrying its own image, label and description. URI-named cards are the
          link to their document; blank-node cards render the same anatomy inert -->
     <xsl:template match="*[*][@rdf:about or @rdf:nodeID]" mode="ac:Grid" priority="0.8">
-        <xsl:param name="endpoint" as="xs:anyURI?" tunnel="yes"/>
         <xsl:variable name="pos" select="position()" as="xs:integer"/>
 
         <li>
             <xsl:element name="{if (@rdf:about) then 'a' else 'div'}" namespace="http://www.w3.org/1999/xhtml">
                 <xsl:attribute name="class" select="'card'"/>
                 <xsl:if test="@rdf:about">
-                    <xsl:attribute name="href" select="ldh:resource-href(xs:anyURI(@rdf:about), $endpoint, ())"/>
+                    <xsl:attribute name="href" select="ldh:href(ac:document-uri(xs:anyURI(@rdf:about)), map{})"/>
                     <xsl:attribute name="title" select="@rdf:about"/>
                 </xsl:if>
 

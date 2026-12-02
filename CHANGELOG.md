@@ -12,7 +12,6 @@
 - `PATCH /settings` refuses to change `lds:versioningRepository`
 
 ### Added
-- A view row, grid card or table row over another endpoint (a query naming its own `ldh:service`) links a resource that is none of this instance's dataspaces' to `DESCRIBE <resource>` on that endpoint, where it is described, instead of dereferencing its URI
 - `/context` answers SPARQL over the public context, as `/ns` does over the ontology: `GET ?query=`, and a query POSTed as a form or as itself; updates are refused (`405`). A view whose query's service is `/context` lists the deployment's dataspaces
 - A query federates to another dataspace - of this deployment or of another LinkedDataHub - on behalf of the agent who asked: `SERVICE <https://people.example/sparql>` reaches that endpoint as the secretary with `On-Behalf-Of` naming the agent, and the endpoint's own access control decides, as for a write the Linked Data proxy sends. The platform marks each `https` `SERVICE` IRI with the agent and the secretary's signature (`ServiceTargets`, `SERVICE_DELEGATION`, on by default); the triplestore's new LinkedDataHub module (`fuseki-module/`) checks the marker and, where the target asks for a client certificate, makes the call on the agent's behalf, and anonymously anywhere else
 - `atomgraph/linkeddatahub-fuseki`: the triplestore image with that module, built from the `fuseki` stage of the `Dockerfile` and released with the platform; the compose file builds it in place of `atomgraph/fuseki`
