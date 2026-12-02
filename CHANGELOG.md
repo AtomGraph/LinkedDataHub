@@ -1,3 +1,11 @@
+## [Unreleased]
+### Changed
+- The drawer's class list loads once per page and lists ten classes that have instances, without counting them, where ranking them by count timed out on large dataspaces
+
+### Fixed
+- The document tree pages a large container without sorting all its children, which approached the store's query timeout (56 s over 547k children)
+- A drawer section that fails after an earlier failure removed it degrades silently, where it raised a browser alert
+
 ## [6.6.0] - 2026-12-01
 ### Migration
 - A deployment on a stock Fuseki sets `SERVICE_DELEGATION=false`, since only the LinkedDataHub triplestore handles the delegation marker
