@@ -58,11 +58,9 @@ export const fixtures = {
     chartBlock: `${endUserBase}${slug}/#chart-block`,
     prose: `${endUserBase}${slug}/#prose-block`,
     object: `${endUserBase}${slug}/#object-block`,
-    // The query block, in a document of its own. Seeding it into the container failed every spec on
-    // that page: YASQE fetches http://prefix.cc/popular/all.file.json for prefix completion, plain
-    // HTTP from an HTTPS page, and the mixed-content error it logs is exactly what lib/console.mjs
-    // fails a page on. A sibling of the container, like `private`, so the container's child count
-    // holds; the query it wraps is the container's, dereferenced across documents like any other.
+    // The query block, in a document of its own. A sibling of the container, like `private`, so the
+    // container's child count holds; the query it wraps is the container's, dereferenced across
+    // documents like any other.
     queryDocument: `${endUserBase}${slug}-query/`,
     queryBlock: `${endUserBase}${slug}-query/#query-block`,
     // The host of a resource embedded from ANOTHER dataspace. Every other object block on these

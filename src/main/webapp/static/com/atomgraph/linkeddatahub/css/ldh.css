@@ -545,9 +545,11 @@ button.tree-link { border: 0; background: transparent; width: 100%; font: inheri
 .ldh-view-toolbar .form-inline label { display: flex; align-items: center; gap: var(--sp-1); margin: 0; }
 
 /* ---------- query block: the design's SPARQL pane (QueryBlock contract) hosts YASQE ----------
-   The pane is the dark surface app.css paints for .ldh-sparql-code; YASQE mounts a stock CodeMirror
-   beside the hidden textarea, so the CodeMirror surface takes the same treatment - transparent over
-   the pane, the pane's gutter wash, and the .t-* token palette mapped onto CodeMirror's .cm-* classes */
+   The pane is the dark surface app.css paints for .ldh-sparql-code; YASQE mounts a stock CodeMirror,
+   wrapped in its div.yasqe, beside the hidden textarea, so the wrapper takes the textarea's place in the
+   row and the CodeMirror surface takes the same treatment - transparent over the pane, the pane's gutter
+   wash, and the .t-* token palette mapped onto CodeMirror's .cm-* classes */
+.ldh-sparql-pane .yasqe { flex: 1; min-width: 0; }
 .ldh-sparql-pane .CodeMirror { flex: 1; min-width: 0; height: auto; background: transparent; color: rgba(255,255,255,0.86); font-family: var(--font-mono); font-size: var(--fs-sm); line-height: 1.65; }
 .ldh-sparql-pane .CodeMirror-scroll { overflow-x: auto; overflow-y: hidden; }
 .ldh-sparql-pane .CodeMirror-lines { padding: var(--sp-4) 0; }
@@ -572,8 +574,8 @@ button.tree-link { border: 0; background: transparent; width: 100%; font: inheri
 
 /* ---------- code field: the design's CodeField (a form row's sp:text control) hosts YASQE too ----------
    The field is a flex row sized around the plain textarea it ships with - .ac-cf-gutter holds its
-   width, .ac-cf-area takes the rest. YASQE.fromTextArea() hides that textarea and mounts a stock
-   CodeMirror as a third child, which matches none of those rules: it falls to flex: 0 1 auto and to
+   width, .ac-cf-area takes the rest. Yasqe.fromTextArea() hides that textarea and mounts a stock
+   CodeMirror, wrapped in its div.yasqe, as a third child, which matches none of those rules: it falls to flex: 0 1 auto and to
    yasqe.css's own height: 300px, so the editor sized itself by its measured content and left the
    right and bottom of the field empty. The same treatment .ldh-sparql-pane gives its CodeMirror,
    on the field's light surface: the field draws the border and the surface, so the editor drops
@@ -588,6 +590,7 @@ button.tree-link { border: 0; background: transparent; width: 100%; font: inheri
    above and below, and it goes on the scroller, where CodeMirror's grow-to-content recipe puts it.
    The gutter column needs a floor of its own because CodeMirror stamps its height in JS from the
    height of the document, so it would stand one line tall inside a field of fifteen. */
+.ac-codefield .yasqe { flex: 1; min-width: 0; }
 .ac-codefield .CodeMirror { flex: 1; min-width: 0; height: auto; border: 0; background: transparent; color: var(--fg-1); }
 .ac-codefield .CodeMirror-scroll { min-height: calc(15 * 1.5em + 8px); overflow-x: auto; overflow-y: hidden; }
 .ac-codefield:has(.CodeMirror) .ac-cf-gutter { display: none; }
