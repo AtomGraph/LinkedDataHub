@@ -209,15 +209,21 @@ public class AclDecisionTest
         return graphs;
     }
 
-    /** What <code>ldh admin make-public</code> writes. */
+    /** What <code>ldh admin make-public</code> writes. It creates the authorization through the graph store, which
+     * puts the new document in its URI parent: a store without that containment is one the platform never writes, and
+     * the guard reads containment off the URI (<code>Grants.guard</code>) */
     private void makePublic()
     {
         parse(admin, String.format("""
             @prefix acl:  <http://www.w3.org/ns/auth/acl#> .
+            @prefix dh:   <https://w3id.org/atomgraph/linkeddatahub/document-hierarchy#> .
             @prefix foaf: <http://xmlns.com/foaf/0.1/> .
+            @prefix sioc: <http://rdfs.org/sioc/ns#> .
             <%1$sacl/authorizations/public/> { <%1$sacl/authorizations/public/#this>
                 acl:accessTo <%2$s>, <%2$ssparql> ; acl:default <%2$s> . }
-            <%1$sacl/authorizations/public-sparql/> { <%1$sacl/authorizations/public-sparql/> foaf:primaryTopic <%1$sacl/authorizations/public-sparql/#this> .
+            <%1$sacl/authorizations/public-sparql/> { <%1$sacl/authorizations/public-sparql/> a dh:Item ;
+                    sioc:has_container <%1$sacl/authorizations/> ;
+                    foaf:primaryTopic <%1$sacl/authorizations/public-sparql/#this> .
                 <%1$sacl/authorizations/public-sparql/#this> a acl:Authorization ; acl:agentClass foaf:Agent, acl:AuthenticatedAgent ;
                     acl:accessTo <%2$ssparql> ; acl:mode acl:Append . }
             """, ADMIN, END_USER), ADMIN);

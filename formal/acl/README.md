@@ -74,7 +74,7 @@ formal/acl/tracks-code.sh origin/develop
 | `Reader`, `authIn`, `memberIn` | `aclQuery`'s `?g foaf:primaryTopic ?auth` and `?groupG foaf:primaryTopic ?Group` |
 | `grant`, `allow` | `AuthorizationFilter.authorize` and `Authorizer.authorize` (`server/util/`), including the `PUT` fallback to the parent |
 | `grantRows` | `Authorizer.getGrantQuery`: `aclQuery`'s pattern with no document's rows, run without and with `$OwnerAgentClass` |
-| `guardWith`, `guard` | `Grants.of` and `Grants.guard` (`server/util/`): the context of a graph meets an unconditional row, or names the agent as owner and meets a row only the owner's run adds |
+| `guardWith`, `guard` | `Grants.of` and `Grants.guard` (`server/util/`): the context of a graph meets an unconditional row, or names the agent as owner and meets a row only the owner's run adds. `context`'s `accessTo` and `ancestor` rows are read off the graph's URI there, below |
 | `allowRequest` | `AuthorizationFilter.filter`, `getAccessMode` |
 | `EndUserOnly` (class part) | the `adm:HierarchyClassAccess` constraint on `acl:Authorization` (`app/admin/adm.ttl`) |
 | `ownerAccess` | `acl/authorizations/owner-access/` (`platform/namespace-ontology.trig.template`) |
@@ -93,6 +93,19 @@ requires the graph to be under the dataspace's base, which the request's origin 
 `ReadableGraphsTransformTest` (the rewritten query over the store answers as the query over the readable graphs, for
 the client's query shapes) and `AclDecisionTest` (the graphs every fixture agent reads through a query are the
 documents it may read).
+
+`Grants.guard` does not run `context`'s `accessTo` and `ancestor` rows as the context query does. It reads them off the
+graph's URI: an `acl:accessTo` target matches when it is the graph, and an `acl:default` target `T` (a container, whose
+URI ends in a slash) matches every graph whose URI starts with `T` and is not `T`. This breaks the rule that URIs are
+opaque, on purpose, as a performance optimisation. The context's ancestor walk ran once per solution of the guarded
+pattern, which made queries over many rows 10-40 times slower than without the guard. The definitions here stand: the
+URI reading is `context` itself on every store the graph store writes. `ancestor_iff` makes the ancestors of a present
+document its `Site.chain`, the URI-parent chain, and every graph a query reads is present. `Site.parent` is
+`resolve("..")`, and the graph store writes a document only at a URI with a trailing slash and no empty segment, so the
+chain from a graph is exactly the proper prefixes of its URI that end in a slash, down to the root. That last step,
+from the chain to string prefixes, is not in the model, whose nodes are not strings. It is tested instead, by the
+two tests above. A store loaded without the graph store, with documents that state no parent or another one than
+their URI parent, is outside `Inv`, and there the URI reading and the context differ.
 
 ## Results
 
