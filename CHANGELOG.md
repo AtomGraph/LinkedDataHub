@@ -15,6 +15,10 @@
 - The browser parses and generates SPARQL with Traqula instead of SPARQL.js 2.x, and the stylesheets read and rewrite queries in Traqula's AST, with typed terms instead of SPARQL.js's term strings (#429)
 - The drawer's class list ranks classes by the VoID description's counts, and counts live only where a store links no description
 
+### Fixed
+- The document tree pages a large container without sorting all its children, which approached the store's query timeout (56 s over 547k children)
+- A drawer section that fails after an earlier failure removed it degrades silently, where it raised a browser alert
+
 ## [6.6.0] - 2026-12-01
 ### Migration
 - A deployment on a stock Fuseki sets `SERVICE_DELEGATION=false`, since only the LinkedDataHub triplestore handles the delegation marker

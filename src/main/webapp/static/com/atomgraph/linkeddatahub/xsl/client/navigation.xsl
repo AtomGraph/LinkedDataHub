@@ -256,8 +256,9 @@ ORDER BY DESC(?created)
                 </xsl:call-template>
             </xsl:for-each>
 
-            <!-- reload the class list -->
-            <xsl:for-each select=".//div[contains-token(@class, 'class-list')]/ul">
+            <!-- reload the class list for the pane's dataset, unless it is still loading: reloading it on every navigation
+                 stacked identical requests behind a slow store -->
+            <xsl:for-each select=".//div[contains-token(@class, 'class-list')]/ul[not(@aria-busy = 'true')]">
                 <xsl:call-template name="ldh:ClassListLoad">
                     <xsl:with-param name="container" select="."/>
                     <xsl:with-param name="endpoint" select="sd:endpoint()"/>
@@ -422,13 +423,18 @@ ORDER BY DESC(?created)
          so the section goes. Removed rather than hidden: the sections' dividers stay right, and ldh:NavigationUpdate
          stops re-asking a query that was refused, since it finds no section to fill. A reload brings it back.
 
+         Matched by the section as well as by the drawer: a host whose section an earlier failure already removed is
+         out of the page with the section as its topmost ancestor, and matched by the drawer alone it fell through to
+         the alert() of a host that left the page - two class list requests in flight, the second failing after the
+         first had removed the section.
+
          A query the endpoint REFUSED says nothing about the section that asked it: every entry in the drawer is
          endpoint-backed, so the whole drawer goes. The two sections that load eagerly are the only ones that would
          otherwise learn this - Geo, Latest and search defer their query to the click, survive a degradation they never
          saw, and report in a modal, which is the one failure navigation is not supposed to be able to show. The class
          list reloads on every navigation, so the refusal arrives on the first one, while the drawer is still closed
          and inert: nothing flashes, and the edge-hover opener then finds nothing to open. -->
-    <xsl:template match="*[ancestor::div[contains-token(@class, 'ldh-sidebar')]]" mode="ldh:RenderFailure" priority="1">
+    <xsl:template match="*[ancestor::div[contains-token(@class, 'ldh-sidebar') or contains-token(@class, 'sb-section')]]" mode="ldh:RenderFailure" priority="1">
         <xsl:param name="explanation-key" as="xs:string"/>
 
         <xsl:variable name="host" select="if ($explanation-key = ('http-error-unauthorized', 'http-error-forbidden')) then ancestor::div[contains-token(@class, 'ldh-sidebar')][1] else ancestor::div[contains-token(@class, 'sb-section')][1]" as="element()?"/>
@@ -665,6 +671,10 @@ ORDER BY DESC(?created)
         <xsl:param name="dataset" as="xs:anyURI?"/>
 
         <xsl:sequence select="ldh:busy-cursor()"/>
+        <!-- cleared when the list renders; a failure removes the section instead -->
+        <xsl:for-each select="$container">
+            <ixsl:set-attribute name="aria-busy" select="'true'"/>
+        </xsl:for-each>
 
         <xsl:variable name="context" as="map(*)" select="
           map{
@@ -755,6 +765,9 @@ ORDER BY DESC(?created)
                             </xsl:when>
                             <xsl:otherwise>
                                 <xsl:message>No class types found</xsl:message>
+                                <xsl:for-each select="$container">
+                                    <ixsl:remove-attribute name="aria-busy"/>
+                                </xsl:for-each>
                                 <xsl:sequence select="ixsl:resolve($context)"/>
                             </xsl:otherwise>
                         </xsl:choose>
@@ -789,6 +802,8 @@ ORDER BY DESC(?created)
 
             <!-- append to the class tree list -->
             <xsl:for-each select="$container">
+                <ixsl:remove-attribute name="aria-busy"/>
+
                 <xsl:result-document href="?." method="ixsl:replace-content">
                     <xsl:for-each select="$type-results//srx:result">
                         <xsl:sort select="xs:integer(srx:binding[@name = 'count']/srx:literal)" order="descending"/>
