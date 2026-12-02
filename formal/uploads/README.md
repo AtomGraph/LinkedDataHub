@@ -144,6 +144,8 @@ workflow diffs that copy against the model's output.
 
 ## Not modelled
 
+- The store's failures: the model's store always answers. When it answers the authorization filter's or the graph
+  store's lookups with an error instead, the request answers `502`, or `504` on a read timeout.
 - The bytes' media type as a browser would sniff it, and `Content-Disposition`.
 - Staging itself: the multipart parsing, the request size limit, and the renaming of the file's resource to its
   digest's URI, which `stageFiles` does before the write is checked.
