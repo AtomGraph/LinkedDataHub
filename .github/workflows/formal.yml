@@ -82,6 +82,9 @@ jobs:
         run: |
           formal/uploads/.lake/build/bin/ldh-uploads range-cases > /tmp/range-cases-model.tsv
           diff -u src/test/resources/com/atomgraph/linkeddatahub/server/util/range-cases.tsv /tmp/range-cases-model.tsv
+      - name: Build the dataspaces model
+        working-directory: formal/dataspaces
+        run: lake build
       # lake build only warns on sorry; the READMEs' "no sorry" claim is checked here
       - name: Every theorem is proven
         run: |
@@ -98,3 +101,4 @@ jobs:
           formal/client/tracks-code.sh "${{ github.event.pull_request.base.sha }}"
           formal/xslt/tracks-code.sh "${{ github.event.pull_request.base.sha }}"
           formal/uploads/tracks-code.sh "${{ github.event.pull_request.base.sha }}"
+          formal/dataspaces/tracks-code.sh "${{ github.event.pull_request.base.sha }}"
