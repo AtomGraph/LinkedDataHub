@@ -5,6 +5,7 @@
 ### Fixed
 - The document tree pages a large container without sorting all its children, which approached the store's query timeout (56 s over 547k children)
 - A drawer section that fails after an earlier failure removed it degrades silently, where it raised a browser alert
+- A triplestore's error answer, such as Fuseki's 503 on a query timeout, yields a 502 (504 on a read timeout), where an unreadable body yielded a 500 (Core 5.1.2-SNAPSHOT via Web-Client 6.1.3-SNAPSHOT)
 
 ## [6.6.0] - 2026-12-01
 ### Migration
