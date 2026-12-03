@@ -33,7 +33,7 @@ response=$(curl -k -s \
 EOF
 )
 
-http_code=$(echo "$response" | grep -m1 "^HTTP" | awk '{print $2}')
+http_code=$(grep -m1 "^HTTP" <<< "$response" | awk '{print $2}')
 location=$(echo "$response" | grep -i "^location:" | tr -d '\r' | awk '{print $2}')
 
 [ "$http_code" = "$STATUS_CREATED" ]

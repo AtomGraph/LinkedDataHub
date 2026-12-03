@@ -192,3 +192,6 @@ The TimeGate is replayed twice:
 - **Which dataspaces are versioned:** the model takes a document's dataspace as versioned or not. Which ones are, and
   with which repository, `GraphVersioningService` reads from the dataspace descriptions as they are when asked
   (`lds:versioningRepository`), building a repository again only when its description changes.
+- **Mounts:** a `PUT` that would create a document under a mount point (`lds:Mount`) is refused with `409` before
+  anything is written, as a `PUT` whose container is gone is. A request for a mounted URI never reaches the graph
+  store: it is forwarded to the mount's target, which this model does not describe.

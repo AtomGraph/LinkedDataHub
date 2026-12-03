@@ -66,6 +66,13 @@
     rdfs:range sd:Service ;
     rdfs:isDefinedBy : .
 
+:dereferenceable a owl:DatatypeProperty ;
+    rdfs:domain sd:Service ;
+    rdfs:range xsd:boolean ;
+    rdfs:label "Dereferenceable" ;
+    rdfs:comment "Whether the resources the service's results name have documents to dereference. False: each is described by the service itself, so a link to one is a DESCRIBE on its endpoint, not a GET of its URI. Absent means true, the Linked Data default" ;
+    rdfs:isDefinedBy : .
+
 :graph a owl:ObjectProperty ;
     rdfs:domain :Object ;
     rdfs:range foaf:Document ;

@@ -46,7 +46,7 @@ patch()
       "$item")
     echo "DEBUG: ${label}: Expected: $expected"
     echo "DEBUG: ${label}: Got: $actual"
-    echo "$actual" | grep -qE "^(${expected})$"
+    grep -qE "^(${expected})$" <<< "$actual"
 }
 
 # assert that the document still has exactly one acl:owner and one dct:creator, the owner
@@ -106,9 +106,9 @@ patch "writer changes the title" "$AGENT_CERT_FILE" "$AGENT_CERT_PWD" "$STATUS_N
   "DELETE { <${item}> <http://purl.org/dc/terms/title> ?title } INSERT { <${item}> <http://purl.org/dc/terms/title> \"Renamed\" } WHERE { <${item}> <http://purl.org/dc/terms/title> ?title }"
 assert_ownership_unchanged
 
-ldh get \
+served=$(ldh get \
   -c "$OWNER_CERT_KEYSTORE" \
   -p "$OWNER_CERT_PWD" \
   --accept 'application/n-triples' \
-  "$item" \
-| grep -q "<${item}> <http://purl.org/dc/terms/title> \"Renamed\""
+  "$item")
+grep -q "<${item}> <http://purl.org/dc/terms/title> \"Renamed\"" <<< "$served"

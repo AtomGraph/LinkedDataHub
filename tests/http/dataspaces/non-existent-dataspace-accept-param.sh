@@ -16,11 +16,11 @@ content_type=$(curl -k -s -G -w "%{content_type}" -o /dev/null \
   --data-urlencode "accept=text/turtle" \
   "https://admin.non-existing.localhost:4443/")
 
-echo "$content_type" | grep -q "text/turtle"
+grep -q "text/turtle" <<< "$content_type"
 
 # end-user app
 content_type=$(curl -k -s -G -w "%{content_type}" -o /dev/null \
   --data-urlencode "accept=text/turtle" \
   "https://non-existing.localhost:4443/")
 
-echo "$content_type" | grep -q "text/turtle"
+grep -q "text/turtle" <<< "$content_type"

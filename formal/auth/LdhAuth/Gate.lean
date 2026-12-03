@@ -43,8 +43,6 @@ theorem authenticate_obo {env : Env} {s : State} {r : Request} {p a : Node} (hp 
     (ho : r.onBehalfOf = .uri p) (hw : (webid env.V env.web s.webids r.clientCert (.uri p)).1 ≠ .anon)
     (h : (authenticate env s r).1 = .ok (some a)) : a = p := by
   unfold authenticate at h
-  split at h
-  · cases h
   simp only [hp, if_true, ho] at h
   split at h
   · rename_i a' c hwc

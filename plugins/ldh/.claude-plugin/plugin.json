@@ -30,7 +30,13 @@
     "cert_file": {
       "type": "string",
       "title": "WebID certificate",
-      "description": "Path to the owner's WebID keystore, which the linkeddatahub container generates at ssl/owner/keystore.p12 in the LinkedDataHub checkout (ssl/owner/cert.pem works too). Its password is read from LDH_CERT_PASSWORD in your own environment"
+      "description": "Path to the owner's WebID keystore, which the linkeddatahub container generates at ssl/owner/keystore.p12 in the LinkedDataHub checkout (ssl/owner/cert.pem works too)"
+    },
+    "cert_password": {
+      "type": "string",
+      "title": "Certificate password",
+      "description": "The WebID certificate's password, the one in secrets/owner_cert_password.txt in the LinkedDataHub checkout",
+      "sensitive": true
     }
   }
 }

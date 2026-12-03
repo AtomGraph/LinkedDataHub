@@ -23,4 +23,4 @@ WHERE { ?app dct:title ?title }" \
 expected="$STATUS_FORBIDDEN"
 echo "DEBUG: Expected: $expected"
 echo "DEBUG: Got: $actual"
-echo "$actual" | grep -qE "^(${expected})$"
+grep -qE "^(${expected})$" <<< "$actual"

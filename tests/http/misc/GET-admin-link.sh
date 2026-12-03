@@ -25,7 +25,8 @@ echo "$admin_links" | grep "$admin_rel" | grep -q "<${ADMIN_BASE_URL}>" || { ech
 
 # nor does a proxied response, which describes a remote application
 
-if links -G --data-urlencode "uri=http://www.w3.org/2004/02/skos/core" "$END_USER_BASE_URL" | grep -q "$admin_rel"; then
+served=$(links -G --data-urlencode "uri=http://www.w3.org/2004/02/skos/core" "$END_USER_BASE_URL")
+if grep -q "$admin_rel" <<< "$served"; then
   echo "DEBUG: a proxied response advertises lds:admin"
   exit 1
 fi

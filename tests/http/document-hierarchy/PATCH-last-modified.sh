@@ -87,14 +87,14 @@ echo "DEBUG: PATCH inserting future dates. Expected: $STATUS_NO_CONTENT Got: $st
 future=$(last_modified)
 echo "DEBUG: Last-Modified after the future-dated PATCH. Expected: not in 2099 Got: $future"
 [ -n "$future" ] || exit 1
-if echo "$future" | grep -q "2099"; then exit 1; fi
+if grep -q "2099" <<< "$future"; then exit 1; fi
 
 stored=$(curl -k -f -s -G \
   -E "$AGENT_CERT_FILE":"$AGENT_CERT_PWD" \
   -H "Accept: application/n-triples" \
   "$document")
 echo "DEBUG: stored document: $stored"
-if echo "$stored" | grep -q '"2099-'; then exit 1; fi
+if grep -q '"2099-' <<< "$stored"; then exit 1; fi
 
 created_count=$(echo "$stored" | grep -c "<${document}> <http://purl.org/dc/terms/created> " || true)
 modified_count=$(echo "$stored" | grep -c "<${document}> <http://purl.org/dc/terms/modified> " || true)

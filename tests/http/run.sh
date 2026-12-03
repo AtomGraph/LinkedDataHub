@@ -410,6 +410,7 @@ run_tests "document-hierarchy" $(find ./document-hierarchy/ -type f -name '*.sh'
 run_tests "misc" $(find ./misc/ -type f -name '*.sh')
 run_tests "static" $(find ./static/ -type f -name '*.sh')
 run_tests "proxy" $(find ./proxy/ -type f -name '*.sh')
+run_tests "mount" $(find ./mount/ -type f -name '*.sh')
 run_tests "federation" $(find ./federation/ -type f -name '*.sh')
 run_tests "sparql-protocol" $(find ./sparql-protocol/ -type f -name '*.sh')
 run_tests "versioning" $(find ./versioning/ -type f -name '*.sh')

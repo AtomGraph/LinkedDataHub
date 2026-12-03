@@ -615,6 +615,10 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
             // its container still exists
             if (existingModel == null && !root && !exists(parentURI))
                 throw new WebApplicationException("Parent document <" + parentURI + "> of <" + getURI() + "> does not exist", Response.Status.CONFLICT.getStatusCode());
+            // a URI under a mount point is another server's: a document created there would be hidden by the mount, or hang off
+            // it, so nothing in the store is ever shadowed by one
+            if (existingModel == null && getSystem().isUnderMountPoint(getURI()))
+                throw new WebApplicationException("Document <" + getURI() + "> would fall under a mount point", Response.Status.CONFLICT.getStatusCode());
 
             Resource parent = model.createResource(parentURI.toString());
             // ownership is not the payload's to assert: a new document gets the agent's below, an existing one keeps the stored values

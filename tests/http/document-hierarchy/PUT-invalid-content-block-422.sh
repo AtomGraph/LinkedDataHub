@@ -69,14 +69,14 @@ echo "$ntriples"
 
 expected="<${item}> <http://purl.org/dc/terms/title> \"Test item\""
 echo "DEBUG: Expected present: $expected"
-if ! echo "$ntriples" | grep -qF "$expected"; then
+if ! grep -qF "$expected" <<< "$ntriples"; then
     echo "DEBUG: Item description missing from the 422 body!"
     exit 1
 fi
 
 expected="<${item}#bad-block> <http://purl.org/dc/terms/title> \"Not a valid content block\""
 echo "DEBUG: Expected present: $expected"
-if ! echo "$ntriples" | grep -qF "$expected"; then
+if ! grep -qF "$expected" <<< "$ntriples"; then
     echo "DEBUG: Co-submitted block description missing from the 422 body!"
     exit 1
 fi

@@ -22,4 +22,4 @@ actual=$(curl -k -w "%{http_code}" -o /dev/null -s \
 expected="$STATUS_OK"
 echo "DEBUG: Expected: $expected"
 echo "DEBUG: Got: $actual"
-echo "$actual" | grep -qE "^(${expected})$"
+grep -qE "^(${expected})$" <<< "$actual"

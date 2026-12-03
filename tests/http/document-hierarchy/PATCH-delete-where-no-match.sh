@@ -53,7 +53,7 @@ graph_content=$(ldh get \
   "$test_graph_uri")
 
 # Verify essential triples are still present (grep for exact n-triples format)
-echo "$graph_content" | grep -q "<http://example.org/resource1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/TestClass>"
-echo "$graph_content" | grep -q "<http://example.org/resource1> <http://example.org/property1> \"value1\""
-echo "$graph_content" | grep -q "<http://example.org/resource2> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/OtherClass>"
-echo "$graph_content" | grep -q "<http://example.org/resource2> <http://example.org/property3> \"value3\""
+grep -q "<http://example.org/resource1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/TestClass>" <<< "$graph_content"
+grep -q "<http://example.org/resource1> <http://example.org/property1> \"value1\"" <<< "$graph_content"
+grep -q "<http://example.org/resource2> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/OtherClass>" <<< "$graph_content"
+grep -q "<http://example.org/resource2> <http://example.org/property3> \"value3\"" <<< "$graph_content"

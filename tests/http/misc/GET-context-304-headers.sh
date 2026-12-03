@@ -12,7 +12,7 @@ purge_cache "$FRONTEND_VARNISH_SERVICE"
 # (en): a cache updating its stored headers from the 304 relabelled the page
 
 headers=$(curl -k -s -D - -o /dev/null -H "Accept: text/html" -H "Accept-Language: en" "${END_USER_BASE_URL}context" | tr -d '\r')
-status=$(echo "$headers" | head -n 1 | cut -d ' ' -f 2)
+status=$(head -n 1 <<< "$headers" | cut -d ' ' -f 2)
 etag=$(echo "$headers" | grep -i '^etag:' | sed 's/^[Ee][Tt][Aa][Gg]: *//')
 language=$(echo "$headers" | grep -i '^content-language:' | sed 's/^[^:]*: *//' || true)
 
@@ -21,7 +21,7 @@ echo "DEBUG: 200 status: $status  ETag: $etag  Content-Language: $language"
 [ -n "$etag" ]
 
 headers=$(curl -k -s -D - -o /dev/null -H "Accept: text/html" -H "Accept-Language: en" -H "If-None-Match: $etag" "${END_USER_BASE_URL}context" | tr -d '\r')
-status=$(echo "$headers" | head -n 1 | cut -d ' ' -f 2)
+status=$(head -n 1 <<< "$headers" | cut -d ' ' -f 2)
 not_modified_language=$(echo "$headers" | grep -i '^content-language:' | sed 's/^[^:]*: *//' || true)
 
 echo "DEBUG: 304 status: $status  Content-Language: $not_modified_language"
@@ -35,4 +35,4 @@ if [ -n "$not_modified_language" ] && [ "$not_modified_language" != "$language" 
   exit 1
 fi
 
-echo "$headers" | grep -qi '^etag:'
+grep -qi '^etag:' <<< "$headers"

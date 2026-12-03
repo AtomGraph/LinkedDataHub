@@ -38,7 +38,7 @@ status=$(curl -k -s -G \
 
 cat "$response_headers"
 
-if ! echo "$status" | grep -qE "^($STATUS_UNAUTHORIZED|$STATUS_FORBIDDEN)$"; then
+if ! grep -qE "^($STATUS_UNAUTHORIZED|$STATUS_FORBIDDEN)$" <<< "$status"; then
     echo "Expected $STATUS_UNAUTHORIZED or $STATUS_FORBIDDEN for the private document, got $status"
     exit 1
 fi

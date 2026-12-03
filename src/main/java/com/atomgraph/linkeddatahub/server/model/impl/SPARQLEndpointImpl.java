@@ -20,14 +20,22 @@ import com.atomgraph.client.util.HTMLMediaTypePredicate;
 import com.atomgraph.core.MediaTypes;
 import com.atomgraph.core.util.ModelUtils;
 import com.atomgraph.core.vocabulary.SD;
+import com.atomgraph.linkeddatahub.dataspaces.model.Dataspace;
 import com.atomgraph.linkeddatahub.model.Service;
 import com.atomgraph.linkeddatahub.model.auth.Agent;
+import com.atomgraph.linkeddatahub.server.security.AgentContext;
+import com.atomgraph.linkeddatahub.server.util.Authorizer;
+import com.atomgraph.linkeddatahub.server.util.Grants;
+import com.atomgraph.linkeddatahub.server.util.ReadableGraphsTransform;
+import com.atomgraph.linkeddatahub.vocabulary.ACL;
 import com.atomgraph.linkeddatahub.server.util.ServiceTargets;
 import java.time.Clock;
 import java.net.URI;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import jakarta.inject.Inject;
+import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.FormParam;
@@ -39,7 +47,6 @@ import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.EntityTag;
 import jakarta.ws.rs.core.Request;
 import jakarta.ws.rs.core.Response;
-import jakarta.ws.rs.core.SecurityContext;
 import jakarta.ws.rs.core.UriInfo;
 import org.apache.jena.query.Query;
 import org.apache.jena.rdf.model.Model;
@@ -50,7 +57,10 @@ import org.apache.jena.vocabulary.RDF;
 /**
  * LinkedDataHub SPARQL endpoint implementation.
  * We need to subclass the Core class because we're injecting an optional <code>Service</code>.
- * A query's <code>SERVICE</code> targets are decided before the store runs it ({@link ServiceTargets}): an internal
+ * A query is answered as if the store held only the documents the agent may read: {@link com.atomgraph.linkeddatahub.server.filter.request.AuthorizationFilter} decides
+ * only whether the agent may use the endpoint, so the query itself is rewritten to check each graph it reads
+ * ({@link ReadableGraphsTransform}).
+ * A query's <code>SERVICE</code> targets are decided before that ({@link ServiceTargets}): an internal
  * address is refused, and with delegation on each target is marked with the asking agent, for the store to call it on
  * their behalf where it asks who is calling.
  *
@@ -60,6 +70,9 @@ public class SPARQLEndpointImpl extends com.atomgraph.core.model.impl.SPARQLEndp
 {
 
     private final Service service;
+    private final Dataspace dataspace;
+    private final Optional<AgentContext> agentContext;
+    private final com.atomgraph.linkeddatahub.Application system;
     private final ServiceTargets serviceTargets;
 
     /**
@@ -70,17 +83,21 @@ public class SPARQLEndpointImpl extends com.atomgraph.core.model.impl.SPARQLEndp
      * @param uriInfo current request URI information
      * @param service SPARQL service
      * @param mediaTypes registry of readable/writable media types
-     * @param securityContext security context, holding the agent if authenticated
+     * @param dataspace current dataspace
+     * @param agentContext the authenticated agent, if any
      * @param system system application
      */
     @Inject
     public SPARQLEndpointImpl(@Context Request request, @Context HttpHeaders httpHeaders, @Context UriInfo uriInfo, Optional<Service> service, MediaTypes mediaTypes,
-            @Context SecurityContext securityContext, com.atomgraph.linkeddatahub.Application system)
+            Dataspace dataspace, Optional<AgentContext> agentContext, com.atomgraph.linkeddatahub.Application system)
     {
         super(request, httpHeaders, uriInfo, system.getServiceContext(service.get()).getQueryEndpointAccessor(system.getMaxQueryResponseLength()), mediaTypes);
         this.service = service.get();
-        String agent = system.isServiceDelegation() && securityContext != null && securityContext.getUserPrincipal() instanceof Agent a ? a.getURI() : null;
-        this.serviceTargets = new ServiceTargets(uri -> dataspaceOf(system, uri), system.getURLValidator(), system.getBaseURI().getHost(), agent,
+        this.dataspace = dataspace;
+        this.agentContext = agentContext;
+        this.system = system;
+        String agent = system.isServiceDelegation() ? agentContext.map(AgentContext::getAgent).map(Agent::getURI).orElse(null) : null;
+        this.serviceTargets = new ServiceTargets(uri -> dataspaceOf(system, uri), uri -> system.matchMount(uri) != null, system.getURLValidator(), system.getBaseURI().getHost(), agent,
             system.isServiceDelegation() ? system.getSecretaryPrivateKey() : null, Clock.systemUTC());
     }
 
@@ -91,18 +108,24 @@ public class SPARQLEndpointImpl extends com.atomgraph.core.model.impl.SPARQLEndp
      * @param uri URI
      * @return dataspace or null
      */
-    protected static com.atomgraph.linkeddatahub.dataspaces.model.Dataspace dataspaceOf(com.atomgraph.linkeddatahub.Application system, URI uri)
+    protected static Dataspace dataspaceOf(com.atomgraph.linkeddatahub.Application system, URI uri)
     {
         Resource app = system.matchApp(uri);
-        if (app == null || !app.canAs(com.atomgraph.linkeddatahub.dataspaces.model.Dataspace.class)) return null;
+        if (app == null || !app.canAs(Dataspace.class)) return null;
 
-        return app.as(com.atomgraph.linkeddatahub.dataspaces.model.Dataspace.class);
+        return app.as(Dataspace.class);
     }
 
     /**
-     * Runs the query once its <code>SERVICE</code> targets are decided and marked.
+     * Answers the query over the documents the agent may read.
+     * Its <code>SERVICE</code> targets are decided and marked first ({@link ServiceTargets}), then the dataset description. The protocol's <code>default-graph-uri</code> and
+     * <code>named-graph-uri</code> replace the query's <code>FROM</code> and <code>FROM NAMED</code>, as the protocol
+     * specifies, so both are sent as protocol parameters and the query keeps neither. A default graph is kept only
+     * from the listed graphs the agent may read, since the patterns over it are not checked graph by graph; named
+     * graphs are checked where <code>GRAPH</code> reads them. Then the pattern is rewritten. A query that cannot be
+     * rewritten is refused with <code>400 Bad Request</code> and never sent as it was.
      *
-     * @param query query as the client sent it
+     * @param query SPARQL query
      * @param defaultGraphUris default graph URIs
      * @param namedGraphUris named graph URIs
      * @return response builder
@@ -110,7 +133,33 @@ public class SPARQLEndpointImpl extends com.atomgraph.core.model.impl.SPARQLEndp
     @Override
     public Response.ResponseBuilder getResponseBuilder(Query query, List<URI> defaultGraphUris, List<URI> namedGraphUris)
     {
-        return super.getResponseBuilder(getServiceTargets().rewrite(query), defaultGraphUris, namedGraphUris);
+        if (query == null) throw new BadRequestException("Query string not provided");
+        query = getServiceTargets().rewrite(query);
+
+        boolean protocolDataset = !defaultGraphUris.isEmpty() || !namedGraphUris.isEmpty();
+        List<URI> defaultGraphs = protocolDataset ? defaultGraphUris : query.getGraphURIs().stream().map(URI::create).toList();
+        List<URI> namedGraphs = protocolDataset ? namedGraphUris : query.getNamedGraphURIs().stream().map(URI::create).toList();
+
+        Authorizer authorizer = new Authorizer(getSystem(), getDataspace());
+        Grants grants = authorizer.getGrants(getAgentContext().map(AgentContext::getAgent).orElse(null), ACL.Read);
+        List<URI> readableDefaultGraphs = authorizer.readable(defaultGraphs, grants);
+
+        Query datasetless = query.cloneQuery();
+        datasetless.getGraphURIs().clear();
+        datasetless.getNamedGraphURIs().clear();
+
+        final Query rewritten;
+        try
+        {
+            rewritten = ReadableGraphsTransform.rewrite(datasetless, grants, !readableDefaultGraphs.isEmpty(),
+                getService().getPropertyFeatures().stream().map(Resource::asNode).collect(Collectors.toSet()));
+        }
+        catch (IllegalArgumentException ex)
+        {
+            throw new BadRequestException(ex.getMessage(), ex);
+        }
+
+        return super.getResponseBuilder(rewritten, readableDefaultGraphs, namedGraphs);
     }
 
     /**
@@ -161,6 +210,36 @@ public class SPARQLEndpointImpl extends com.atomgraph.core.model.impl.SPARQLEndp
     public Service getService()
     {
         return service;
+    }
+
+    /**
+     * Returns the dataspace this endpoint belongs to.
+     *
+     * @return dataspace
+     */
+    public Dataspace getDataspace()
+    {
+        return dataspace;
+    }
+
+    /**
+     * Returns the authenticated agent, if any.
+     *
+     * @return optional agent context
+     */
+    public Optional<AgentContext> getAgentContext()
+    {
+        return agentContext;
+    }
+
+    /**
+     * Returns the system application.
+     *
+     * @return system application
+     */
+    public com.atomgraph.linkeddatahub.Application getSystem()
+    {
+        return system;
     }
     
     /**

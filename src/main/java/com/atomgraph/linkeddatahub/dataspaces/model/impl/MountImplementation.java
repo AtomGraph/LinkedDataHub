@@ -29,7 +29,7 @@ import org.apache.jena.vocabulary.RDF;
  * 
  * @author {@literal Martynas Jusevičius <martynas@atomgraph.com>}
  */
-public class DatasetImplementation extends Implementation
+public class MountImplementation extends Implementation
 {
 
     @Override
@@ -37,11 +37,11 @@ public class DatasetImplementation extends Implementation
     {
         if (canWrap(node, enhGraph))
         {
-            return new DatasetImpl(node, enhGraph);
+            return new MountImpl(node, enhGraph);
         }
         else
         {
-            throw new ConversionException("Cannot convert node " + node.toString() + " to Dataspace: it does not have rdf:type lds:Dataspace or equivalent");
+            throw new ConversionException("Cannot convert node " + node.toString() + " to Mount: it does not have rdf:type lds:Mount");
         }
     }
 
@@ -50,7 +50,7 @@ public class DatasetImplementation extends Implementation
     {
         if (eg == null) throw new IllegalArgumentException("EnhGraph cannot be null");
 
-        return eg.asGraph().contains(node, RDF.type.asNode(), LDS.Dataset.asNode());
+        return eg.asGraph().contains(node, RDF.type.asNode(), LDS.Mount.asNode());
     }
 
 }

@@ -79,8 +79,8 @@ status=$(printf '<%s> <http://purl.org/dc/terms/description> "appended" .\n' "$d
 echo "DEBUG: append quoting the 412's tag. Expected: $STATUS_POST_SUCCESS Got: $status"
 [[ "$status" =~ ^($STATUS_POST_SUCCESS)$ ]] || exit 1
 
-curl -k -f -s -G \
+served=$(curl -k -f -s -G \
   -E "$AGENT_CERT_FILE":"$AGENT_CERT_PWD" \
   -H "Accept: application/n-triples" \
-  "$document" \
-| grep -q '"appended"'
+  "$document")
+grep -q '"appended"' <<< "$served"

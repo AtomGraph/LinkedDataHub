@@ -49,16 +49,16 @@ code=$(curl -k -w "%{http_code}" -o /dev/null -s \
   --data-binary "$update" \
   "$END_USER_BASE_URL")
 
-if ! echo "$code" | grep -qE "^($STATUS_UNAUTHORIZED|$STATUS_FORBIDDEN)$"; then
+if ! grep -qE "^($STATUS_UNAUTHORIZED|$STATUS_FORBIDDEN)$" <<< "$code"; then
   exit 1
 fi
 
 # the delta did not land
 
-if curl -k -f -s \
+served=$(curl -k -f -s \
   -E "$OWNER_CERT_FILE":"$OWNER_CERT_PWD" \
   -H "Accept: application/n-triples" \
-  "$item" \
-| grep -q "Should not land"; then
+  "$item")
+if grep -q "Should not land" <<< "$served"; then
   exit 1
 fi
