@@ -15,8 +15,8 @@
 ### Fixed
 - The document tree pages a large container without sorting all its children, which approached the store's query timeout (56 s over 547k children)
 - A drawer section that fails after an earlier failure removed it degrades silently, where it raised a browser alert
-- A triplestore's error answer, such as Fuseki's 503 on a query timeout, yields a 502 (504 on a read timeout), where an unreadable body yielded a 500 (Core 5.1.2-SNAPSHOT via Web-Client 6.1.3-SNAPSHOT)
-- A page with a query block logs no mixed-content error: the SPARQL editor is YASQE 4 (`@zazuko/yasqe` 4.6.2 via Web-Client 6.1.3-SNAPSHOT), which bundles its prefix list where 1.4 fetched `http://prefix.cc`
+- A triplestore's error answer, such as Fuseki's 503 on a query timeout, yields a 502 (504 on a read timeout), where an unreadable body yielded a 500 (Core 5.1.2 via Web-Client 6.1.3)
+- A page with a query block logs no mixed-content error: the SPARQL editor is YASQE 4 (`@zazuko/yasqe` 4.6.2 via Web-Client 6.1.3), which bundles its prefix list where 1.4 fetched `http://prefix.cc`
 
 ## [6.6.0] - 2026-12-01
 ### Migration
