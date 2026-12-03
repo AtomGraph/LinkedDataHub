@@ -16,6 +16,7 @@
  */
 package com.atomgraph.linkeddatahub.server.util;
 
+import com.atomgraph.core.client.SPARQLClient;
 import com.atomgraph.linkeddatahub.client.SesameProtocolClient;
 import com.atomgraph.linkeddatahub.dataspaces.model.Dataspace;
 import com.atomgraph.linkeddatahub.dataspaces.model.EndUserDataspace;
@@ -286,15 +287,15 @@ public class Authorizer
         // send query bindings separately from the query if the service supports the Sesame protocol
         com.atomgraph.linkeddatahub.model.ServiceContext serviceContext = getSystem().getServiceContext(service);
         if (serviceContext.getSPARQLClient() instanceof SesameProtocolClient sesameProtocolClient)
-            try (Response cr = sesameProtocolClient.query(pss.asQuery(), Model.class, qsm)) // register(new CacheControlFilter(CacheControl.valueOf("no-cache"))). // add Cache-Control: no-cache to request
+            try (Response cr = sesameProtocolClient.successful(sesameProtocolClient.query(pss.asQuery(), Model.class, qsm))) // register(new CacheControlFilter(CacheControl.valueOf("no-cache"))). // add Cache-Control: no-cache to request
             {
                 return cr.readEntity(Model.class);
             }
         else
         {
             pss.setParams(qsm);
-            try (Response cr = serviceContext.getSPARQLClient(). // register(new CacheControlFilter(CacheControl.valueOf("no-cache"))). // add Cache-Control: no-cache to request
-                query(pss.asQuery(), Model.class))
+            SPARQLClient sparqlClient = serviceContext.getSPARQLClient();
+            try (Response cr = sparqlClient.successful(sparqlClient.query(pss.asQuery(), Model.class))) // register(new CacheControlFilter(CacheControl.valueOf("no-cache"))). // add Cache-Control: no-cache to request
             {
                 return cr.readEntity(Model.class);
             }
@@ -319,15 +320,15 @@ public class Authorizer
         // send query bindings separately from the query if the service supports the Sesame protocol
         com.atomgraph.linkeddatahub.model.ServiceContext serviceContext = getSystem().getServiceContext(service);
         if (serviceContext.getSPARQLClient() instanceof SesameProtocolClient sesameProtocolClient)
-            try (Response cr = sesameProtocolClient.query(pss.asQuery(), ResultSet.class, qsm)) // register(new CacheControlFilter(CacheControl.valueOf("no-cache"))). // add Cache-Control: no-cache to request
+            try (Response cr = sesameProtocolClient.successful(sesameProtocolClient.query(pss.asQuery(), ResultSet.class, qsm))) // register(new CacheControlFilter(CacheControl.valueOf("no-cache"))). // add Cache-Control: no-cache to request
             {
                 return cr.readEntity(ResultSetRewindable.class);
             }
         else
         {
             pss.setParams(qsm);
-            try (Response cr = serviceContext.getSPARQLClient(). // register(new CacheControlFilter(CacheControl.valueOf("no-cache"))). // add Cache-Control: no-cache to request
-                query(pss.asQuery(), ResultSet.class))
+            SPARQLClient sparqlClient = serviceContext.getSPARQLClient();
+            try (Response cr = sparqlClient.successful(sparqlClient.query(pss.asQuery(), ResultSet.class))) // register(new CacheControlFilter(CacheControl.valueOf("no-cache"))). // add Cache-Control: no-cache to request
             {
                 return cr.readEntity(ResultSetRewindable.class);
             }

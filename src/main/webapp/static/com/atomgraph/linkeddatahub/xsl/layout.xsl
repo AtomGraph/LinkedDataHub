@@ -335,6 +335,7 @@ exclude-result-prefixes="#all">
         </script>
         <xsl:if test="$load-yasqe">
             <script src="{resolve-uri('static/js/yasqe.js', lds:origin())}" type="text/javascript"></script>
+            <script src="{resolve-uri('static/js/yasqe-textarea.js', lds:origin())}" type="text/javascript"></script>
         </xsl:if>
         <xsl:if test="$load-graph3d">
             <script type="text/javascript" src="{resolve-uri('static/com/atomgraph/linkeddatahub/js/graph3d.min.js', lds:origin())}"></script>

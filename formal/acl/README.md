@@ -213,6 +213,8 @@ The other two are facts about the platform rather than its data, and nothing a r
   `nfo:FileDataObject` only, and a read the decision does not grant there goes to `authorizeUpload`, which asks this
   decision of each document the file was uploaded into. `formal/uploads` models both (`upload_context`,
   `upload_readable`); the decision over a document is this model's.
+- **The store's failures:** the model's store always answers. When it answers the authorization filter's queries with
+  an error instead, the request is refused with `502`, or `504` on a read timeout, before any decision.
 - **What the graph store model leaves out:** concurrency, validation and the rest of the server's work; see its
   README.
 - **Mounted URIs:** a request for a URI an `lds:Mount` maps is decided like any other, by this model's decision over

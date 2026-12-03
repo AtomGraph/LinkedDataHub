@@ -66,6 +66,7 @@ import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.HttpMethod;
+import com.atomgraph.core.client.SPARQLClient;
 import jakarta.ws.rs.InternalServerErrorException;
 import jakarta.ws.rs.NotAcceptableException;
 import jakarta.ws.rs.NotAllowedException;
@@ -1195,10 +1196,9 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
         ParameterizedSparqlString pss = new ParameterizedSparqlString(getSystem().getChildQuery().toString());
         pss.setIri(SPIN.THIS_VAR_NAME, documentURI.toString());
 
-        try (Response cr = getSystem().getServiceContext(getService()).getSPARQLClient().query(pss.asQuery(), ResultSet.class))
+        SPARQLClient sparqlClient = getSystem().getServiceContext(getService()).getSPARQLClient();
+        try (Response cr = sparqlClient.successful(sparqlClient.query(pss.asQuery(), ResultSet.class)))
         {
-            if (!cr.getStatusInfo().getFamily().equals(Response.Status.Family.SUCCESSFUL))
-                throw new InternalServerErrorException("SPARQL endpoint of <" + getService() + "> answered " + cr.getStatus());
             return cr.readEntity(ResultSetRewindable.class).hasNext();
         }
     }
