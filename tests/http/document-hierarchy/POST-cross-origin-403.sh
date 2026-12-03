@@ -43,11 +43,11 @@ submit()
 # Whether the document carries the description, read directly by the owner
 has_description()
 {
-    curl -k -f -s \
+    served=$(curl -k -f -s \
       -E "$OWNER_CERT_FILE":"$OWNER_CERT_PWD" \
       -H 'Accept: application/n-triples' \
-      "$item" \
-    | grep -qF "\"$1\""
+      "$item")
+    grep -qF "\"$1\"" <<< "$served"
 }
 
 refused()

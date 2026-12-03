@@ -52,7 +52,7 @@ EOF
 expected="$STATUS_NO_CONTENT"
 echo "DEBUG: POST: Expected: $expected"
 echo "DEBUG: POST: Got: $actual"
-echo "$actual" | grep -qE "^(${expected})$"
+grep -qE "^(${expected})$" <<< "$actual"
 
 item_ntriples=$(ldh get \
   -c "$OWNER_CERT_KEYSTORE" \
@@ -63,7 +63,7 @@ echo "DEBUG: document after the POST: $item_ntriples"
 
 # the ordinary triple was appended
 
-echo "$item_ntriples" | grep -q "<${item}> <http://example.com/default-predicate> \"named object POST\""
+grep -q "<${item}> <http://example.com/default-predicate> \"named object POST\"" <<< "$item_ntriples"
 
 # the owner is still the only owner and creator
 
@@ -97,7 +97,7 @@ EOF
 expected="$STATUS_FORBIDDEN"
 echo "DEBUG: PUT after POST: Expected: $expected"
 echo "DEBUG: PUT after POST: Got: $actual"
-echo "$actual" | grep -qE "^(${expected})$"
+grep -qE "^(${expected})$" <<< "$actual"
 
 actual=$(curl -k -w "%{http_code}" -o /dev/null -s \
   -E "$AGENT_CERT_FILE":"$AGENT_CERT_PWD" \
@@ -107,4 +107,4 @@ actual=$(curl -k -w "%{http_code}" -o /dev/null -s \
 expected="$STATUS_FORBIDDEN"
 echo "DEBUG: DELETE after POST: Expected: $expected"
 echo "DEBUG: DELETE after POST: Got: $actual"
-echo "$actual" | grep -qE "^(${expected})$"
+grep -qE "^(${expected})$" <<< "$actual"

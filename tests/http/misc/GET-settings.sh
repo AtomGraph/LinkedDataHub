@@ -26,18 +26,18 @@ if [ "$status" != "$STATUS_OK" ]; then
 fi
 
 # Verify response contains expected application data
-if ! echo "$body" | grep -q '<urn:linkeddatahub:apps/end-user>'; then
+if ! grep -q '<urn:linkeddatahub:apps/end-user>' <<< "$body"; then
   exit 1
 fi
 
-if ! echo "$body" | grep -q '<https://w3id.org/atomgraph/linkeddatahub/dataspaces#EndUserDataspace>'; then
+if ! grep -q '<https://w3id.org/atomgraph/linkeddatahub/dataspaces#EndUserDataspace>' <<< "$body"; then
   exit 1
 fi
 
-if ! echo "$body" | grep -q '"LinkedDataHub"'; then
+if ! grep -q '"LinkedDataHub"' <<< "$body"; then
   exit 1
 fi
 
-if ! echo "$body" | grep -q '<https://localhost:4443>'; then
+if ! grep -q '<https://localhost:4443>' <<< "$body"; then
   exit 1
 fi

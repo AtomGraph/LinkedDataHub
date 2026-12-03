@@ -34,4 +34,4 @@ curl -k -f -s -o /dev/null -D "$headers" \
   "$ADMIN_BASE_URL"
 
 grep -i '^link:' "$headers" | tr ',' '\n' | grep "${sd}endpoint" | grep -q "${ADMIN_BASE_URL}sparql"
-! grep -i '^link:' "$headers" | tr ',' '\n' | grep -q "${sd}propertyFeature"
+! grep -q "${sd}propertyFeature" <<< "$(grep -i '^link:' "$headers" | tr ',' '\n')"
