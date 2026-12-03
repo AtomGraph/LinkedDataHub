@@ -158,3 +158,6 @@ workflow diffs that copy against the model's output.
   the upload's own context and for each recorded document as given.
 - Mounts: `AuthorizationFilter` decides a request for a mounted URI as any other, and the graph store refuses to create
   a document under a mount point; neither reads nor writes an upload.
+- Class statistics: `AuthorizationFilter` decides a request for the dataset description (`.well-known/void`) as one
+  for the SPARQL endpoint, and the graph store updates the class counts after a write; neither reads nor writes an
+  upload.
