@@ -175,6 +175,11 @@ The TimeGate is replayed twice:
   `WebApplicationException`, so that its message is described in the body, answers the same status. The answer takes the
   payload as ground triples free of `dct:created` and `dct:modified`, and the replay sends only such payloads, valid
   against the ontology's constraints, with a single-operation `PATCH`.
+- **Class statistics:** after a `POST`, `PUT`, `PATCH` or `DELETE` has written, `updateClassStatistics` applies the
+  change in instances per class between the document's graph before and after to `<urn:linkeddatahub:statistics>`, in
+  a separate update. That graph is no document: no request of this model reads or writes it, and a failed update is
+  logged without changing the answer, so the model's answers and graphs stand. The counts are tested on their own
+  (`ClassStatisticsTest`, `tests/http/void/`).
 - **A `PATCH` of several operations:** `patch()` runs the request's operations in order, in one execution, and
   makes its checks once, on the graph before and the graph after, as for one operation. The model's `PATCH` is that
   pair (`Write.patch` takes the graph after; `HReq.patch` its ground `DELETE`/`INSERT`), and any graph after is one
