@@ -13,11 +13,13 @@
 ### Changed
 - `lds:Dataset` is replaced by `lds:Mount`: part of the deployment's URI space mapped onto another server's, declared in the context with `lds:mountPoint` and `lds:target`. A mount point ending in `/` maps its subtree (mount point + rest to target + rest), any other exactly its own URI; the query string passes through, and the longest mount point wins. A mounted request is authenticated and authorized like any other request, by its method against its own URI, then forwarded with its headers and body to the target, reached directly; the target's status, headers and entity tag come back, and its body is streamed untouched, with no response length limit. A document is never created under a mount point (`409`). A mounted URI is accepted as a `SERVICE` target and called on the asker's behalf, so the mount's access rule decides. It is no longer a case of the `?uri=` proxy, which ran it ahead of access control and kept the request's whole path
 - The browser parses and generates SPARQL with Traqula instead of SPARQL.js 2.x, and the stylesheets read and rewrite queries in Traqula's AST, with typed terms instead of SPARQL.js's term strings (#429)
-- The drawer's class list ranks classes by the VoID description's counts, and counts live only where a store links no description
+- The drawer's class list loads once per page and ranks classes by the VoID description's counts; where a store links no description it lists ten classes that have instances without counting them, where ranking them by a live count timed out on large dataspaces
 
 ### Fixed
 - The document tree pages a large container without sorting all its children, which approached the store's query timeout (56 s over 547k children)
 - A drawer section that fails after an earlier failure removed it degrades silently, where it raised a browser alert
+- A triplestore's error answer, such as Fuseki's 503 on a query timeout, yields a 502 (504 on a read timeout), where an unreadable body yielded a 500 (Core 5.1.2 via Web-Client 6.1.3)
+- A page with a query block logs no mixed-content error: the SPARQL editor is YASQE 4 (`@zazuko/yasqe` 4.6.2 via Web-Client 6.1.3), which bundles its prefix list where 1.4 fetched `http://prefix.cc`
 
 ## [6.6.0] - 2026-12-01
 ### Migration

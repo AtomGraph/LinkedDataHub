@@ -60,11 +60,14 @@ LIMIT   10
 ]]>
     </xsl:param>
 
-    <!-- the same ranking counted live, for an endpoint whose store links no VoID description: it reads every typed resource,
-         so a large store answers it only within its query timeout. The platform's own statistics are not counted -->
+    <!-- the fallback, for an endpoint whose store links no VoID description: any ten classes that have instances, not
+         the ten largest. Ranking them means counting every typed resource in the store - measured at over 60 s on a
+         35M-triple dataset, past the store's query timeout, so the list never loaded - while DISTINCT with LIMIT stops
+         at the tenth type it meets. A store small enough to count can override this with a query that binds ?count:
+         the list then ranks by it and shows it. The platform's own statistics are not listed -->
     <xsl:param name="ldh:class-types-string" as="xs:string">
 <![CDATA[
-SELECT DISTINCT  ?type (COUNT(?s) AS ?count)
+SELECT DISTINCT  ?type
 WHERE
   {   { ?s  a  ?type }
     UNION
@@ -73,8 +76,6 @@ WHERE
         FILTER ( ?g != <urn:linkeddatahub:statistics> )
       }
   }
-GROUP BY ?type
-ORDER BY DESC(COUNT(?s))
 LIMIT   10
 ]]>
     </xsl:param>
@@ -258,9 +259,10 @@ ORDER BY DESC(?created)
                 </xsl:call-template>
             </xsl:for-each>
 
-            <!-- reload the class list for the pane's dataset, unless it is still loading: reloading it on every navigation
-                 stacked identical requests behind a slow store -->
-            <xsl:for-each select=".//div[contains-token(@class, 'class-list')]/ul[not(@aria-busy = 'true')]">
+            <!-- load the class list once: it describes the whole dataspace, not the document navigated to, so a
+                 navigation has nothing to refresh in it. A list that has rows or is still loading is left alone -
+                 reloading it on every navigation stacked identical requests behind a slow store -->
+            <xsl:for-each select=".//div[contains-token(@class, 'class-list')]/ul[not(li)][not(@aria-busy = 'true')]">
                 <xsl:call-template name="ldh:ClassListLoad">
                     <xsl:with-param name="container" select="."/>
                     <xsl:with-param name="endpoint" select="sd:endpoint()"/>
@@ -665,8 +667,9 @@ ORDER BY DESC(?created)
         <xsl:sequence select="$context"/>
     </xsl:function>
 
-    <!-- load the largest classes: from the dataset's VoID description where the pane's store links one, counted live at
-         the endpoint where it links none, or where the description answers with no classes or not at all -->
+    <!-- load the classes: the largest, from the dataset's VoID description where the pane's store links one; any ten
+         that have instances, listed at the endpoint ($ldh:class-types-string), where it links none, or where the
+         description answers with no classes or not at all -->
     <xsl:template name="ldh:ClassListLoad">
         <xsl:param name="container" as="element()"/> <!-- the <ul> inside <div class="class-list"> -->
         <xsl:param name="endpoint" as="xs:anyURI"/>
@@ -710,7 +713,7 @@ ORDER BY DESC(?created)
         <xsl:sequence select="map{ 'method': 'GET', 'href': ldh:href($results-uri, map{}), 'headers': map{ 'Accept': 'application/sparql-results+xml' } }"/>
     </xsl:function>
 
-    <!-- counts the classes live at the endpoint, after the VoID description had none to give: returns the chain, so the
+    <!-- lists the classes at the endpoint, after the VoID description had none to give: returns the chain, so the
          caller's ixsl:then adopts it and the busy cursor stays until the list has rendered. Updating, as the chain it builds
          renders the list: a chain built in a function that is not cannot write the page (XTDE1480) -->
     <xsl:function name="ldh:class-list-count" as="item()*" ixsl:updating="yes">
@@ -776,7 +779,7 @@ ORDER BY DESC(?created)
                     </xsl:for-each>
                 </xsl:when>
                 <!-- a VoID description that does not answer the query (one that is not LinkedDataHub's, or one the agent may not
-                     read) leaves the classes to be counted at the endpoint, which fails the list on its own terms if it must -->
+                     read) leaves the classes to be listed at the endpoint, which fails the list on its own terms if it must -->
                 <xsl:when test="not($context('counted'))">
                     <xsl:sequence select="ldh:class-list-count($context)"/>
                 </xsl:when>
@@ -807,8 +810,10 @@ ORDER BY DESC(?created)
                 <ixsl:remove-attribute name="aria-busy"/>
 
                 <xsl:result-document href="?." method="ixsl:replace-content">
+                    <!-- ranked by ?count when the query binds one (see $ldh:class-types-string), by label otherwise -->
                     <xsl:for-each select="$type-results//srx:result">
                         <xsl:sort select="xs:integer(srx:binding[@name = 'count']/srx:literal)" order="descending"/>
+                        <xsl:sort select="let $uri := srx:binding[@name = 'type']/srx:uri return (($class-doc ! key('resources', $uri, .))[1] ! ac:label(.), string($uri))[1]" lang="{ac:langs()[1]}"/>
                         <xsl:variable name="class" select="if (exists($class-doc)) then key('resources', srx:binding[@name = 'type']/srx:uri, $class-doc) else ()" as="element()*"/>
 
                         <xsl:choose>
@@ -838,7 +843,7 @@ ORDER BY DESC(?created)
          the same kind of statement; the dot marks the flat type axis where the tree has its disclosure column,
          and the instance count is a core Tag (§19) -->
     <xsl:template match="*[@rdf:about]" mode="ldh:ClassListItem">
-        <xsl:param name="count" as="xs:integer"/>
+        <xsl:param name="count" as="xs:integer?"/>
 
         <li>
             <button type="button" class="tree-link btn-class" data-class-uri="{@rdf:about}" title="{@rdf:about}">

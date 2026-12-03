@@ -26,6 +26,8 @@ import com.atomgraph.linkeddatahub.server.util.GraphLocks;
 import com.atomgraph.linkeddatahub.server.util.OntologyRepository;
 import org.apache.jena.riot.RDFParser;
 import com.atomgraph.linkeddatahub.server.mapper.BadGatewayExceptionMapper;
+import com.atomgraph.linkeddatahub.server.mapper.GatewayTimeoutExceptionMapper;
+import com.atomgraph.linkeddatahub.server.mapper.UpstreamResponseExceptionMapper;
 import com.atomgraph.linkeddatahub.server.mapper.HttpHostConnectExceptionMapper;
 import com.atomgraph.linkeddatahub.server.mapper.ResponseContentTooLargeExceptionMapper;
 import com.atomgraph.linkeddatahub.server.mapper.URISyntaxViolationExceptionMapper;
@@ -1348,6 +1350,8 @@ public class Application extends ResourceConfig
         register(URISyntaxViolationExceptionMapper.class);
         register(InternalURLExceptionMapper.class);
         register(BadGatewayExceptionMapper.class);
+        register(UpstreamResponseExceptionMapper.class);
+        register(GatewayTimeoutExceptionMapper.class);
         register(OntClassNotFoundExceptionMapper.class);
         register(InvalidWebIDPublicKeyExceptionMapper.class);
         register(InvalidWebIDURIExceptionMapper.class);
