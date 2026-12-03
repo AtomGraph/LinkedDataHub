@@ -16,6 +16,9 @@
  */
 package com.atomgraph.linkeddatahub.server.filter.response;
 
+import com.atomgraph.linkeddatahub.resource.DatasetDescription;
+import com.atomgraph.linkeddatahub.vocabulary.VoID;
+
 import com.atomgraph.client.util.HTMLMediaTypePredicate;
 import com.atomgraph.client.vocabulary.AC;
 import com.atomgraph.core.vocabulary.SD;
@@ -119,6 +122,9 @@ public class ResponseHeadersFilter implements ContainerResponseFilter
         if (!isProxyRequest)
         {
             response.getHeaders().add(HttpHeaders.LINK, Link.fromUri(request.getUriInfo().getBaseUriBuilder().path(Dispatcher.class, "getSPARQLEndpoint").build()).rel(SD.endpoint.getURI()).build());
+            // the dataset that endpoint serves, described at the well-known VoID URI with its instances per class, which the
+            // drawer's class list ranks by: a proxied LinkedDataHub forwards its own, and a store that sends none is counted live
+            response.getHeaders().add(HttpHeaders.LINK, Link.fromUri(DatasetDescription.getDatasetURI(request.getUriInfo().getBaseUriBuilder())).rel(VoID.inDataset.getURI()).build());
 
             // the property functions the endpoint supports, one Link each beside it, as the dataspace's service declares
             // them: the page asks a text index for a search where text:query is among them, and the regex where it is not

@@ -17,6 +17,7 @@
     <!ENTITY acl        "http://www.w3.org/ns/auth/acl#">
     <!ENTITY dh         "https://w3id.org/atomgraph/linkeddatahub/document-hierarchy#">
     <!ENTITY sd         "http://www.w3.org/ns/sparql-service-description#">
+    <!ENTITY void       "http://rdfs.org/ns/void#">
     <!ENTITY sh         "http://www.w3.org/ns/shacl#">
     <!ENTITY sp         "http://spinrdf.org/sp#">
     <!ENTITY dct        "http://purl.org/dc/terms/">
@@ -322,6 +323,9 @@ WHERE
                     <!-- the property functions that endpoint supports, one Link each beside it: the search asks a text index where
                          they name one. Read here, with the endpoint, and stamped on the pane the same way -->
                     <xsl:variable name="property-features" select="ldh:link-targets(?headers?link, '&sd;propertyFeature')" as="xs:anyURI*"/>
+                    <!-- the dataset that endpoint serves, whose VoID description counts its instances per class: the class list
+                         ranks by it, and counts live where a store links none. Stamped on the pane with the property functions -->
+                    <xsl:variable name="void-dataset" select="ldh:link-targets(?headers?link, '&void;inDataset')[1]" as="xs:anyURI?"/>
                     <!-- store application URI from Link header -->
                     <xsl:variable name="application" select="ldh:link-targets(?headers?link, '&lds;dataspace')[1]" as="xs:anyURI?"/>
                     <xsl:if test="$application">
@@ -423,6 +427,14 @@ WHERE
                                     <!-- the server-rendered pane learns its endpoint's property functions here, from the response that
                                          the client fetched for it: the server stamps the endpoint alone -->
                                     <ixsl:set-attribute name="data-property-features" select="string-join($property-features, ' ')" object="."/>
+                                    <xsl:choose>
+                                        <xsl:when test="$void-dataset">
+                                            <ixsl:set-attribute name="data-void-dataset" select="string($void-dataset)" object="."/>
+                                        </xsl:when>
+                                        <xsl:otherwise>
+                                            <ixsl:remove-attribute name="data-void-dataset" object="."/>
+                                        </xsl:otherwise>
+                                    </xsl:choose>
                                 </xsl:for-each>
 
                                 <!-- sync the corresponding tab <li> to the new doc URI; data-uri keys downstream lookups -->
@@ -450,6 +462,7 @@ WHERE
                                         <xsl:with-param name="base" select="$tab-base"/>
                                         <xsl:with-param name="endpoint" select="$endpoint"/>
                                         <xsl:with-param name="property-features" select="$property-features"/>
+                                        <xsl:with-param name="void-dataset" select="$void-dataset"/>
                                         <xsl:with-param name="application" select="$application"/>
                                         <xsl:with-param name="acl-modes" select="$acl-modes"/>
                                         <xsl:with-param name="about" select="$doc-uri"/>

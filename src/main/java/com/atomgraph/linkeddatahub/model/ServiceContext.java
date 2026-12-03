@@ -144,6 +144,17 @@ public class ServiceContext
     }
 
     /**
+     * Returns a SPARQL Protocol client for this service's own endpoint, past the backend proxy: for state the platform
+     * keeps current itself, such as the class statistics, which a cached answer would serve stale.
+     *
+     * @return SPARQL client
+     */
+    public SPARQLClient getUncachedSPARQLClient()
+    {
+        return getSPARQLClient(getClient().target(URI.create(getService().getSPARQLEndpoint().getURI())));
+    }
+
+    /**
      * Returns the endpoint accessor for this service.
      *
      * @return endpoint accessor

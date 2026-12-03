@@ -9,6 +9,7 @@
     <!ENTITY srx    "http://www.w3.org/2005/sparql-results#">
     <!ENTITY acl    "http://www.w3.org/ns/auth/acl#">
     <!ENTITY sd     "http://www.w3.org/ns/sparql-service-description#">
+    <!ENTITY void   "http://rdfs.org/ns/void#">
     <!ENTITY sioc   "http://rdfs.org/sioc/ns#">
 ]>
 <xsl:stylesheet version="3.0"
@@ -29,6 +30,7 @@ xmlns:rdf="&rdf;"
 xmlns:srx="&srx;"
 xmlns:acl="&acl;"
 xmlns:sd="&sd;"
+xmlns:void="&void;"
 xmlns:sioc="&sioc;"
 extension-element-prefixes="ixsl"
 exclude-result-prefixes="#all"
@@ -247,6 +249,15 @@ exclude-result-prefixes="#all"
     <xsl:function name="sd:endpoint" as="xs:anyURI">
         <xsl:variable name="active-pane" select="ldh:active-pane()" as="element()?"/>
         <xsl:sequence select="if ($active-pane and ixsl:contains($active-pane, 'dataset.endpoint')) then xs:anyURI(ixsl:get($active-pane, 'dataset.endpoint')) else resolve-uri('sparql', lds:base())"/>
+    </xsl:function>
+
+    <!-- the dataset the active pane's endpoint serves, as its document's response linked it (rel=void:inDataset): its VoID
+         description, at the URI without the fragment, counts the dataset's instances per class. A pane the server rendered
+         is stamped once the client has read its response, so until then a pane on the dataspace's own endpoint names the
+         dataspace's dataset; a pane on another endpoint that linked none has none, and its classes are counted live -->
+    <xsl:function name="void:inDataset" as="xs:anyURI?">
+        <xsl:variable name="active-pane" select="ldh:active-pane()" as="element()?"/>
+        <xsl:sequence select="if ($active-pane and ixsl:contains($active-pane, 'dataset.voidDataset')) then xs:anyURI(ixsl:get($active-pane, 'dataset.voidDataset')) else if (sd:endpoint() = resolve-uri('sparql', lds:base())) then resolve-uri('.well-known/void#dataset', lds:base()) else ()"/>
     </xsl:function>
 
     <!-- the property functions the active pane's endpoint supports, as its document's response declared them in Link

@@ -277,6 +277,10 @@ COPY platform/select-root-services.rq select-root-services.rq
 
 COPY platform/select-agent-metadata.rq select-agent-metadata.rq
 
+# copy the SPARQL update that counts a store's instances per class after seeding
+
+COPY platform/class-stats.ru class-stats.ru
+
 # copy the metadata of built-in agents
 
 COPY platform/root-secretary.trig.template root-secretary.trig.template

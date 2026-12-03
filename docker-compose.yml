@@ -143,7 +143,10 @@ services:
     mem_limit: 4608m # the former fuseki-admin (1536m) and fuseki-end-user (3072m) combined
     restart: on-failure
     depends_on:
-      - egress
+      egress:
+        condition: service_started
+      class-stats: # counts before the store opens; it always exits 0, so a count that fails does not hold fuseki back
+        condition: service_completed_successfully
     secrets:
       - secretary_cert_password
     environment:
@@ -181,6 +184,23 @@ services:
     # only the server's own host in, which no container is. A created dataset lives under the run area, so it is
     # there again after a restart; the datasets config.ttl declares are served beside it
     command: [ "--config", "/fuseki/config.ttl", "--adminArea", "/fuseki/run", "--shiro", "/fuseki/shiro.ini" ]
+  # counts the instances per class of every dataset whose files changed since its last count, before fuseki opens them,
+  # into the statistics each dataspace's /.well-known/void serves. The platform keeps them current as documents are
+  # written; this repairs what went past it - `make load`'s bulk loader, an update sent straight to fuseki - and runs
+  # with no query timeout, so a large store is counted whole. A restart without writes skips every dataset
+  class-stats:
+    build:
+      context: .
+      target: fuseki
+    user: root
+    mem_limit: 1536m
+    environment:
+      - JAVA_OPTIONS=-Xmx1024m
+    volumes:
+      - ./fuseki:/fuseki/databases
+      - ./platform/class-stats.sh:/class-stats.sh:ro
+      - ./platform/class-stats.ru:/class-stats.ru:ro
+    entrypoint: [ "sh", "/class-stats.sh" ]
   egress: # forward proxy for the triplestores' outbound requests: refuses loopback, private and link-local destinations
     image: ubuntu/squid:6.6-24.04_beta
     mem_limit: 256m
