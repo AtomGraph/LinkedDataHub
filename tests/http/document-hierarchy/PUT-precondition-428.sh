@@ -74,10 +74,10 @@ response=$(printf '%s' "$changed" | curl -k -s -i \
   --data-binary @- \
   "$document" | tr -d '\r')
 echo "DEBUG: 428 response: $response"
-echo "$response" | grep -qi '^content-type: text/plain' || { echo "DEBUG: Expected a text/plain body"; exit 1; }
+grep -qi '^content-type: text/plain' <<< "$response" || { echo "DEBUG: Expected a text/plain body"; exit 1; }
 explanation=$(echo "$response" | sed '1,/^$/d')
-echo "$explanation" | grep -q 'If-Match' || { echo "DEBUG: Expected the body to name If-Match"; exit 1; }
-echo "$explanation" | grep -q 'HEAD' || { echo "DEBUG: Expected the body to name HEAD"; exit 1; }
+grep -q 'If-Match' <<< "$explanation" || { echo "DEBUG: Expected the body to name If-Match"; exit 1; }
+grep -q 'HEAD' <<< "$explanation" || { echo "DEBUG: Expected the body to name HEAD"; exit 1; }
 
 status=$(write POST application/n-triples 'If-None-Match: "bogus"' "<${document}> <http://purl.org/dc/terms/description> \"appended\" .")
 echo "DEBUG: POST with a made-up If-None-Match. Expected: $STATUS_PRECONDITION_REQUIRED Got: $status"
@@ -98,8 +98,8 @@ stored=$(curl -k -f -s -G \
   -H "Accept: application/n-triples" \
   "$document")
 echo "DEBUG: stored document: $stored"
-echo "$stored" | grep -q '"Original"' || exit 1
-if echo "$stored" | grep -q '"Overwritten"\|"appended"'; then exit 1; fi
+grep -q '"Original"' <<< "$stored" || exit 1
+if grep -q '"Overwritten"\|"appended"' <<< "$stored"; then exit 1; fi
 
 # the current tag still works
 

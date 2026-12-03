@@ -62,5 +62,5 @@ rdf_1_line=$(echo "$response" | grep -E "^<${container}> <http://www.w3.org/1999
 [ -n "$rdf_1_line" ] || exit 1
 
 # object of rdf:_1 must be a URI (<...>), not a blank node label (_:...)
-! echo "$rdf_1_line" | grep -qE '_:[A-Za-z0-9]+ \.$'
-echo "$rdf_1_line" | grep -qE '<\S+> \.$'
+! grep -qE '_:[A-Za-z0-9]+ \.$' <<< "$rdf_1_line"
+grep -qE '<\S+> \.$' <<< "$rdf_1_line"

@@ -48,7 +48,7 @@ direct=$(curl -k -f -s \
   -H "Accept: application/rdf+xml" \
   "$item")
 
-echo "$direct" | grep -q 'rdf:parseType="Literal"' || { echo "DEBUG: the document no longer serves the literal as markup:"; echo "$direct"; exit 1; }
+grep -q 'rdf:parseType="Literal"' <<< "$direct" || { echo "DEBUG: the document no longer serves the literal as markup:"; echo "$direct"; exit 1; }
 
 # proxied, as Saxon-JS asks for it
 

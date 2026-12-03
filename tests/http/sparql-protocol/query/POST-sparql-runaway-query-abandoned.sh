@@ -56,7 +56,7 @@ if [ "$actual" != "$expected" ]; then
     "${compose[@]}" logs --no-log-prefix --since "$since" linkeddatahub 2>&1 | grep -i -E "exception|error|eof|too ?large|truncat" | head -40 || true
 fi
 rm -f "$response"
-echo "$actual" | grep -qE "^(${expected})$"
+grep -qE "^(${expected})$" <<< "$actual"
 
 # the fetch outlives the response, so wait for it to end - well inside the triplestore's 60 s query timeout, which would
 # end it as well, and which this test must not be passing on

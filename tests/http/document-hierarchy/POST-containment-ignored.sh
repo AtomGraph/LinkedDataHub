@@ -54,4 +54,4 @@ echo "DEBUG: Got containment: $containment"
 
 # the rest of the payload was appended
 
-echo "$item_ntriples" | grep -q "<${item}> <http://example.com/default-predicate> \"named object POST\""
+grep -q "<${item}> <http://example.com/default-predicate> \"named object POST\"" <<< "$item_ntriples"

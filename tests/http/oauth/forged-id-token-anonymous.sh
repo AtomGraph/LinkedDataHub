@@ -55,7 +55,7 @@ echo "DEBUG: expected: $STATUS_UNAUTHORIZED or $STATUS_FORBIDDEN"
 echo "DEBUG: got: $status"
 cat "$response_headers"
 
-if ! echo "$status" | grep -qE "^($STATUS_UNAUTHORIZED|$STATUS_FORBIDDEN)$"; then
+if ! grep -qE "^($STATUS_UNAUTHORIZED|$STATUS_FORBIDDEN)$" <<< "$status"; then
     echo "DEBUG: a forged ID token was not treated as anonymous"
     exit 1
 fi

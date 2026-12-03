@@ -64,7 +64,7 @@ echo "DEBUG: runs after the import. Expected: 1 Got: $before"
 document=$(curl -k -f -s -E "$AGENT_CERT_FILE":"$AGENT_CERT_PWD" -H "Accept: application/n-triples" "$item" |
   sed "s|^<${import}> <http://purl.org/dc/terms/title> \"Test\" .|<${import}> <http://purl.org/dc/terms/title> \"Retitled\" .|")
 
-echo "$document" | grep -q "^<${import}> <http://purl.org/dc/terms/title> \"Retitled\" ." || { echo "DEBUG: the import's title was not found to change: $document"; exit 1; }
+grep -q "^<${import}> <http://purl.org/dc/terms/title> \"Retitled\" ." <<< "$document" || { echo "DEBUG: the import's title was not found to change: $document"; exit 1; }
 
 status=$(printf '%s' "$document" | curl -k -w "%{http_code}" -o /dev/null -s \
   -E "$AGENT_CERT_FILE":"$AGENT_CERT_PWD" \

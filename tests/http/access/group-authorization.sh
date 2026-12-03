@@ -21,7 +21,7 @@ ntriples=$(curl -k -s -G \
   "${END_USER_BASE_URL}access"
 )
 
-if echo "$ntriples" | grep -q "<http://www.w3.org/ns/auth/acl#agentGroup> <${ADMIN_BASE_URL}acl/groups/writers/#this>"; then
+if grep -q "<http://www.w3.org/ns/auth/acl#agentGroup> <${ADMIN_BASE_URL}acl/groups/writers/#this>" <<< "$ntriples"; then
   exit 1
 fi
 
@@ -51,6 +51,6 @@ ntriples=$(curl -k -s -G \
   "${END_USER_BASE_URL}access"
 )
 
-if ! echo "$ntriples" | grep -q "<http://www.w3.org/ns/auth/acl#agentGroup> <${ADMIN_BASE_URL}acl/groups/writers/#this>"; then
+if ! grep -q "<http://www.w3.org/ns/auth/acl#agentGroup> <${ADMIN_BASE_URL}acl/groups/writers/#this>" <<< "$ntriples"; then
   exit 1
 fi

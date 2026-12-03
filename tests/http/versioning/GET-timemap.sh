@@ -72,10 +72,10 @@ ldh get \
 
 # RFC 7089: the Original Resource advertises rel=timemap with the link-format media type,
 # and MUST NOT carry rel=original
-echo "$response_headers" | grep -q 'rel="timemap"'
-echo "$response_headers" | grep -q 'type="application/link-format"'
+grep -q 'rel="timemap"' <<< "$response_headers"
+grep -q 'type="application/link-format"' <<< "$response_headers"
 
-if echo "$response_headers" | grep -q 'rel="original"'; then
+if grep -q 'rel="original"' <<< "$response_headers"; then
     exit 1
 fi
 
@@ -89,12 +89,12 @@ ldh get \
   --timemap \
   "$doc_url")
 
-echo "$timemap" | grep -q "ns/prov#Collection"
-echo "$timemap" | grep -q "ns/prov#hadMember"
-echo "$timemap" | grep -q "ns/prov#specializationOf"
-echo "$timemap" | grep -q "ns/prov#generatedAtTime"
-echo "$timemap" | grep -q "${doc_url}?version="
-echo "$timemap" | grep -q "$AGENT_URI"
+grep -q "ns/prov#Collection" <<< "$timemap"
+grep -q "ns/prov#hadMember" <<< "$timemap"
+grep -q "ns/prov#specializationOf" <<< "$timemap"
+grep -q "ns/prov#generatedAtTime" <<< "$timemap"
+grep -q "${doc_url}?version=" <<< "$timemap"
+grep -q "$AGENT_URI" <<< "$timemap"
 
 # the same TimeMap in the serialization RFC 7089 requires
 
@@ -106,11 +106,11 @@ ldh get \
   --timemap \
   "$doc_url")
 
-echo "$link_format" | grep -q "<${doc_url}>;rel=\"original\""
-echo "$link_format" | grep -q "<${doc_url}?timemap>;rel=\"self\";type=\"application/link-format\""
-echo "$link_format" | grep -q "<${doc_url}?timegate>;rel=\"timegate\""
-echo "$link_format" | grep -q 'rel="first' # first memento, or "first last memento" on a single-version document
-echo "$link_format" | grep -q 'datetime="'
+grep -q "<${doc_url}>;rel=\"original\"" <<< "$link_format"
+grep -q "<${doc_url}?timemap>;rel=\"self\";type=\"application/link-format\"" <<< "$link_format"
+grep -q "<${doc_url}?timegate>;rel=\"timegate\"" <<< "$link_format"
+grep -q 'rel="first' # first memento, or "first last memento" on a single-version document <<< "$link_format"
+grep -q 'datetime="' <<< "$link_format"
 
 # link-format is scoped to the TimeMap: an ordinary document does not offer it
 

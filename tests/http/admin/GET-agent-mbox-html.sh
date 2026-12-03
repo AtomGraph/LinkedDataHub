@@ -17,7 +17,7 @@ html=$(curl -k -f -s -N \
 
 # check that the description does *not* include foaf:mbox property
 
-if echo "$html" | grep -q 'http://xmlns.com/foaf/0.1/mbox[^_]'; then
+if grep -q 'http://xmlns.com/foaf/0.1/mbox[^_]' <<< "$html"; then
   exit 1
 fi
 
