@@ -1,38 +1,58 @@
-## [6.6.0] - 2026-11-25
+## [Unreleased]
 ### Migration
-- A deployment that runs a stock Fuseki in place of the compose file's triplestore sets `SERVICE_DELEGATION=false`: a stock Fuseki would send the marker on to the target as it is
-- Package stylesheets pass `for-class` to platform templates, where they passed `forClass`
-- A running instance gets the indexed search by copying the end-user text index from `config/fuseki/config.ttl` and the `sd:propertyFeature` line from `config/system.trig`, restarting, and running `make reindex`
-- A running instance answers SPARQL at `/context` for everyone by adding `acl:Append` to the public context authorization (`acl/authorizations/public-context/` in the root admin dataspace), as `platform/datasets/admin.trig` now seeds it: a query is POSTed
 - A context that declares an `lds:Dataset` (`lds:prefix`, `lds:backendProxy`) declares an `lds:Mount` instead (`lds:mountPoint`, `lds:target`) and grants access to its mount point (or, beneath a subtree mount point, to each URI): a mounted request is now authorized
 
+### Added
+- Every rewrite in `client/query-transforms.xsl` is tested on Saxon-JS over queries Traqula parses, comparing the SPARQL it generates; the `JS-tests` workflow runs them with the Traqula bundle's own tests, which no workflow ran before
+
+### Changed
+- `lds:Dataset` is replaced by `lds:Mount`: part of the deployment's URI space mapped onto another server's, declared in the context with `lds:mountPoint` and `lds:target`. A mount point ending in `/` maps its subtree (mount point + rest to target + rest), any other exactly its own URI; the query string passes through, and the longest mount point wins. A mounted request is authenticated and authorized like any other request, by its method against its own URI, then forwarded with its headers and body to the target, reached directly; the target's status, headers and entity tag come back, and its body is streamed untouched, with no response length limit. A document is never created under a mount point (`409`). A mounted URI is accepted as a `SERVICE` target and called on the asker's behalf, so the mount's access rule decides. It is no longer a case of the `?uri=` proxy, which ran it ahead of access control and kept the request's whole path
+- The browser parses and generates SPARQL with Traqula instead of SPARQL.js 2.x, and the stylesheets read and rewrite queries in Traqula's AST, with typed terms instead of SPARQL.js's term strings (#429)
+
+## [6.6.0] - 2026-12-01
+### Migration
+- A deployment on a stock Fuseki sets `SERVICE_DELEGATION=false`, since only the LinkedDataHub triplestore handles the delegation marker
+- Package stylesheets pass `for-class` to platform templates, where they passed `forClass`
+- Indexed search on a running instance: copy the text index (`config/fuseki/config.ttl`) and `sd:propertyFeature` (`config/system.trig`), restart, `make reindex`
+- SPARQL at `/context` needs `acl:Append` on the root admin's public context authorization, as `platform/datasets/admin.trig` now seeds it
+- `ldh admin create group|authorization|ontology` only create, failing on an existing document; scripts that re-run them pass `--if-absent`
+
 ### Security
-- nginx's rate limits exempt the platform's own requests by the proxy secret in `Rate-Limit-Exempt`; a private source address no longer exempts a client
+- A query through `/sparql` reads only the graphs the agent may read, each checked as its document's `GET` is (#570); `GRAPH <urn:x-arq:UnionGraph>` answers `400`
+- An anonymous `/sparql` result cached by the frontend is evicted when an authorization changes, as a document is
+- nginx's rate limits exempt the platform's requests by the proxy secret in `Rate-Limit-Exempt`, where a private address used to
 - `PATCH /settings` refuses to change a dataspace's `lds:origin` or `lds:service` (`422`)
 - `PATCH /settings` refuses to change `lds:versioningRepository`
 
 ### Added
-- `/context` answers SPARQL over the public context, as `/ns` does over the ontology: `GET ?query=`, and a query POSTed as a form or as itself; updates are refused (`405`). A view whose query's service is `/context` lists the deployment's dataspaces
-- A query federates to another dataspace - of this deployment or of another LinkedDataHub - on behalf of the agent who asked: `SERVICE <https://people.example/sparql>` reaches that endpoint as the secretary with `On-Behalf-Of` naming the agent, and the endpoint's own access control decides, as for a write the Linked Data proxy sends. The platform marks each `https` `SERVICE` IRI with the agent and the secretary's signature (`ServiceTargets`, `SERVICE_DELEGATION`, on by default); the triplestore's new LinkedDataHub module (`fuseki-module/`) checks the marker and, where the target asks for a client certificate, makes the call on the agent's behalf, and anonymously anywhere else
-- `atomgraph/linkeddatahub-fuseki`: the triplestore image with that module, built from the `fuseki` stage of the `Dockerfile` and released with the platform; the compose file builds it in place of `atomgraph/fuseki`
+- `/context` answers SPARQL over the public context (`GET ?query=` or POST; updates `405`), so a view can list the deployment's dataspaces
+- `SERVICE` federates to another dataspace, local or remote, on behalf of the asking agent, whose access the target decides (`SERVICE_DELEGATION`)
+- `atomgraph/linkeddatahub-fuseki`: the triplestore image with the delegation module (`fuseki-module/`), built and released with the platform
 - The search box queries a text index where the dataspace's service declares `sd:propertyFeature text:query`, and a regex elsewhere (#549)
 - `make reindex` rebuilds a dataset's search index after a bulk load, and `make load` runs it
 - A view's Create opens one form for the new document (container, title, description) above the entity
 - Create > Item and Create > Container prefill the container or parent with the current page, changeable through a lookup
 - A SELECT chart drawn as a Table pages its rows with the view's pager (#219)
 - A view's facet on a string-ranged property is a case-insensitive text input (#99)
+- The `PROV` vocabulary gains activity and agent terms (`used`, `wasAssociatedWith`, `actedOnBehalfOf`, `SoftwareAgent`, `Plan`, …)
+- `ldh put|post|patch|delete --if-match ETAG` write against a state read earlier (`412` if it changed), and `ldh put --create-only` only creates
+- `--fragment NAME` beside `--uri` on the `add` commands names the new resource `#NAME` in the document, as Web-Algebra's `<fragment>`
 
 ### Changed
-- `lds:Dataset` is replaced by `lds:Mount`: part of the deployment's URI space mapped onto another server's, declared in the context with `lds:mountPoint` and `lds:target`. A mount point ending in `/` maps its subtree (mount point + rest to target + rest), any other exactly its own URI; the query string passes through, and the longest mount point wins. A mounted request is authenticated and authorized like any other request, by its method against its own URI, then forwarded with its headers and body to the target, reached directly; the target's status, headers and entity tag come back, and its body is streamed untouched, with no response length limit. A document is never created under a mount point (`409`). A mounted URI is accepted as a `SERVICE` target and called on the asker's behalf, so the mount's access rule decides. It is no longer a case of the `?uri=` proxy, which ran it ahead of access control and kept the request's whole path
-- A `SERVICE` clause naming an internal or loopback address, or a variable, answers `400` before the query goes out, instead of the empty result `SILENT` gave a refused call; `ALLOW_INTERNAL_URLS` does not open it, since a query's targets that are the platform's own are its dataspaces' endpoints, reached through their doors. A dataspace of this deployment named by anything but its endpoint is `400` too. An https target on the deployment's own domain (another deployment under it, such as `remote.localhost` on a local stack) is reached through the front door, not checked by the address its name has inside the network
+- A `SERVICE` naming an internal address or a variable answers `400`, even with `ALLOW_INTERNAL_URLS`; a local dataspace is reached by its endpoint
 - `PATCH` accepts leaving a resource the document describes untyped; the document itself still needs its type
 - A container's children view lists its documents themselves: `ldh:SelectChildren` no longer selects their `foaf:primaryTopic`
 - The stylesheets' `forClass` parameter, variable and context key are renamed `for-class`
 - The `ldh` plugin's skills show how to check a type's property views without a browser
-- The `ldh` plugin's dataset skill builds a CSV of millions of rows in chunks, keeps mappings to standard SPARQL 1.1, says when a pre-pass or a one-pass script takes over from the mapping, and runs `arq` from Jena 6.3, which writes quad `CONSTRUCT` results again
+- The `ldh` plugin's dataset skill chunks multi-million-row CSVs, keeps mappings to standard SPARQL 1.1, and runs `arq` from Jena 6.3
+- The assistant sends the dataspace context with a question, so a question spanning dataspaces can be planned
+- Web-Client dependency bumped to 6.1.2, Core to 5.1.1
+- `ldh add xhtml-block|object-block` append with one `PATCH` the server evaluates, so two blocks added at once no longer share a position
+- `ldh import csv|rdf` and `ldh admin import ontology --source` write in one request; `--file` replaces the document only if it is still the one read
+- `ldh delete` of a document already gone succeeds
 
 ### Fixed
-- The assistant's long queries to this instance are POSTed (`WEBALGEBRA_TRUSTED_MAX_GET_REQUEST_SIZE=4096`), where a GET with the forwarded client certificate overflowed Tomcat's header limit and was refused with 400
+- The assistant's long queries are POSTed, where a GET with the forwarded client certificate overflowed Tomcat's header limit (`400`)
 - A resource header's type chips are centred on its title
 - A property's views show on every class its `owl:unionOf` domain or range names
 - The settings dialog keeps package imports its catalog does not list
@@ -55,6 +75,7 @@
 - An empty write through the Linked Data proxy keeps its `Content-Type` and gets `204`
 - An upstream failure's `502` carries a description with its message
 - A view's paging, counting and mapping keep a subquery's own `LIMIT` and `OFFSET`
+- A facet popover's header names the predicate by its label, where it showed the URI (#588)
 
 ## [6.5.2] - 2026-11-12
 ### Fixed

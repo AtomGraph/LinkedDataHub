@@ -62,9 +62,23 @@ public class LDHClient extends GraphStoreClient
      */
     public Response patch(URI uri, String update)
     {
+        return patch(uri, update, new MultivaluedHashMap<>());
+    }
+
+    /**
+     * Patches a document with a SPARQL update, with the preconditions given: an <code>If-Match</code> among them is the
+     * state the update is made against, else the document's current one.
+     *
+     * @param uri document URI
+     * @param update SPARQL update string
+     * @param headers request headers
+     * @return response
+     */
+    public Response patch(URI uri, String update, MultivaluedMap<String, Object> headers)
+    {
         MediaType[] acceptedTypes = getReadableMediaTypes(Model.class);
 
-        return applyHeaders(getWebTarget(uri).request(acceptedTypes), ifMatch(uri, acceptedTypes, new MultivaluedHashMap())).
+        return applyHeaders(getWebTarget(uri).request(acceptedTypes), ifMatch(uri, acceptedTypes, headers)).
             method("PATCH", Entity.entity(update, APPLICATION_SPARQL_UPDATE_TYPE));
     }
 

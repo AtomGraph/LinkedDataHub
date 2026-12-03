@@ -19,12 +19,9 @@ package com.atomgraph.linkeddatahub.cli.command.content;
 import com.atomgraph.linkeddatahub.cli.BaseCommand;
 import com.atomgraph.linkeddatahub.cli.http.HttpException;
 import com.atomgraph.linkeddatahub.rdf.Blocks;
-import com.atomgraph.linkeddatahub.rdf.SequenceNumbers;
-import jakarta.ws.rs.core.Response;
+import com.atomgraph.linkeddatahub.rdf.Updates;
+import org.apache.jena.vocabulary.RDF;
 import java.net.URI;
-import org.apache.jena.rdf.model.Model;
-import org.apache.jena.rdf.model.Property;
-import org.apache.jena.rdf.model.ResourceFactory;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
@@ -47,8 +44,11 @@ public class AddObjectBlock extends BaseCommand
     @Option(names = "--description", paramLabel = "DESCRIPTION", description = "Description of the block (optional)")
     private String description;
 
-    @Option(names = "--uri", paramLabel = "URI", description = "URI of the block (optional, blank node if not set)")
+    @Option(names = "--uri", paramLabel = "URI", description = "URI of the block: a reference resolved against the document, #name or absolute (optional, blank node if not set)")
     private String uri;
+
+    @Option(names = "--fragment", paramLabel = "NAME", description = "Name of the block in the document: NAME is #NAME (optional; excludes --uri)")
+    private String fragment;
 
     @Option(names = "--mode", paramLabel = "MODE_URI", description = "URI of the layout mode (optional)")
     private URI mode;
@@ -62,26 +62,13 @@ public class AddObjectBlock extends BaseCommand
     @Override
     public Integer call() throws Exception
     {
-        post(getClient(), target, Blocks.object(target, nextSequenceProperty(), uri, value, title, description, mode, graph));
+        uri = com.atomgraph.linkeddatahub.cli.util.Identities.of(uri, fragment, getSpec());
+        // one update the server evaluates: the block takes the next free position of the document as it is then, so no
+        // read of it here can be stale (the position given to the builder is replaced)
+        HttpException.checkWrite(target, getClient().patch(target, Updates.appendBlock(target, Blocks.object(target, RDF.li(1), uri, value, title, description, mode, graph)))).close();
         print(target);
 
         return 0;
-    }
-
-    /**
-     * Fetches the target document and returns the next free <code>rdf:_N</code> membership property.
-     *
-     * @return membership property
-     */
-    protected Property nextSequenceProperty()
-    {
-        Model current;
-        try (Response response = HttpException.check(target, getClient().get(target, ACCEPT_NTRIPLES)))
-        {
-            current = response.readEntity(Model.class);
-        }
-
-        return SequenceNumbers.nextSequenceProperty(current, ResourceFactory.createResource(target.toString()));
     }
 
 }

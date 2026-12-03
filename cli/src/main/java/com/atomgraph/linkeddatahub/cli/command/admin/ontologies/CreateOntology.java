@@ -50,13 +50,16 @@ public class CreateOntology extends BaseCommand
     @Option(names = "--uri", paramLabel = "URI", description = "URI of the ontology (optional, blank node if not set)")
     private String uri;
 
+    @Option(names = "--if-absent", description = "Succeed without writing when a document already exists at the URI, leaving it as it is (like mkdir -p); without it, an existing document fails the command")
+    private boolean ifAbsent;
+
     @Override
     public Integer call() throws Exception
     {
         URI base = getAdminBase(baseMixin.require(getSpec()));
         URI doc = URIs.childURI(URI.create(base + "ontologies/"), slug != null ? slug : Slugs.defaultSlug());
 
-        put(getClient(), doc, Ontologies.ontology(doc, uri, label, comment));
+        create(getClient(), doc, Ontologies.ontology(doc, uri, label, comment), ifAbsent);
         print(doc);
 
         return 0;

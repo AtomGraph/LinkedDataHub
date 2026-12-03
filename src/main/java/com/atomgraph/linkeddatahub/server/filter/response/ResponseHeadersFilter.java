@@ -124,7 +124,7 @@ public class ResponseHeadersFilter implements ContainerResponseFilter
             // them: the page asks a text index for a search where text:query is among them, and the regex where it is not
             if (getDataspace().isPresent() && getDataspace().get().getService() != null)
                 getDataspace().get().getService().getPropertyFeatures().
-                    forEach(feature -> response.getHeaders().add(HttpHeaders.LINK, Link.fromUri(URI.create(feature.getURI())).rel(com.atomgraph.linkeddatahub.vocabulary.SD.propertyFeature.getURI()).build()));
+                    forEach(feature -> response.getHeaders().add(HttpHeaders.LINK, Link.fromUri(URI.create(feature.getURI())).rel(SD.propertyFeature.getURI()).build()));
         }
 
         // Only add application-specific links if application is present and this is not a proxy request

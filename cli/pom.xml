@@ -4,7 +4,7 @@
 
     <groupId>com.atomgraph</groupId>
     <artifactId>linkeddatahub-cli</artifactId>
-    <version>6.6.0-SNAPSHOT</version>
+    <version>6.6.1-SNAPSHOT</version>
     <packaging>jar</packaging>
 
     <name>LinkedDataHub CLI</name>
@@ -34,7 +34,7 @@
         declares Core itself. This project has no Web-Client, so it pins Core directly, and the pin is
         a copy: `make cli-version` reads the resolved version from the platform build and writes it
         here, and `make cli-version-check` (run by the test workflows) fails when the copy differs -->
-        <core.version>5.1.0</core.version>
+        <core.version>5.1.1</core.version>
     </properties>
 
     <dependencies>

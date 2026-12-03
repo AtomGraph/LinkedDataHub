@@ -92,7 +92,7 @@ public class ServiceImpl extends ResourceImpl implements Service
     @Override
     public List<Resource> getPropertyFeatures()
     {
-        return listProperties(com.atomgraph.linkeddatahub.vocabulary.SD.propertyFeature).
+        return listProperties(SD.propertyFeature).
             mapWith(Statement::getObject).
             filterKeep(RDFNode::isURIResource).
             mapWith(RDFNode::asResource).

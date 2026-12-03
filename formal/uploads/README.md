@@ -71,7 +71,7 @@ the model.
 | `Records`, `recordOne`, `record`, `respondR` | `UploadRecords.record`, as `commitFiles` calls it with the request's document |
 | `describe` | web.xml `fileQuery` (`DESCRIBE $this`), as `Item.describe()` runs it |
 | `uploadContext` | web.xml `documentContextQuery`: the `acl:accessTo` branch and the `nfo:FileDataObject` one |
-| `uploadReadable` | `AuthorizationFilter.authorize`, then `authorizeUpload` for a read that the upload's own context does not grant |
+| `uploadReadable` | `Authorizer.authorize`, as `AuthorizationFilter` calls it, then `authorizeUpload` for a read that the upload's own context does not grant |
 | `serve`, `addressTag`, `recordedFormat` | `Item.getResponseBuilder`, `Item.getEntityTag`, `Item.getMediaType` |
 | `describedTag`, `describedFormat` | `Item.getEntityTag` and `Item.getMediaType` before this model: `getRequiredProperty(FOAF.sha1)`, `getPropertyResourceValue(DCTerms.format)` |
 | `select`, `Spec` | `ByteRange.parse` |
@@ -79,6 +79,10 @@ the model.
 Of `DocumentHierarchyGraphStoreImpl` the model takes the staging and commit of files alone. What `patch()` checks of
 a document's graph (its types, containment and ownership) is `formal/http`'s, and a change there leaves this model as
 it stands: the document-only type rule of `patch()` is one such change.
+
+The decision `uploadReadable` transcribes moved from `AuthorizationFilter` into `Authorizer` when the SPARQL endpoint
+started answering from the graphs an agent may read (#570), unchanged: the ACL query never read the `$this` binding
+`AuthorizationParams` dropped then, and what the same change added to `documentContextQuery` is a comment.
 
 ## Results
 

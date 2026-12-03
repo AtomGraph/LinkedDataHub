@@ -20,9 +20,34 @@ DURATION="${DURATION:-60}"
 RECOVERY="${RECOVERY:-60}"
 QUERY="$(dirname "$0")/queries/memory-bound.rq"
 
+root=$(cd "$(dirname "$0")/../.." && pwd)
+base="${END_USER_BASE_URL:-https://localhost:4443/}"
+doc="${base}heap-load/"
+
+export LDH_BASE="$base"
+export LDH_CERT_FILE="${OWNER_CERT_KEYSTORE:-${root}/tests/http/ssl/owner/keystore.p12}"
+export LDH_CERT_PASSWORD="${OWNER_CERT_PWD:-$(cat "${root}/secrets/owner_cert_password.txt")}"
+
+hash ldh 2>/dev/null || { echo >&2 "ldh not on \$PATH (make cli). Aborting."; exit 1; }
+
 load_out=$(mktemp)
 probe_out=$(mktemp)
-trap 'rm -f "$load_out" "$probe_out"' EXIT
+teardown() {
+    ldh delete "$doc" >/dev/null 2>&1 || true
+    rm -f "$load_out" "$probe_out"
+}
+trap teardown EXIT
+
+# a query reads only the graphs of this dataspace, and a fresh one holds the root alone: 9 triples, whose five-way
+# join is 59049 rows, sorted without filling the heap. One more document of 64 values brings it to about 80 triples,
+# billions of rows, which the sort cannot hold. Seeded as the owner; the dataspace is public, so the load reads it
+ldh delete "$doc" >/dev/null 2>&1 || true
+{
+    echo "<${doc}> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://w3id.org/atomgraph/linkeddatahub/document-hierarchy#Item> ."
+    echo "<${doc}> <http://purl.org/dc/terms/title> \"Heap load data\" ."
+    echo "<${doc}> <http://xmlns.com/foaf/0.1/primaryTopic> <${doc}#this> ."
+    for i in $(seq 1 64); do echo "<${doc}#this> <https://example.org/test#value> \"${i}\" ."; done
+} | ldh put -t "application/n-triples" "$doc" >/dev/null || exit 1
 
 restarts_before=$(fuseki_restart_count)
 started=$(now_s)
