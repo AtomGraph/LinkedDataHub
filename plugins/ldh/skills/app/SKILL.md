@@ -26,10 +26,10 @@ References:
   `foaf:primaryTopic`, and its properties go there.
 - Setup: start every Bash command that runs `ldh` with
   `export LDH_BASE='${user_config.ldh_base}' LDH_CERT_FILE='${user_config.cert_file}';`, the plugin's
-  settings (`/plugin` → ldh → configure); a variable set in one Bash command is gone by the next. `ldh` reads
-  the certificate's password from `LDH_CERT_PASSWORD`, which the user sets in their own environment, such as
-  the `env` block of `~/.claude/settings.json`. If a setting or the password is missing, ask the user for it:
-  never read `secrets/`, search the disk for a certificate or a password, or guess one.
+  settings (`/plugin` → ldh → configure); a variable set in one Bash command is gone by the next. The
+  certificate's password is the plugin's password setting, which `ldh` already has. If a setting is missing
+  or `ldh` reports a missing password, ask the user to set it in the plugin's settings: never read `secrets/`,
+  search the disk for a certificate or a password, or guess one.
 - **Use an `ldh` that matches the instance.** Build it from the same LinkedDataHub checkout or release
   as the running image (`ldh --version`). An instance whose end-user responses carry no
   `https://w3id.org/atomgraph/linkeddatahub/dataspaces#admin` `Link` (check with `ldh get --head --accept text/turtle "$LDH_BASE"`)

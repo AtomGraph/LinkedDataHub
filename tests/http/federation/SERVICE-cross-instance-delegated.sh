@@ -16,7 +16,16 @@ clear_ontology
 # for a client certificate. B verifies the delegation as it verifies a write A's proxy sends (the owner's WebID says the
 # secretary delegates for them) and applies its own access control: its endpoint answers any authenticated agent, and an
 # anonymous caller is refused (GET-sparql-401.sh), so an answer is the delegation at work. B's root document is in B's
-# store alone
+# store alone, and B's endpoint answers from the graphs its caller may read, so B grants A's owner read on it
+
+ldh admin create authorization \
+  -c "$REMOTE_OWNER_CERT_KEYSTORE" \
+  -p "$OWNER_CERT_PWD" \
+  --label "A's owner may read B's root document" \
+  --agent "$OWNER_URI" \
+  --to "$REMOTE_END_USER_BASE_URL" \
+  --read \
+  "$REMOTE_ADMIN_BASE_URL" > /dev/null
 
 results=$(curl -k -f -s -G \
   -E "$OWNER_CERT_FILE":"$OWNER_CERT_PWD" \
