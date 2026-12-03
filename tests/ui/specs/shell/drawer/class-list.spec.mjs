@@ -60,7 +60,7 @@ test('ranks the classes by the dataset\'s VoID description, without counting the
     expect(counted).toEqual([]);
 
     // the counts shown are the description's ten largest, largest first
-    const query = 'PREFIX void: <http://rdfs.org/ns/void#> SELECT ?count WHERE { ?d void:classPartition ?p . ?p void:entities ?count } ORDER BY DESC(?count) LIMIT 10';
+    const query = 'PREFIX void: <http://rdfs.org/ns/void#> SELECT ?count WHERE { ?d void:classPartition ?p . ?p void:class ?type ; void:entities ?count } ORDER BY DESC(?count) ?type LIMIT 10';
     const response = await page.context().request.get(new URL('/.well-known/void?query=' + encodeURIComponent(query), page.url()).toString(),
         { headers: { Accept: 'application/sparql-results+json' } });
     expect(response.ok()).toBe(true);

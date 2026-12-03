@@ -42,7 +42,9 @@ exclude-result-prefixes="#all"
     <!-- PARAMS -->
 
     <!-- the classes the drawer lists, ranked by their instances as the dataset's VoID description counts them: the platform
-         keeps the counts as documents are written, so the list reads ten rows instead of counting every typed resource -->
+         keeps the counts as documents are written, so the list reads ten rows instead of counting every typed resource.
+         Ties are broken by the class: the description is built afresh for each request, so classes with equal counts
+         came back in a different order, and across the tenth row a different set, on every load -->
     <xsl:param name="ldh:class-partitions-string" as="xs:string">
 <![CDATA[
 PREFIX  void: <http://rdfs.org/ns/void#>
@@ -53,7 +55,7 @@ WHERE
     ?partition  void:class  ?type ;
               void:entities  ?count
   }
-ORDER BY DESC(?count)
+ORDER BY DESC(?count) ?type
 LIMIT   10
 ]]>
     </xsl:param>
