@@ -20,6 +20,7 @@ def query : Query where
   empty := []
   withUri u q := ("uri".toList, u) :: q
   overlay a b := a ++ b
+  single k v := [(k, v)]
   parse s := (((String.mk s).splitOn "&").filter (fun t => t.any (!·.isWhitespace))).map fun t =>
     (t.toList.takeWhile (· != '='), after '=' t.toList)
   string q := if q.isEmpty then [] else '?' :: List.intercalate ['&'] (q.map fun (k, v) => k ++ '=' :: v)

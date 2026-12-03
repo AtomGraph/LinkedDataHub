@@ -53,6 +53,8 @@ structure Query where
   overlay : P → P → P
   /-- `ldh:parse-query-params` -/
   parse : Str → P
+  /-- `map{ $key: $value }` -/
+  single : Str → Str → P
   string : P → Str
   string_shape : ∀ p, string p = [] ∨ ∃ s, string p = '?' :: s
 

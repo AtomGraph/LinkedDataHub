@@ -3,6 +3,8 @@
 - A context that declares an `lds:Dataset` (`lds:prefix`, `lds:backendProxy`) declares an `lds:Mount` instead (`lds:mountPoint`, `lds:target`) and grants access to its mount point (or, beneath a subtree mount point, to each URI): a mounted request is now authorized
 
 ### Added
+- A service whose results name resources without documents says `ldh:dereferenceable false`: a view or query block over it links each resource to a `DESCRIBE` of it on the service's endpoint, carrying the service as the `service` display parameter, and the page that opens links what it shows the same way
+- `ldh add generic-service --not-dereferenceable` describes such a service
 - Every rewrite in `client/query-transforms.xsl` is tested on Saxon-JS over queries Traqula parses, comparing the SPARQL it generates; the `JS-tests` workflow runs them with the Traqula bundle's own tests, which no workflow ran before
 
 ### Changed

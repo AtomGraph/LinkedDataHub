@@ -15,7 +15,8 @@ import { serviceEndpoint } from './fixtures.mjs';
 const DCT = 'http://purl.org/dc/terms/';
 
 export const things = [
-    { uri: 'https://remote.example/things/1', title: 'Remote thing one', kind: 'remote-alpha' },
+    // the one thing that links to another: the link a page opened from a service follows (specs/document/blocks/dereferenceable.spec.mjs)
+    { uri: 'https://remote.example/things/1', title: 'Remote thing one', kind: 'remote-alpha', related: 'https://remote.example/things/2' },
     { uri: 'https://remote.example/things/2', title: 'Remote thing two', kind: 'remote-alpha' },
     { uri: 'https://remote.example/things/3', title: 'Remote thing three', kind: 'remote-beta' },
 ];
@@ -40,11 +41,13 @@ function results(vars, rows) {
         + '</results></sparql>';
 }
 
-function describe() {
+// The things a DESCRIBE names: one resource's, or every thing for a DESCRIBE of a pattern (a view's).
+function describe(subjects = things) {
     return '<?xml version="1.0"?>\n<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" '
         + `xmlns:dct="${DCT}">`
-        + things.map(t => `<rdf:Description rdf:about="${escape(t.uri)}">`
+        + subjects.map(t => `<rdf:Description rdf:about="${escape(t.uri)}">`
             + `<dct:title>${escape(t.title)}</dct:title><dct:description>${escape(t.kind)}</dct:description>`
+            + (t.related ? `<dct:relation rdf:resource="${escape(t.related)}"/>` : '')
             + '</rdf:Description>').join('')
         + '</rdf:RDF>';
 }
@@ -62,7 +65,11 @@ function answer(query) {
             }
             return { contentType: 'application/sparql-results+xml',
                 body: results(['thing', 'title', 'kind'], things.map(t => ({ thing: uri(t.uri), title: literal(t.title), kind: literal(t.kind) }))) };
-        case 'DESCRIBE':
+        case 'DESCRIBE': {
+            // DESCRIBE <resource>, which a link to a resource of a service that describes what it names asks
+            const named = query.match(/DESCRIBE\s*<([^>]+)>/i)?.[1];
+            return { contentType: 'application/rdf+xml', body: named ? describe(things.filter(t => t.uri === named)) : describe() };
+        }
         case 'CONSTRUCT':
             return { contentType: 'application/rdf+xml', body: describe() };
         default:
@@ -70,19 +77,25 @@ function answer(query) {
     }
 }
 
-const isServiceRequest = url => new URL(url).searchParams.get('uri') === serviceEndpoint;
+// The endpoint itself (a query POSTed to it), or the endpoint with its query in the URL (a GET of
+// `?uri=<endpoint>?query=...`, which a link to a resource of a service that describes what it names is).
+const proxied = url => new URL(url).searchParams.get('uri');
+const isServiceRequest = url => proxied(url)?.split('?')[0] === serviceEndpoint;
 
 // Answers the service's endpoint on this page, and returns the queries it was sent, in order. A query
 // of a form it has no answer for is recorded and answered 501, so a spec sees it instead of a hang.
+// Only the client's requests are answered: opening a `?uri=` address in the browser loads the
+// platform's page first, which then asks for the RDF.
 export async function mockService(page) {
     const queries = [];
     await page.route(isServiceRequest, route => {
         const request = route.request();
+        if (!['fetch', 'xhr'].includes(request.resourceType())) return route.fallback();
         const query = request.method() === 'POST'
             ? (/x-www-form-urlencoded/.test(request.headers()['content-type'] ?? '')
                 ? new URLSearchParams(request.postData() ?? '').get('query')
                 : request.postData())
-            : new URL(request.url()).searchParams.get('query');
+            : (new URL(proxied(request.url())).searchParams.get('query') ?? new URL(request.url()).searchParams.get('query'));
         queries.push(query ?? '');
         const response = query ? answer(query) : null;
         return response
