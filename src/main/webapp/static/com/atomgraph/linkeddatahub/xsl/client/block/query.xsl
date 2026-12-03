@@ -78,12 +78,12 @@ exclude-result-prefixes="#all"
         <xsl:variable name="textarea-id" select="string(@id)" as="xs:string"/>
         <!-- initialize YASQE SPARQL editor on the textarea -->
         <xsl:variable name="js-statement" as="element()">
-            <root statement="YASQE.fromTextArea(document.getElementById('{$textarea-id}'), {{ persistent: null }})"/>
+            <root statement="Yasqe.fromTextArea(document.getElementById('{$textarea-id}'))"/>
         </xsl:variable>
         <ixsl:set-property name="{$textarea-id}" select="ixsl:eval(string($js-statement/@statement))" object="ixsl:get(ixsl:window(), 'LinkedDataHub.yasqe')"/>
     </xsl:template>
 
-    <!-- YASQE.fromTextArea() hides the textarea it was built from, so focusing it does nothing: the editor instance takes the focus instead -->
+    <!-- Yasqe.fromTextArea() hides the textarea it was built from, so focusing it does nothing: the editor instance takes the focus instead -->
     <xsl:template match="textarea[@id][contains-token(@class, 'sparql-query-string')]" mode="ldh:FocusControl" priority="1">
         <xsl:sequence select="ixsl:call(ixsl:get(ixsl:get(ixsl:window(), 'LinkedDataHub.yasqe'), string(@id)), 'focus', [])[current-date() lt xs:date('2000-01-01')]"/>
     </xsl:template>
@@ -289,7 +289,7 @@ exclude-result-prefixes="#all"
 
         <!-- initialize YASQE SPARQL editor on the textarea -->
         <xsl:variable name="js-statement" as="element()">
-            <root statement="YASQE.fromTextArea(document.getElementById('{$textarea-id}'), {{ persistent: null }})"/>
+            <root statement="Yasqe.fromTextArea(document.getElementById('{$textarea-id}'))"/>
         </xsl:variable>
         <ixsl:set-property name="{$textarea-id}" select="ixsl:eval(string($js-statement/@statement))" object="ixsl:get(ixsl:window(), 'LinkedDataHub.yasqe')"/>
 
