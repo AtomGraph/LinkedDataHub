@@ -22,7 +22,7 @@ ldh admin add agent \
 # that cache (isMapped branch) instead of dereferencing the network.
 #
 # The whole vocabulary graph is returned (tens of KiB), so assertions read from a
-# here-string rather than `grep -q`: `grep -q` closes the pipe on <<< "$response"
+# here-string rather than `echo "$response" | grep -q`: `grep -q` closes the pipe on
 # first match, and with `set -o pipefail` the SIGPIPE'd `echo` (write error: broken
 # pipe) fails the whole pipeline whenever the response exceeds the ~64 KiB pipe buffer.
 # Labels are language-tagged in the bundled documents, so the expected literal is

@@ -109,7 +109,7 @@ ldh get \
 grep -q "<${doc_url}>;rel=\"original\"" <<< "$link_format"
 grep -q "<${doc_url}?timemap>;rel=\"self\";type=\"application/link-format\"" <<< "$link_format"
 grep -q "<${doc_url}?timegate>;rel=\"timegate\"" <<< "$link_format"
-grep -q 'rel="first' # first memento, or "first last memento" on a single-version document <<< "$link_format"
+grep -q 'rel="first' <<< "$link_format" # first memento, or "first last memento" on a single-version document
 grep -q 'datetime="' <<< "$link_format"
 
 # link-format is scoped to the TimeMap: an ordinary document does not offer it
