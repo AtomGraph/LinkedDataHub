@@ -426,12 +426,11 @@ export async function seed() {
         '--read',
         adminBase]);
 
-    // Separate, because its scope is the one that cannot be narrowed. The endpoint enforces no
-    // per-graph ACL: with this in place an anonymous SELECT reads EVERY graph in the dataspace,
-    // including documents whose HTTP representation is 403 - fixtures.private among them. That
-    // is the platform's behaviour, not this suite's (ldh admin make-public grants the same
-    // thing), and it is why fixtures.private proves only that no blanket DOCUMENT grant is in
-    // force. Append as well as read: the client sends some queries over POST.
+    // Separate, because it grants the endpoint and no document. A query answers from the graphs
+    // its agent may read, so with this in place an anonymous SELECT reads the documents granted
+    // above and nothing else - fixtures.private and the other items stay out of its results as
+    // they stay out of their HTTP representations. Append as well as read: the client sends some
+    // queries over POST.
     await ldh(['admin', 'create', 'authorization',
         '--label', 'UI test public SPARQL', '--slug', authSlugs.endpoint,
         '--agent-class', FOAF_AGENT,

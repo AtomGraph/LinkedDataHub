@@ -12,6 +12,31 @@ purge_cache "$FRONTEND_VARNISH_SERVICE"
 # once the result outgrows it, which closes the backend connection and makes the triplestore abandon the query. That
 # failure is what is counted here: an allocator failure in the SPARQL store, the fetch having been cut where it was bounded
 
+# the agent reads every document: a query reads only the graphs its agent may read
+
+ldh admin add agent \
+  -c "$OWNER_CERT_KEYSTORE" \
+  -p "$OWNER_CERT_PWD" \
+  --agent "$AGENT_URI" \
+  "${ADMIN_BASE_URL}acl/groups/readers/"
+
+# a query reads only the graphs of this dataspace, and a fresh one holds the root alone: 9 triples, which cross-join to
+# 729 rows, well under either bound. One more document of 64 values brings it to about 80 triples, whose three-way cross
+# join reaches the query's limit and is far past both bounds
+
+doc_url="${END_USER_BASE_URL}$(uuidgen | tr '[:upper:]' '[:lower:]')/"
+
+{
+  echo "<${doc_url}> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://w3id.org/atomgraph/linkeddatahub/document-hierarchy#Item> ."
+  echo "<${doc_url}> <http://purl.org/dc/terms/title> \"Cross join data\" ."
+  echo "<${doc_url}> <http://xmlns.com/foaf/0.1/primaryTopic> <${doc_url}#this> ."
+  for i in $(seq 1 64); do echo "<${doc_url}#this> <https://example.org/test#value> \"${i}\" ."; done
+} | ldh put \
+  -c "$OWNER_CERT_KEYSTORE" \
+  -p "$OWNER_CERT_PWD" \
+  -t "application/n-triples" \
+  "$doc_url" > /dev/null
+
 compose=(docker compose -f "$HTTP_TEST_ROOT/../../docker-compose.yml" -f "$HTTP_TEST_ROOT/docker-compose.http-tests.yml" --env-file "$HTTP_TEST_ROOT/.env")
 
 sparql_store_failures()

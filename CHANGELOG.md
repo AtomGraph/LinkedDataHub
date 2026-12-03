@@ -7,6 +7,8 @@
 - `ldh admin create group|authorization|ontology` only create, failing on an existing document; scripts that re-run them pass `--if-absent`
 
 ### Security
+- A query through `/sparql` reads only the graphs the agent may read, each checked as its document's `GET` is (#570); `GRAPH <urn:x-arq:UnionGraph>` answers `400`
+- An anonymous `/sparql` result cached by the frontend is evicted when an authorization changes, as a document is
 - nginx's rate limits exempt the platform's requests by the proxy secret in `Rate-Limit-Exempt`, where a private address used to
 - `PATCH /settings` refuses to change a dataspace's `lds:origin` or `lds:service` (`422`)
 - `PATCH /settings` refuses to change `lds:versioningRepository`
