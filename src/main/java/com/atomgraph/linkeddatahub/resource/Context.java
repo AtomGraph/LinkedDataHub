@@ -62,7 +62,7 @@ import org.apache.jena.rdf.model.Model;
  * <p>
  * Anyone may POST here (the public authorization of <code>/context</code> grants <code>acl:Append</code>, as a SPARQL
  * query is POSTed), so every POST of this resource only answers a query: an update is refused, data has no handler. A
- * method that changes the context - LinkedDataHub-Cloud's PATCH - needs <code>acl:Write</code>, which the public do not
+ * method that changes the context, such as a PATCH, needs <code>acl:Write</code>, which the public do not
  * have; a POST that wrote must not be added here.
  *
  * @author Martynas Jusevičius {@literal <martynas@atomgraph.com>}

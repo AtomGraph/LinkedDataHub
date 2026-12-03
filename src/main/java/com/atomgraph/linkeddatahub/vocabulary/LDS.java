@@ -56,8 +56,8 @@ public class LDS
     /** The namespace of the vocabulary as a resource */
     public static final Resource NAMESPACE = m_model.createResource( NS );
     
-    /** Dataset class */
-    public static final Resource Dataset = m_model.createOntClass( NS + "Dataset" );
+    /** Mount class */
+    public static final Resource Mount = m_model.createOntClass( NS + "Mount" );
     
     /** Dataspace class */
     public static final Resource Dataspace = m_model.createOntClass( NS + "Dataspace" );
@@ -71,11 +71,11 @@ public class LDS
     /** Package class */
     public static final Resource Package = m_model.createOntClass( NS + "Package" );
 
-    /** Backend proxy property */
-    public static final Property backendProxy = m_model.createObjectProperty( NS + "backendProxy" );
+    /** Mount point property */
+    public static final Property mountPoint = m_model.createObjectProperty( NS + "mountPoint" );
 
-    /** Prefix property */
-    public static final Property prefix = m_model.createObjectProperty( NS + "prefix" );
+    /** Mount target property */
+    public static final Property target = m_model.createObjectProperty( NS + "target" );
     
     /** Read-only property */
     public static final Property allowRead = m_model.createDataProperty( NS + "allowRead" );

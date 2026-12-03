@@ -215,3 +215,6 @@ The other two are facts about the platform rather than its data, and nothing a r
   `upload_readable`); the decision over a document is this model's.
 - **What the graph store model leaves out:** concurrency, validation and the rest of the server's work; see its
   README.
+- **Mounted URIs:** a request for a URI an `lds:Mount` maps is decided like any other, by this model's decision over
+  its own URI: `AuthorizationFilter` has no mount case. An exact mount point is granted by an authorization naming it;
+  beneath a subtree mount point each URI is decided as itself (no document is there, so its context is its URI alone).

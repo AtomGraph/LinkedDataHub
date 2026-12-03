@@ -18,7 +18,7 @@ package com.atomgraph.linkeddatahub.server.factory;
 
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.ext.Provider;
-import com.atomgraph.linkeddatahub.dataspaces.model.Dataset;
+import com.atomgraph.linkeddatahub.dataspaces.model.Mount;
 import com.atomgraph.linkeddatahub.vocabulary.LDS;
 import java.util.Optional;
 import jakarta.ws.rs.container.ContainerRequestContext;
@@ -28,41 +28,41 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * JAX-RS factory for datasets.
+ * JAX-RS factory for the mount a request matched.
  * 
  * @author Martynas Jusevičius {@literal <martynas@atomgraph.com>}
  * @see com.atomgraph.linkeddatahub.server.model.impl.Dispatcher
  */
 @Provider
-public class DatasetFactory implements Factory<Optional<Dataset>>
+public class MountFactory implements Factory<Optional<Mount>>
 {
     
-    private static final Logger log = LoggerFactory.getLogger(DatasetFactory.class);
+    private static final Logger log = LoggerFactory.getLogger(MountFactory.class);
     
     @Context private ServiceLocator serviceLocator;
     
     @Override
-    public Optional<Dataset> provide()
+    public Optional<Mount> provide()
     {
-        return getDataset();
+        return getMount();
     }
 
     @Override
-    public void dispose(Optional<Dataset> t)
+    public void dispose(Optional<Mount> t)
     {
     }
     
     /**
-     * Retrieves dataset from the request context.
+     * Retrieves the matched mount from the request context.
      * 
-     * @return dataset resource
+     * @return optional mount
      */
-    public Optional<Dataset> getDataset()
+    public Optional<Mount> getMount()
     {
-        Optional<Dataset> datasetOpt = (Optional<Dataset>)getContainerRequestContext().getProperty(LDS.Dataset.getURI());
+        Optional<Mount> mountOpt = (Optional<Mount>)getContainerRequestContext().getProperty(LDS.Mount.getURI());
 
         // the property is absent when a filter before the one setting it refused the request; never provide null, which the request scope caches and then refuses to seed again on the next lookup
-        return datasetOpt != null ? datasetOpt : Optional.empty();
+        return mountOpt != null ? mountOpt : Optional.empty();
     }
     
     /**

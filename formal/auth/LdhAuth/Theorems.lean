@@ -251,7 +251,7 @@ private def legacyB : FinStore :=
 private def envOf (admin : String) (agents root : FinStore) : Env :=
   ⟨vocab, web, [pv], fun n => match n with | .iri k => toString k | _ => "", admin, agents, root⟩
 
-private def req : Request := ⟨true, none, .none, some tok, false, .iri 60⟩
+private def req : Request := ⟨true, none, .none, some tok, .iri 60⟩
 
 private def fresh : State := ⟨fun _ => none, fun _ => none⟩
 

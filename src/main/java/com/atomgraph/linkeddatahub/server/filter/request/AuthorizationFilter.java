@@ -77,7 +77,6 @@ public class AuthorizationFilter implements ContainerRequestFilter
     
     @Inject com.atomgraph.linkeddatahub.Application system;
     @Inject jakarta.inject.Provider<Optional<com.atomgraph.linkeddatahub.dataspaces.model.Dataspace>> app;
-    @Inject jakarta.inject.Provider<Optional<com.atomgraph.linkeddatahub.dataspaces.model.Dataset>> dataset;
 
     @Override
     public void filter(ContainerRequestContext request) throws IOException
@@ -246,16 +245,6 @@ public class AuthorizationFilter implements ContainerRequestFilter
     public Optional<com.atomgraph.linkeddatahub.dataspaces.model.Dataspace> getDataspace()
     {
         return app.get();
-    }
-
-    /**
-     * Returns currently matched dataset (optional).
-     * 
-     * @return optional dataset resource
-     */
-    public Optional<com.atomgraph.linkeddatahub.dataspaces.model.Dataset> getDataset()
-    {
-        return dataset.get();
     }
 
     /**

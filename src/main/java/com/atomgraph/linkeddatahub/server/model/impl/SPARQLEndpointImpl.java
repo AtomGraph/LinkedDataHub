@@ -97,7 +97,7 @@ public class SPARQLEndpointImpl extends com.atomgraph.core.model.impl.SPARQLEndp
         this.agentContext = agentContext;
         this.system = system;
         String agent = system.isServiceDelegation() ? agentContext.map(AgentContext::getAgent).map(Agent::getURI).orElse(null) : null;
-        this.serviceTargets = new ServiceTargets(uri -> dataspaceOf(system, uri), system.getURLValidator(), system.getBaseURI().getHost(), agent,
+        this.serviceTargets = new ServiceTargets(uri -> dataspaceOf(system, uri), uri -> system.matchMount(uri) != null, system.getURLValidator(), system.getBaseURI().getHost(), agent,
             system.isServiceDelegation() ? system.getSecretaryPrivateKey() : null, Clock.systemUTC());
     }
 
