@@ -398,7 +398,6 @@
                     <warName>${build.warName}</warName>
                     <webappDirectory>${project.build.directory}/${build.warName}</webappDirectory>
                     <failOnMissingWebXml>true</failOnMissingWebXml>
-                    <attachClasses>true</attachClasses>
                     <!-- the agent guide is served at /AGENTS.md on every dataspace origin (web.xml maps it to the
                          default servlet), so a query-writing client can read how the endpoint is laid out; one file,
                          kept at the repository root where agents expect it, and shipped from there -->
@@ -463,10 +462,22 @@
         <profile>
             <id>release</id>
             <properties>
-                <packaging.type>war</packaging.type>
+                <packaging.type>jar</packaging.type>
             </properties>
             <build>
                 <plugins>
+                    <!-- a release publishes the classes as a jar: the WAR is not published (Maven Central limits each
+                         month's release size, and the WAR is most of it), the Docker image builds its own webapp -->
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-war-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>package-war</id>
+                                <phase>none</phase>
+                            </execution>
+                        </executions>
+                    </plugin>
                     <plugin>
                         <groupId>org.apache.maven.plugins</groupId>
                         <artifactId>maven-source-plugin</artifactId>
