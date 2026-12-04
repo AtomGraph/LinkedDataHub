@@ -1,7 +1,11 @@
-## [Unreleased]
+## [6.7.0] - 2026-12-04
 ### Migration
 - A context that declares an `lds:Dataset` (`lds:prefix`, `lds:backendProxy`) declares an `lds:Mount` instead (`lds:mountPoint`, `lds:target`) and grants access to its mount point (or, beneath a subtree mount point, to each URI): a mounted request is now authorized
-- A deployment with its own compose file adds the `class-stats` service and makes `fuseki` depend on it (`docker-compose.yml`), so its stores are counted before they open
+- A deployment with its own compose file adds the `class-stats` service and makes `fuseki` depend on it (`docker-compose.yml`), with the `platform/class-stats.sh` and `platform/class-stats.ru` it mounts, so its stores are counted before they open
+
+### Security
+- A query through `/sparql` reads only the graphs the agent may read, each checked as its document's `GET` is (#570); `GRAPH <urn:x-arq:UnionGraph>` answers `400`
+- An anonymous `/sparql` result cached by the frontend is evicted when an authorization changes, as a document is
 
 ### Added
 - A service whose results name resources without documents says `ldh:dereferenceable false`: a view or query block over it links each resource to a `DESCRIBE` of it on the service's endpoint, carrying the service as the `service` display parameter, and the page that opens links what it shows the same way
@@ -14,6 +18,7 @@
 - `lds:Dataset` is replaced by `lds:Mount`: part of the deployment's URI space mapped onto another server's, declared in the context with `lds:mountPoint` and `lds:target`. A mount point ending in `/` maps its subtree (mount point + rest to target + rest), any other exactly its own URI; the query string passes through, and the longest mount point wins. A mounted request is authenticated and authorized like any other request, by its method against its own URI, then forwarded with its headers and body to the target, reached directly; the target's status, headers and entity tag come back, and its body is streamed untouched, with no response length limit. A document is never created under a mount point (`409`). A mounted URI is accepted as a `SERVICE` target and called on the asker's behalf, so the mount's access rule decides. It is no longer a case of the `?uri=` proxy, which ran it ahead of access control and kept the request's whole path
 - The browser parses and generates SPARQL with Traqula instead of SPARQL.js 2.x, and the stylesheets read and rewrite queries in Traqula's AST, with typed terms instead of SPARQL.js's term strings (#429)
 - The drawer's class list loads once per page and ranks classes by the VoID description's counts; where a store links no description it lists ten classes that have instances without counting them, where ranking them by a live count timed out on large dataspaces
+- The `ldh` plugin asks for the certificate password as a sensitive setting and hands it to `ldh` as `LDH_CERT_PASSWORD`
 
 ### Fixed
 - The document tree pages a large container without sorting all its children, which approached the store's query timeout (56 s over 547k children)
@@ -30,8 +35,6 @@
 - `ldh admin create group|authorization|ontology` only create, failing on an existing document; scripts that re-run them pass `--if-absent`
 
 ### Security
-- A query through `/sparql` reads only the graphs the agent may read, each checked as its document's `GET` is (#570); `GRAPH <urn:x-arq:UnionGraph>` answers `400`
-- An anonymous `/sparql` result cached by the frontend is evicted when an authorization changes, as a document is
 - nginx's rate limits exempt the platform's requests by the proxy secret in `Rate-Limit-Exempt`, where a private address used to
 - `PATCH /settings` refuses to change a dataspace's `lds:origin` or `lds:service` (`422`)
 - `PATCH /settings` refuses to change `lds:versioningRepository`
