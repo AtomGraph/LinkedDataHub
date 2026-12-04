@@ -50,8 +50,8 @@ body=$(curl -k -f -s -G \
   -H "Accept: application/n-triples" \
   "$END_USER_BASE_URL")
 
-if echo "$body" | grep -qF "<${END_USER_BASE_URL}#not-kept>"; then
+if grep -qF "<${END_USER_BASE_URL}#not-kept>" <<< "$body"; then
     echo "FAIL: the first operation of a refused PATCH was applied"
     exit 1
 fi
-echo "$body" | grep -qF "<${END_USER_BASE_URL}> <http://purl.org/dc/terms/title>"
+grep -qF "<${END_USER_BASE_URL}> <http://purl.org/dc/terms/title>" <<< "$body"

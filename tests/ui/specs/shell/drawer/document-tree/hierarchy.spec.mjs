@@ -159,7 +159,10 @@ test.describe('document tree', () => {
             .toBe('default');
     });
 
-    test('expands a node on click, and keeps its children when collapsed', async ({ page }) => {
+    test('expands a node on click, and keeps its children when collapsed', async ({ page }, testInfo) => {
+        // the children query answers from the graphs the reader may read: of the items, an
+        // anonymous reader is granted fixtures.readable alone
+        const children = testInfo.project.name === 'anonymous' ? 1 : itemCount;
         const queries = countChildrenQueries(page);
         await goto(page, endUserBase);
         await openDrawer(page);
@@ -176,7 +179,7 @@ test.describe('document tree', () => {
         await disclosure.click();
 
         await expect(rowsFor(page, itemUri(1))).toHaveCount(1);
-        await expect(rowsFor(page, fixtures.container).locator('> ul > li')).toHaveCount(itemCount);
+        await expect(rowsFor(page, fixtures.container).locator('> ul > li')).toHaveCount(children);
         await expect(rowsFor(page, itemUri(1))).toContainText(itemTitle(1));
         await expect(tree(page).locator('li.tree-loading')).toHaveCount(0);
 
@@ -186,7 +189,7 @@ test.describe('document tree', () => {
         await disclosure.click();
         await expect(disclosure).toHaveAttribute('aria-expanded', 'true');
 
-        await expect(rowsFor(page, fixtures.container).locator('> ul > li')).toHaveCount(itemCount);
+        await expect(rowsFor(page, fixtures.container).locator('> ul > li')).toHaveCount(children);
         expect(queries.n - loaded, 'the children stay in the DOM and are never refetched').toBe(0);
     });
 });

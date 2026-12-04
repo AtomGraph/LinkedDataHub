@@ -39,3 +39,33 @@ test('opens the instances of a class in a dialog', async ({ page }) => {
     // rather than a navigation - the document being read is still there underneath.
     await expect(page.locator('div.ac-backdrop.modal').first()).toBeVisible();
 });
+
+test('ranks the classes by the dataset\'s VoID description, without counting them', async ({ page }) => {
+    // the list's query goes to the description the document's response linked (rel=void:inDataset), which the platform
+    // keeps counted as documents are written - not to the endpoint, where ranking means reading every typed resource
+    const described = [];
+    const counted = [];
+    page.on('request', request => {
+        const url = new URL(request.url());
+        if (url.pathname === '/.well-known/void') described.push(request.url());
+        if (url.pathname === '/sparql' && /COUNT/i.test(url.searchParams.get('query') ?? '')) counted.push(request.url());
+    });
+
+    await goto(page, itemUri(1));
+    await settled(page);
+    await openDrawer(page);
+    await expect(entries(page).first()).toBeVisible();
+
+    expect(described.length).toBeGreaterThan(0);
+    expect(counted).toEqual([]);
+
+    // the counts shown are the description's ten largest, largest first
+    const query = 'PREFIX void: <http://rdfs.org/ns/void#> SELECT ?count WHERE { ?d void:classPartition ?p . ?p void:class ?type ; void:entities ?count } ORDER BY DESC(?count) ?type LIMIT 10';
+    const response = await page.context().request.get(new URL('/.well-known/void?query=' + encodeURIComponent(query), page.url()).toString(),
+        { headers: { Accept: 'application/sparql-results+json' } });
+    expect(response.ok()).toBe(true);
+    const expected = (await response.json()).results.bindings.map(binding => Number(binding.count.value));
+
+    const shown = (await entries(page).locator('.ac-tag').allTextContents()).map(Number);
+    expect(shown).toEqual(expected);
+});

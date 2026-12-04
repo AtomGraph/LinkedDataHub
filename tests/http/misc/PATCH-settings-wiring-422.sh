@@ -58,8 +58,8 @@ INSERT { ?app dct:title \"Renamed\" }
 WHERE { ?app a <https://w3id.org/atomgraph/linkeddatahub/dataspaces#EndUserDataspace> . OPTIONAL { ?app dct:title ?title } }" \
 | grep -qE "^(${STATUS_PATCH_SUCCESS})$"
 
-curl -k -s -E "$OWNER_CERT_FILE":"$OWNER_CERT_PWD" -H "Accept: application/n-triples" "$settings_url" \
-| grep -q '"Renamed"'
+served=$(curl -k -s -E "$OWNER_CERT_FILE":"$OWNER_CERT_PWD" -H "Accept: application/n-triples" "$settings_url")
+grep -q '"Renamed"' <<< "$served"
 
 # the title back, for the scripts after this one: the settings live in the context, which initialize_dataset does not reset
 patch_settings "PREFIX dct: <http://purl.org/dc/terms/>

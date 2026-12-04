@@ -43,4 +43,4 @@ echo "DEBUG: owner access authorization: $owner_auth"
 [ -n "$owner_auth" ] || exit 1
 
 # it carries acl:Write
-echo "$ntriples" | grep -qF "${owner_auth} <http://www.w3.org/ns/auth/acl#mode> <http://www.w3.org/ns/auth/acl#Write>" 
+grep -qF "${owner_auth} <http://www.w3.org/ns/auth/acl#mode> <http://www.w3.org/ns/auth/acl#Write>" <<< "$ntriples" 

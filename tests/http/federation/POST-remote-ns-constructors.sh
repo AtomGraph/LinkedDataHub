@@ -30,7 +30,7 @@ results=$(curl -k -f -s \
 
 # the default LDH ontology is in every app's closure, so its constructors are returned by B
 
-echo "$results" | grep -q "https://w3id.org/atomgraph/linkeddatahub#TitleConstructor"
+grep -q "https://w3id.org/atomgraph/linkeddatahub#TitleConstructor" <<< "$results"
 
 count=$(echo "$results" | xmllint --xpath "count(//*[local-name() = 'binding'][@name = 'text']/*[local-name() = 'literal'][contains(., 'CONSTRUCT')])" -)
 if [ "$count" -lt 1 ]; then

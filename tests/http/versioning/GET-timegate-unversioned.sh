@@ -28,8 +28,8 @@ curl -k -s -I \
   "${doc_url}?timegate" \
 | tr -d '\r')
 
-echo "$headers" | head -n 1 | grep -q ' 404'
+head -n 1 <<< "$headers" | grep -q ' 404'
 
-if echo "$headers" | grep -qi '^Retry-After:'; then
+if grep -qi '^Retry-After:' <<< "$headers"; then
     exit 1
 fi

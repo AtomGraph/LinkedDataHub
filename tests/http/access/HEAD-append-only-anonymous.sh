@@ -39,7 +39,7 @@ purge_cache "$FRONTEND_VARNISH_SERVICE"
 headers=$(curl -k -s -I \
   -H "Accept: application/n-triples" \
   "$item")
-status=$(echo "$headers" | head -1 | awk '{print $2}')
+status=$(head -1 <<< "$headers" | awk '{print $2}')
 echo "DEBUG: anonymous HEAD with acl:Append only. Expected: $STATUS_OK Got: $status"
 [ "$status" = "$STATUS_OK" ] || exit 1
 

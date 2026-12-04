@@ -55,7 +55,7 @@ ldh get \
   "$doc_url" \
 | tr -d '\r')
 
-echo "$response_headers" | grep -q "<${doc_url}?timemap>; rel=\"timemap\""
+grep -q "<${doc_url}?timemap>; rel=\"timemap\"" <<< "$response_headers"
 
 # so the TimeMap it points at answers - with no Mementos yet, where it used to answer 404 and the History
 # link led nowhere
@@ -70,9 +70,9 @@ ldh get \
 
 echo "DEBUG: TimeMap: $timemap"
 
-echo "$timemap" | grep -q "<${doc_url}?timemap> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/prov#Collection>"
+grep -q "<${doc_url}?timemap> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/prov#Collection>" <<< "$timemap"
 
-if echo "$timemap" | grep -q "ns/prov#hadMember"; then
+if grep -q "ns/prov#hadMember" <<< "$timemap"; then
     echo "DEBUG: a document with no commits listed a Memento"
     exit 1
 fi
@@ -89,10 +89,10 @@ ldh get \
 
 echo "DEBUG: link-format: $link_format"
 
-echo "$link_format" | grep -q "<${doc_url}>;rel=\"original\""
-echo "$link_format" | grep -q "<${doc_url}?timemap>;rel=\"self\";type=\"application/link-format\""
+grep -q "<${doc_url}>;rel=\"original\"" <<< "$link_format"
+grep -q "<${doc_url}?timemap>;rel=\"self\";type=\"application/link-format\"" <<< "$link_format"
 
-if echo "$link_format" | grep -q 'memento\|from="'; then
+if grep -q 'memento\|from="' <<< "$link_format"; then
     echo "DEBUG: a document with no commits listed a Memento or a datetime range"
     exit 1
 fi

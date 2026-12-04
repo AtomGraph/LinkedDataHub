@@ -51,14 +51,14 @@ rdf_98_line=$(echo "$response" | grep -E "^<${END_USER_BASE_URL}> <http://www.w3
 
 # and its object is a URI, not a blank node label
 
-if echo "$rdf_98_line" | grep -qE '_:[A-Za-z0-9]+ \.$'; then
+if grep -qE '_:[A-Za-z0-9]+ \.$' <<< "$rdf_98_line"; then
     echo "DEBUG: rdf:_98 object was persisted as a blank node: $rdf_98_line" >&2
     exit 1
 fi
 
 # nor is the blank node left as a subject anywhere in the document
 
-if echo "$response" | grep -qE '^_:'; then
+if grep -qE '^_:' <<< "$response"; then
     echo "DEBUG: a blank node survived POST as a subject" >&2
     echo "$response" | grep -E '^_:' >&2
     exit 1

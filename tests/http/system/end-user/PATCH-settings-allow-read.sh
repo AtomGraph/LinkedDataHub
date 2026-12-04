@@ -34,7 +34,7 @@ trap reset_allow_read EXIT
 # baseline: without allowRead, a certless GET of the owner-only /settings is denied (403)
 before=$(curl -k -w "%{http_code}" -o /dev/null -s -H "Accept: application/n-triples" "${END_USER_BASE_URL}settings")
 echo "DEBUG: baseline certless GET /settings - Expected: $STATUS_FORBIDDEN Got: $before"
-echo "$before" | grep -qE "^($STATUS_FORBIDDEN)$"
+grep -qE "^($STATUS_FORBIDDEN)$" <<< "$before"
 
 # owner enables allowRead on the end-user application
 curl -k -s -f -o /dev/null \
@@ -53,7 +53,7 @@ purge_cache "$FRONTEND_VARNISH_SERVICE"
 # with allowRead=true, the same certless GET now skips authorization and succeeds (200)
 after=$(curl -k -w "%{http_code}" -o /dev/null -s -H "Accept: application/n-triples" "${END_USER_BASE_URL}settings")
 echo "DEBUG: allowRead certless GET /settings - Expected: $STATUS_OK Got: $after"
-echo "$after" | grep -qE "^($STATUS_OK)$"
+grep -qE "^($STATUS_OK)$" <<< "$after"
 
 # allowRead only affects GET/HEAD: a certless write (PATCH) is still denied (403)
 write=$(curl -k -w "%{http_code}" -o /dev/null -s \
@@ -63,4 +63,4 @@ write=$(curl -k -w "%{http_code}" -o /dev/null -s \
 INSERT { ?app lds:allowRead true } WHERE { ?app a lds:EndUserDataspace }" \
   "${END_USER_BASE_URL}settings")
 echo "DEBUG: allowRead certless PATCH /settings - Expected: $STATUS_FORBIDDEN Got: $write"
-echo "$write" | grep -qE "^($STATUS_FORBIDDEN)$"
+grep -qE "^($STATUS_FORBIDDEN)$" <<< "$write"

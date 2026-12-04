@@ -64,11 +64,11 @@ function patch_description()
 # Reads the document on B directly, as A's owner, and checks it carries the description
 function has_description()
 {
-    curl -k -f -s \
+    served=$(curl -k -f -s \
       -E "$OWNER_CERT_FILE":"$OWNER_CERT_PWD" \
       -H "Accept: application/n-triples" \
-      "$item" \
-    | grep -q "$1"
+      "$item")
+    grep -q "$1" <<< "$served"
 }
 
 # Control: A's owner writes to B directly, with its own certificate. Proves that B dereferences A's WebIDs and that the

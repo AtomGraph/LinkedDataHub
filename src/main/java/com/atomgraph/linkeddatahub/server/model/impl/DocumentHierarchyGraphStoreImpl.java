@@ -35,6 +35,7 @@ import com.atomgraph.linkeddatahub.server.util.PatchUpdateVisitor;
 import com.atomgraph.linkeddatahub.server.util.EntityTags;
 import com.atomgraph.linkeddatahub.server.util.GraphLocks;
 import com.atomgraph.linkeddatahub.server.util.Skolemizer;
+import com.atomgraph.linkeddatahub.server.util.ClassStatistics;
 import com.atomgraph.linkeddatahub.server.util.UploadRecords;
 import com.atomgraph.linkeddatahub.vocabulary.ACL;
 import com.atomgraph.linkeddatahub.vocabulary.DH;
@@ -66,6 +67,7 @@ import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.HttpMethod;
+import com.atomgraph.core.client.SPARQLClient;
 import jakarta.ws.rs.InternalServerErrorException;
 import jakarta.ws.rs.NotAcceptableException;
 import jakarta.ws.rs.NotAllowedException;
@@ -505,6 +507,9 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
             // is - read before the merge below changes it in place
             List<Resource> imports = getChangedImports(ModelFactory.createUnion(existingModel, model), existingModel);
 
+            // the class counts of the document as it is, before the merge below changes it in place
+            Map<Resource, Long> countsBefore = ClassStatistics.count(existingModel);
+
             // First remove old dct:modified values from the triplestore, then add new data
             existingModel.createResource(getURI().toString()).removeAll(DCTerms.modified);
             Model updatedModel = existingModel.add(model);
@@ -516,6 +521,7 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
 
             beforeWrite.run();
             getSystem().getServiceContext(getService()).getGraphStoreClient().putModel(getURI().toString(), updatedModel); // replace entire graph to avoid accumulating dct:modified
+            updateClassStatistics(countsBefore, updatedModel);
 
             submitImports(imports.stream().map(_import -> _import.inModel(updatedModel)).toList());
         
@@ -614,6 +620,10 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
             // its container still exists
             if (existingModel == null && !root && !exists(parentURI))
                 throw new WebApplicationException("Parent document <" + parentURI + "> of <" + getURI() + "> does not exist", Response.Status.CONFLICT.getStatusCode());
+            // a URI under a mount point is another server's: a document created there would be hidden by the mount, or hang off
+            // it, so nothing in the store is ever shadowed by one
+            if (existingModel == null && getSystem().isUnderMountPoint(getURI()))
+                throw new WebApplicationException("Document <" + getURI() + "> would fall under a mount point", Response.Status.CONFLICT.getStatusCode());
 
             Resource parent = model.createResource(parentURI.toString());
             // ownership is not the payload's to assert: a new document gets the agent's below, an existing one keeps the stored values
@@ -651,6 +661,7 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
                 if (log.isDebugEnabled()) log.debug("PUT Model into new named graph with URI: {}", getURI());
                 beforeWrite.run();
                 getSystem().getServiceContext(getService()).getGraphStoreClient().putModel(getURI().toString(), model); // TO-DO: catch exceptions
+                updateClassStatistics(Map.of(), model);
 
                 submitImports(getChangedImports(model, null));
 
@@ -682,6 +693,7 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
                 if (log.isDebugEnabled()) log.debug("PUT Model into existing named graph with URI: {}", getURI());
                 beforeWrite.run();
                 getSystem().getServiceContext(getService()).getGraphStoreClient().putModel(getURI().toString(), model); // TO-DO: catch exceptions
+                updateClassStatistics(ClassStatistics.count(existingModel), model);
 
                 // a PUT replaces the whole document, so it carries its imports every time; re-running one whose title
                 // changed would fetch and import its source again
@@ -784,6 +796,7 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
                 throw describeViolations(ex, dataset.getDefaultModel());
             }
             put(dataset.getDefaultModel(), Boolean.FALSE, getURI());
+            updateClassStatistics(ClassStatistics.count(beforeUpdateModel), dataset.getDefaultModel());
 
             // a request that accepts no RDF syntax gets no entity tag, which identifies a negotiated variant, but the write stands
             if (getWriteResponse(dataset.getDefaultModel(), null).isEmpty())
@@ -966,16 +979,17 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
 
         return writeLocked(() ->
         {
+            Model existingModel;
             try
             {
-                Model existingModel = getSystem().getServiceContext(getService()).getGraphStoreClient().getModel(getURI().toString());
+                existingModel = getSystem().getServiceContext(getService()).getGraphStoreClient().getModel(getURI().toString());
             
                 Response.ResponseBuilder rb = evaluatePreconditions(existingModel, getHttpHeaders());
                 if (rb != null) return rb.build(); // preconditions not met
             }
             catch (NotFoundException ex)
             {
-                //if (existingModel == null) existingModel = null;
+                existingModel = null;
             }
 
             // like rmdir, only an empty container can be deleted: its children would be left pointing at a document that
@@ -984,8 +998,35 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
             if (hasChild(getURI()))
                 throw new WebApplicationException("Document <" + getURI() + "> has children and cannot be deleted", Response.Status.CONFLICT.getStatusCode());
 
-            return super.delete(false, getURI());
+            Response response = super.delete(false, getURI());
+            if (response.getStatusInfo().getFamily().equals(Response.Status.Family.SUCCESSFUL))
+                updateClassStatistics(ClassStatistics.count(existingModel), ModelFactory.createDefaultModel());
+            return response;
         });
+    }
+
+    /**
+     * Applies what a write changed in its graph's type statements to the store's class statistics
+     * ({@link ClassStatistics}), which the drawer's class list ranks by. It runs after the write, in a request of its own:
+     * a failure leaves the document written and the counts off for its graph until the recount before the triplestore's
+     * next start, so it is logged rather than failing a write that went through.
+     *
+     * @param countsBefore the graph's counts per class before the write
+     * @param after the graph after the write, empty when it was deleted
+     */
+    protected void updateClassStatistics(Map<Resource, Long> countsBefore, Model after)
+    {
+        Map<Resource, Long> delta = ClassStatistics.delta(countsBefore, ClassStatistics.count(after));
+        if (delta.isEmpty()) return;
+
+        try
+        {
+            getSystem().getServiceContext(getService()).getUncachedSPARQLClient().update(ClassStatistics.update(delta), null);
+        }
+        catch (RuntimeException ex)
+        {
+            if (log.isWarnEnabled()) log.warn("Class statistics not updated after the write of <{}>: {}", getURI(), ex.getMessage());
+        }
     }
     
     /**
@@ -1191,10 +1232,9 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
         ParameterizedSparqlString pss = new ParameterizedSparqlString(getSystem().getChildQuery().toString());
         pss.setIri(SPIN.THIS_VAR_NAME, documentURI.toString());
 
-        try (Response cr = getSystem().getServiceContext(getService()).getSPARQLClient().query(pss.asQuery(), ResultSet.class))
+        SPARQLClient sparqlClient = getSystem().getServiceContext(getService()).getSPARQLClient();
+        try (Response cr = sparqlClient.successful(sparqlClient.query(pss.asQuery(), ResultSet.class)))
         {
-            if (!cr.getStatusInfo().getFamily().equals(Response.Status.Family.SUCCESSFUL))
-                throw new InternalServerErrorException("SPARQL endpoint of <" + getService() + "> answered " + cr.getStatus());
             return cr.readEntity(ResultSetRewindable.class).hasNext();
         }
     }

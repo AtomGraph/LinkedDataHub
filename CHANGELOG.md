@@ -1,3 +1,33 @@
+## [6.7.0] - 2026-12-04
+### Migration
+- A context that declares an `lds:Dataset` (`lds:prefix`, `lds:backendProxy`) declares an `lds:Mount` instead (`lds:mountPoint`, `lds:target`) and grants access to its mount point (or, beneath a subtree mount point, to each URI): a mounted request is now authorized
+- A deployment with its own compose file adds the `class-stats` service and makes `fuseki` depend on it (`docker-compose.yml`), with the `platform/class-stats.sh` and `platform/class-stats.ru` it mounts, so its stores are counted before they open
+- A Maven project that depends on `com.atomgraph:linkeddatahub` with `<classifier>classes</classifier>` drops the classifier, and one that overlays its WAR (`<type>war</type>`) builds on the `atomgraph/linkeddatahub` image instead
+
+### Security
+- A query through `/sparql` reads only the graphs the agent may read, each checked as its document's `GET` is (#570); `GRAPH <urn:x-arq:UnionGraph>` answers `400`
+- An anonymous `/sparql` result cached by the frontend is evicted when an authorization changes, as a document is
+
+### Added
+- A service whose results name resources without documents says `ldh:dereferenceable false`: a view or query block over it links each resource to a `DESCRIBE` of it on the service's endpoint, carrying the service as the `service` display parameter, and the page that opens links what it shows the same way
+- `ldh add generic-service --not-dereferenceable` describes such a service
+- Every rewrite in `client/query-transforms.xsl` is tested on Saxon-JS over queries Traqula parses, comparing the SPARQL it generates; the `JS-tests` workflow runs them with the Traqula bundle's own tests, which no workflow ran before
+- Every dataspace describes its dataset in VoID at `/.well-known/void`, with its instances per class, and links it from every response (`rel=void:inDataset`)
+- The platform keeps the class counts current as documents are written, and recounts a changed store before Fuseki starts and after seeding
+
+### Changed
+- `lds:Dataset` is replaced by `lds:Mount`: part of the deployment's URI space mapped onto another server's, declared in the context with `lds:mountPoint` and `lds:target`. A mount point ending in `/` maps its subtree (mount point + rest to target + rest), any other exactly its own URI; the query string passes through, and the longest mount point wins. A mounted request is authenticated and authorized like any other request, by its method against its own URI, then forwarded with its headers and body to the target, reached directly; the target's status, headers and entity tag come back, and its body is streamed untouched, with no response length limit. A document is never created under a mount point (`409`). A mounted URI is accepted as a `SERVICE` target and called on the asker's behalf, so the mount's access rule decides. It is no longer a case of the `?uri=` proxy, which ran it ahead of access control and kept the request's whole path
+- The browser parses and generates SPARQL with Traqula instead of SPARQL.js 2.x, and the stylesheets read and rewrite queries in Traqula's AST, with typed terms instead of SPARQL.js's term strings (#429)
+- The drawer's class list loads once per page and ranks classes by the VoID description's counts; where a store links no description it lists ten classes that have instances without counting them, where ranking them by a live count timed out on large dataspaces
+- The `ldh` plugin asks for the certificate password as a sensitive setting and hands it to `ldh` as `LDH_CERT_PASSWORD`
+- A release publishes `com.atomgraph:linkeddatahub` to Maven Central as a jar of its classes, with no WAR and no `-classes` jar, keeping each release within Central's monthly size limit
+
+### Fixed
+- The document tree pages a large container without sorting all its children, which approached the store's query timeout (56 s over 547k children)
+- A drawer section that fails after an earlier failure removed it degrades silently, where it raised a browser alert
+- A triplestore's error answer, such as Fuseki's 503 on a query timeout, yields a 502 (504 on a read timeout), where an unreadable body yielded a 500 (Core 5.1.2 via Web-Client 6.1.3)
+- A page with a query block logs no mixed-content error: the SPARQL editor is YASQE 4 (`@zazuko/yasqe` 4.6.2 via Web-Client 6.1.3), which bundles its prefix list where 1.4 fetched `http://prefix.cc`
+
 ## [6.6.0] - 2026-12-01
 ### Migration
 - A deployment on a stock Fuseki sets `SERVICE_DELEGATION=false`, since only the LinkedDataHub triplestore handles the delegation marker

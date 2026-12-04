@@ -23,6 +23,7 @@ import java.security.PrivateKey;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import org.apache.jena.graph.Node;
 import org.apache.jena.graph.NodeFactory;
 import org.apache.jena.query.Query;
@@ -44,7 +45,9 @@ import org.apache.jena.sparql.syntax.syntaxtransform.QueryTransformOps;
  *       whether or not the deployment allows internal URLs elsewhere ({@link URLValidator#validateRemote(URI)}), since
  *       the store would read it past every ACL; and a target that is a variable, which cannot be decided before the query
  *       runs; a dataspace of this deployment is called through its SPARQL endpoint (<code>&lt;base&gt;sparql</code>),
- *       the door that guards it, and named any other way is <code>400</code>;</li>
+ *       the door that guards it, and named any other way is <code>400</code>; a mounted URI (<code>lds:Mount</code>) is decided
+ *       before that, and accepted: it is a URI of this deployment behind its own access rule, which the call meets on the
+ *       asker's behalf like a direct request;</li>
  *   <li>removes any marker a query author wrote ({@link ServiceDelegation#strip}), and, with delegation on and an agent
  *       authenticated, writes its own on every <code>https</code> target ({@link ServiceDelegation#mark}): the agent's
  *       WebID, an expiry and the secretary's signature. The store's Fuseki module checks it and, where the target asks
@@ -65,6 +68,7 @@ public class ServiceTargets
     public static final Duration MARKER_TTL = Duration.ofMinutes(5);
 
     private final Function<URI, Dataspace> dataspaces;
+    private final Predicate<URI> mounted;
     private final URLValidator validator;
     private final String host;
     private final String agent;
@@ -75,18 +79,21 @@ public class ServiceTargets
      * Constructs the decision for one query.
      *
      * @param dataspaces the dataspace of this deployment a URI belongs to, or <code>null</code> for none
+     * @param mounted whether a URI, its query string aside, is mounted on this deployment
      * @param validator the deployment's URL validator
      * @param host the deployment's host: a target on it or its subdomains is reached through the deployment's front door
      * @param agent the WebID of the agent who asked, or <code>null</code> for an anonymous query or delegation off
      * @param key the secretary's private key, or <code>null</code> for delegation off
      * @param clock the clock the markers expire by
      */
-    public ServiceTargets(Function<URI, Dataspace> dataspaces, URLValidator validator, String host, String agent, PrivateKey key, Clock clock)
+    public ServiceTargets(Function<URI, Dataspace> dataspaces, Predicate<URI> mounted, URLValidator validator, String host, String agent, PrivateKey key, Clock clock)
     {
         if (dataspaces == null) throw new IllegalArgumentException("Dataspace lookup cannot be null");
+        if (mounted == null) throw new IllegalArgumentException("Mount lookup cannot be null");
         if (validator == null) throw new IllegalArgumentException("URLValidator cannot be null");
 
         this.dataspaces = dataspaces;
+        this.mounted = mounted;
         this.validator = validator;
         this.host = host;
         this.agent = agent;
@@ -134,7 +141,10 @@ public class ServiceTargets
 
         String stripped = ServiceDelegation.strip(service.getURI());
         URI target = URI.create(stripped);
-        Dataspace dataspace = getDataspaces().apply(target);
+        // a mounted URI first: it lies on a dataspace's origin, where nothing but the dataspace's endpoint is accepted below.
+        // It is called like that endpoint, through the front door and on the asker's behalf, so the mount's access rule decides
+        boolean mounted = getMounted().test(target);
+        Dataspace dataspace = mounted ? null : getDataspaces().apply(target);
         if (dataspace != null)
         {
             URI endpoint = dataspace.getBaseURI().resolve(SPARQL_PATH);
@@ -144,7 +154,7 @@ public class ServiceTargets
         // an https target on the deployment's domain - its own origins, or another deployment under it - is reached through the
         // front door, as the platform's own requests are (ClientUriRewriteFilter) and the store's module routes them, never at
         // the address the name has on the internal network; a plain http one the store would call there itself
-        else if (!(isOnDomain(target) && "https".equalsIgnoreCase(target.getScheme()))) getValidator().validateRemote(target);
+        else if (!mounted && !(isOnDomain(target) && "https".equalsIgnoreCase(target.getScheme()))) getValidator().validateRemote(target);
 
         if (agent != null && key != null && "https".equalsIgnoreCase(target.getScheme()))
             return NodeFactory.createURI(ServiceDelegation.mark(stripped, agent, clock.instant().plus(MARKER_TTL), key));
@@ -171,6 +181,16 @@ public class ServiceTargets
     public Function<URI, Dataspace> getDataspaces()
     {
         return dataspaces;
+    }
+
+    /**
+     * Returns the lookup of whether a URI is mounted.
+     *
+     * @return mount predicate
+     */
+    public Predicate<URI> getMounted()
+    {
+        return mounted;
     }
 
     /**

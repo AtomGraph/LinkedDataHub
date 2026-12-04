@@ -45,7 +45,7 @@ actual=$(curl -k -w "%{http_code}" -o /dev/null -s \
 expected="$STATUS_METHOD_NOT_ALLOWED"
 echo "DEBUG: anonymous sparql-update body: Expected: $expected"
 echo "DEBUG: anonymous sparql-update body: Got: $actual"
-echo "$actual" | grep -qE "^(${expected})$"
+grep -qE "^(${expected})$" <<< "$actual"
 
 # anonymous form update= parameter
 
@@ -58,7 +58,7 @@ actual=$(curl -k -w "%{http_code}" -o /dev/null -s \
 expected="$STATUS_METHOD_NOT_ALLOWED"
 echo "DEBUG: anonymous form update: Expected: $expected"
 echo "DEBUG: anonymous form update: Got: $actual"
-echo "$actual" | grep -qE "^(${expected})$"
+grep -qE "^(${expected})$" <<< "$actual"
 
 # the probe document is unchanged
 
@@ -69,7 +69,7 @@ item_ntriples=$(ldh get \
   "$item")
 echo "DEBUG: probe document after the updates: $item_ntriples"
 
-if echo "$item_ntriples" | grep -q "<http://example.com/probe>"; then
+if grep -q "<http://example.com/probe>" <<< "$item_ntriples"; then
     echo "DEBUG: the probe document was changed by an anonymous SPARQL update on <sparql>"
     exit 1
 fi
@@ -85,4 +85,4 @@ actual=$(curl -k -w "%{http_code}" -o /dev/null -s \
 expected="$STATUS_OK"
 echo "DEBUG: anonymous form query: Expected: $expected"
 echo "DEBUG: anonymous form query: Got: $actual"
-echo "$actual" | grep -qE "^(${expected})$"
+grep -qE "^(${expected})$" <<< "$actual"

@@ -77,9 +77,9 @@ ldh get \
   --version "$sha1" \
   "$doc_url")
 
-echo "$response_body" | grep -q "First version"
+grep -q "First version" <<< "$response_body"
 
-if echo "$response_body" | grep -q "Second version"; then
+if grep -q "Second version" <<< "$response_body"; then
     exit 1
 fi
 
@@ -95,25 +95,25 @@ ldh get \
   "$doc_url" \
 | tr -d '\r')
 
-echo "$response_headers" | grep -qi '^Memento-Datetime:'
-echo "$response_headers" | grep -qi '^Cache-Control:.*immutable'
+grep -qi '^Memento-Datetime:' <<< "$response_headers"
+grep -qi '^Cache-Control:.*immutable' <<< "$response_headers"
 
 # RFC 7089: the Memento-Datetime value is RFC 1123 with a zero-padded day of month,
 # and a Memento MUST link to its Original Resource
 
-echo "$response_headers" | grep -qiE '^Memento-Datetime: [A-Z][a-z]{2}, [0-9]{2} [A-Z][a-z]{2} [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT'
-echo "$response_headers" | grep -q "<${doc_url}>; rel=\"original\""
-echo "$response_headers" | grep -q 'rel="timemap"'
+grep -qiE '^Memento-Datetime: [A-Z][a-z]{2}, [0-9]{2} [A-Z][a-z]{2} [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT' <<< "$response_headers"
+grep -q "<${doc_url}>; rel=\"original\"" <<< "$response_headers"
+grep -q 'rel="timemap"' <<< "$response_headers"
 
 # a historical version is read-only: acl:Read advertised but no write modes, writes rejected with 405
 
-echo "$response_headers" | grep -q 'acl#Read'
+grep -q 'acl#Read' <<< "$response_headers"
 
-if echo "$response_headers" | grep -q 'acl#Write'; then
+if grep -q 'acl#Write' <<< "$response_headers"; then
     exit 1
 fi
 
-if echo "$response_headers" | grep -q 'acl#Append'; then
+if grep -q 'acl#Append' <<< "$response_headers"; then
     exit 1
 fi
 

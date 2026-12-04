@@ -67,7 +67,7 @@ curl -k -f -s -G \
   "$END_USER_BASE_URL"
 )
 
-if echo "$root_ntriples" | grep -q "graph-param-subject"; then
+if grep -q "graph-param-subject" <<< "$root_ntriples"; then
   echo "DEBUG: root document:"
   echo "$root_ntriples"
   echo "The POST with ?graph= was merged into the root document"
