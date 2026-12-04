@@ -17,6 +17,7 @@
 package com.atomgraph.linkeddatahub.server.model.impl;
 
 import com.atomgraph.linkeddatahub.resource.Context;
+import com.atomgraph.linkeddatahub.resource.DatasetDescription;
 import com.atomgraph.linkeddatahub.resource.Namespace;
 import com.atomgraph.linkeddatahub.resource.admin.ClearOntology;
 import com.atomgraph.linkeddatahub.resource.Settings;
@@ -190,6 +191,17 @@ public class Dispatcher
     public Class getSettingsEndpoint()
     {
         return Settings.class;
+    }
+
+    /**
+     * Returns the dataspace's VoID description, at the well-known URI VoID registers.
+     *
+     * @return endpoint resource
+     */
+    @Path(".well-known/void")
+    public Class getDatasetDescription()
+    {
+        return DatasetDescription.class;
     }
 
     /**

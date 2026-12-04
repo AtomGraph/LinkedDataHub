@@ -19,7 +19,8 @@ structure Deployment where
   /-- `Application.normalizeOrigin` of a request URI: its scheme and authority -/
   originOf : Str → Str
   /-- the dispatcher's own paths, which JAX-RS matches before the catch-all `{path: .*}`: `sparql`, `ns`,
-  `ns/{slug}/`, `sign up`, `access`, `access/request`, `uploads/{sha1sum}`, `clear`, `context`, `settings` -/
+  `ns/{slug}/`, `sign up`, `access`, `access/request`, `uploads/{sha1sum}`, `clear`, `context`, `settings`,
+  `.well-known/void` -/
   reserved : Str → Bool
 
 /-- `Application.matchApp` (`getAppByOrigin`): the first dataspace whose origin is the request's. -/

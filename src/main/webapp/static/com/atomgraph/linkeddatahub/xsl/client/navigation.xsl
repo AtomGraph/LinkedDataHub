@@ -8,6 +8,7 @@
     <!ENTITY xsd    "http://www.w3.org/2001/XMLSchema#">
     <!ENTITY srx    "http://www.w3.org/2005/sparql-results#">
     <!ENTITY sd     "http://www.w3.org/ns/sparql-service-description#">
+    <!ENTITY void   "http://rdfs.org/ns/void#">
     <!ENTITY sp     "http://spinrdf.org/sp#">
     <!ENTITY sioc   "http://rdfs.org/sioc/ns#">
 ]>
@@ -27,6 +28,7 @@ xmlns:lds="&lds;"
 xmlns:rdf="&rdf;"
 xmlns:srx="&srx;"
 xmlns:sd="&sd;"
+xmlns:void="&void;"
 xmlns:sp="&sp;"
 xmlns:sioc="&sioc;"
 extension-element-prefixes="ixsl"
@@ -39,16 +41,40 @@ exclude-result-prefixes="#all"
 
     <!-- PARAMS -->
 
-    <!-- The classes the drawer lists: any ten that have instances, not the ten largest. Ranking them means counting
-         every typed resource in the store - measured at over 60 s on a 35M-triple dataset, past the store's query
-         timeout, so the list never loaded - while DISTINCT with LIMIT stops at the tenth type it meets. A store small
-         enough to count can override this with a query that binds ?count: the list then ranks by it and shows it. -->
+    <!-- the classes the drawer lists, ranked by their instances as the dataset's VoID description counts them: the platform
+         keeps the counts as documents are written, so the list reads ten rows instead of counting every typed resource.
+         Ties are broken by the class: the description is built afresh for each request, so classes with equal counts
+         came back in a different order, and across the tenth row a different set, on every load -->
+    <xsl:param name="ldh:class-partitions-string" as="xs:string">
+<![CDATA[
+PREFIX  void: <http://rdfs.org/ns/void#>
+
+SELECT  ?type ?count
+WHERE
+  { ?dataset  void:classPartition  ?partition .
+    ?partition  void:class  ?type ;
+              void:entities  ?count
+  }
+ORDER BY DESC(?count) ?type
+LIMIT   10
+]]>
+    </xsl:param>
+
+    <!-- the fallback, for an endpoint whose store links no VoID description: any ten classes that have instances, not
+         the ten largest. Ranking them means counting every typed resource in the store - measured at over 60 s on a
+         35M-triple dataset, past the store's query timeout, so the list never loaded - while DISTINCT with LIMIT stops
+         at the tenth type it meets. A store small enough to count can override this with a query that binds ?count:
+         the list then ranks by it and shows it. The platform's own statistics are not listed -->
     <xsl:param name="ldh:class-types-string" as="xs:string">
 <![CDATA[
 SELECT DISTINCT  ?type
 WHERE
-  { GRAPH ?g
-      { ?s  a  ?type }
+  {   { ?s  a  ?type }
+    UNION
+      { GRAPH ?g
+          { ?s  a  ?type }
+        FILTER ( ?g != <urn:linkeddatahub:statistics> )
+      }
   }
 LIMIT   10
 ]]>
@@ -240,6 +266,7 @@ ORDER BY DESC(?created)
                 <xsl:call-template name="ldh:ClassListLoad">
                     <xsl:with-param name="container" select="."/>
                     <xsl:with-param name="endpoint" select="sd:endpoint()"/>
+                    <xsl:with-param name="dataset" select="void:inDataset()"/>
                 </xsl:call-template>
             </xsl:for-each>
         </xsl:for-each>
@@ -640,10 +667,13 @@ ORDER BY DESC(?created)
         <xsl:sequence select="$context"/>
     </xsl:function>
 
-    <!-- load classes with instances from the SPARQL endpoint -->
+    <!-- load the classes: the largest, from the dataset's VoID description where the pane's store links one; any ten
+         that have instances, listed at the endpoint ($ldh:class-types-string), where it links none, or where the
+         description answers with no classes or not at all -->
     <xsl:template name="ldh:ClassListLoad">
         <xsl:param name="container" as="element()"/> <!-- the <ul> inside <div class="class-list"> -->
         <xsl:param name="endpoint" as="xs:anyURI"/>
+        <xsl:param name="dataset" as="xs:anyURI?"/>
 
         <xsl:sequence select="ldh:busy-cursor()"/>
         <!-- cleared when the list renders; a failure removes the section instead -->
@@ -651,7 +681,26 @@ ORDER BY DESC(?created)
             <ixsl:set-attribute name="aria-busy" select="'true'"/>
         </xsl:for-each>
 
-        <xsl:variable name="select-string" select="$ldh:class-types-string" as="xs:string"/>
+        <xsl:variable name="context" as="map(*)" select="
+          map{
+            'request': if ($dataset) then ldh:class-list-request(ac:document-uri($dataset), $ldh:class-partitions-string) else ldh:class-list-request($endpoint, $ldh:class-types-string),
+            'container': $container,
+            'endpoint': $endpoint,
+            'counted': empty($dataset)
+          }"/>
+        <ixsl:promise select="ixsl:http-request($context('request')) =>
+            ixsl:then(ldh:rethread-response($context, ?)) =>
+            ixsl:then(ldh:handle-response#1) =>
+            ixsl:then(ldh:class-list-response#1) =>
+            ixsl:finally(ldh:reset-cursor#0)"
+            on-failure="ldh:promise-failure($container, 'classes-not-loaded', ?)"/>
+    </xsl:template>
+
+    <!-- the request for a class list query, sent to a SPARQL endpoint or to a VoID description that answers one -->
+    <xsl:function name="ldh:class-list-request" as="map(*)">
+        <xsl:param name="endpoint" as="xs:anyURI"/>
+        <xsl:param name="select-string" as="xs:string"/>
+
         <xsl:variable name="select-json" as="item()">
             <xsl:sequence select="ixsl:call($ldh:sparql-parser, 'parse', [ $select-string ])"/>
         </xsl:variable>
@@ -661,20 +710,21 @@ ORDER BY DESC(?created)
         <xsl:variable name="query-json" select="ixsl:call(ixsl:get(ixsl:window(), 'JSON'), 'parse', [ $query-json-string ])"/>
         <xsl:variable name="query-string" select="ixsl:call($ldh:sparql-generator, 'generate', [ $query-json ])" as="xs:string"/>
         <xsl:variable name="results-uri" select="ac:build-uri($endpoint, map{ 'query': $query-string })" as="xs:anyURI"/>
-        <xsl:variable name="request-uri" select="ldh:href($results-uri, map{})" as="xs:anyURI"/>
-        <xsl:variable name="request" select="map{ 'method': 'GET', 'href': $request-uri, 'headers': map{ 'Accept': 'application/sparql-results+xml' } }" as="map(*)"/>
-        <xsl:variable name="context" as="map(*)" select="
-          map{
-            'request': $request,
-            'container': $container
-          }"/>
-        <ixsl:promise select="ixsl:http-request($context('request')) =>
-            ixsl:then(ldh:rethread-response($context, ?)) =>
+        <xsl:sequence select="map{ 'method': 'GET', 'href': ldh:href($results-uri, map{}), 'headers': map{ 'Accept': 'application/sparql-results+xml' } }"/>
+    </xsl:function>
+
+    <!-- lists the classes at the endpoint, after the VoID description had none to give: returns the chain, so the
+         caller's ixsl:then adopts it and the busy cursor stays until the list has rendered. Updating, as the chain it builds
+         renders the list: a chain built in a function that is not cannot write the page (XTDE1480) -->
+    <xsl:function name="ldh:class-list-count" as="item()*" ixsl:updating="yes">
+        <xsl:param name="context" as="map(*)"/>
+
+        <xsl:variable name="new-context" select="map:merge((map{ 'request': ldh:class-list-request($context('endpoint'), $ldh:class-types-string), 'counted': true() }, $context), map{ 'duplicates': 'use-first' })" as="map(*)"/>
+        <xsl:sequence select="ixsl:http-request($new-context('request')) =>
+            ixsl:then(ldh:rethread-response($new-context, ?)) =>
             ixsl:then(ldh:handle-response#1) =>
-            ixsl:then(ldh:class-list-response#1) =>
-            ixsl:finally(ldh:reset-cursor#0)"
-            on-failure="ldh:promise-failure($container, 'classes-not-loaded', ?)"/>
-    </xsl:template>
+            ixsl:then(ldh:class-list-response#1)"/>
+    </xsl:function>
 
     <!-- handle the response from loading classes - extract type URIs and query ns endpoint. Returns the DESCRIBE
          chain rather than firing it, so the caller's ixsl:then adopts it and the chain does not settle - and the
@@ -713,6 +763,11 @@ ORDER BY DESC(?created)
                                     ixsl:then(ldh:handle-response#1) =>
                                     ixsl:then(ldh:class-list-describe-response#1)"/>
                             </xsl:when>
+                            <!-- a description that counts no classes yet - a store not counted since it was loaded - is not
+                                 one without any: the endpoint is asked -->
+                            <xsl:when test="not($context('counted'))">
+                                <xsl:sequence select="ldh:class-list-count($context)"/>
+                            </xsl:when>
                             <xsl:otherwise>
                                 <xsl:message>No class types found</xsl:message>
                                 <xsl:for-each select="$container">
@@ -722,6 +777,11 @@ ORDER BY DESC(?created)
                             </xsl:otherwise>
                         </xsl:choose>
                     </xsl:for-each>
+                </xsl:when>
+                <!-- a VoID description that does not answer the query (one that is not LinkedDataHub's, or one the agent may not
+                     read) leaves the classes to be listed at the endpoint, which fails the list on its own terms if it must -->
+                <xsl:when test="not($context('counted'))">
+                    <xsl:sequence select="ldh:class-list-count($context)"/>
                 </xsl:when>
                 <xsl:otherwise>
                     <xsl:sequence select="ldh:render-failure($container, 'classes-not-loaded', ldh:http-error-key(.), ldh:response-detail(.))"/>

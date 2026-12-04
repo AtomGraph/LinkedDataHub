@@ -417,6 +417,7 @@ run_tests "versioning" $(find ./versioning/ -type f -name '*.sh')
 run_tests "language" $(find ./language/ -type f -name '*.sh')
 run_tests "rdfa" $(find ./rdfa/ -type f -name '*.sh')
 run_tests "system" $(find ./system/ -type f -name '*.sh')
+run_tests "void" $(find ./void/ -type f -name '*.sh')
 
 end_time=$(date +%s)
 runtime=$((end_time-start_time))

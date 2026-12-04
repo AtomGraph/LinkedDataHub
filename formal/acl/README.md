@@ -213,6 +213,10 @@ The other two are facts about the platform rather than its data, and nothing a r
   `nfo:FileDataObject` only, and a read the decision does not grant there goes to `authorizeUpload`, which asks this
   decision of each document the file was uploaded into. `formal/uploads` models both (`upload_context`,
   `upload_readable`); the decision over a document is this model's.
+- **The dataset description:** a request for `<base>.well-known/void` is decided as one for `<base>sparql`.
+  `AuthorizationFilter.authorize` puts the endpoint's URI in place of the description's before it asks the decision,
+  since the description counts what the endpoint holds. The decision is then this model's, over the endpoint, an
+  `acl:accessTo` target like any other.
 - **The store's failures:** the model's store always answers. When it answers the authorization filter's queries with
   an error instead, the request is refused with `502`, or `504` on a read timeout, before any decision.
 - **What the graph store model leaves out:** concurrency, validation and the rest of the server's work; see its

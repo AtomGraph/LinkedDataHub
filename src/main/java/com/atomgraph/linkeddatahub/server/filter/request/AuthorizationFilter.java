@@ -16,6 +16,7 @@
  */
 package com.atomgraph.linkeddatahub.server.filter.request;
 
+import com.atomgraph.linkeddatahub.server.model.impl.Dispatcher;
 import com.atomgraph.linkeddatahub.server.exception.auth.AuthorizationException;
 import com.atomgraph.linkeddatahub.model.auth.Agent;
 import com.atomgraph.linkeddatahub.server.security.AccessModes;
@@ -140,6 +141,10 @@ public class AuthorizationFilter implements ContainerRequestFilter
     public Model authorize(ContainerRequestContext request, Resource agent, Resource accessMode)
     {
         Resource accessTo = ResourceFactory.createResource(request.getUriInfo().getAbsolutePath().toString());
+        // the VoID description counts what the SPARQL endpoint holds, which anyone who may query the endpoint could count
+        // there: it is read on the endpoint's authorization rather than on one of its own
+        if (accessTo.getURI().equals(request.getUriInfo().getBaseUriBuilder().path(Dispatcher.class, "getDatasetDescription").build().toString()))
+            accessTo = ResourceFactory.createResource(request.getUriInfo().getBaseUriBuilder().path(Dispatcher.class, "getSPARQLEndpoint").build().toString());
 
         // special case for PUT requests: if the document does not exist, check access on the *parent* URI instead -
         // acl:Write for a plain PUT, acl:Append for a create-only one (see getAccessMode()). Whether it exists is the

@@ -450,6 +450,9 @@ exclude-result-prefixes="#all"
         <!-- the property functions the endpoint supports, as the document's response declared them; the server
              render passes none and the client stamps them from the headers it reads -->
         <xsl:param name="property-features" as="xs:anyURI*"/>
+        <!-- the dataset the endpoint serves, as the document's response linked it (rel=void:inDataset); the server render
+             passes none and the client stamps it from the headers it reads, as it does the property functions -->
+        <xsl:param name="void-dataset" as="xs:anyURI?"/>
         <xsl:param name="application" as="xs:anyURI?"/>
         <xsl:param name="acl-modes" as="xs:anyURI*"/>
         <xsl:param name="about" as="xs:anyURI"/>
@@ -474,6 +477,9 @@ exclude-result-prefixes="#all"
             </xsl:if>
             <xsl:if test="exists($property-features)">
                 <xsl:attribute name="data-property-features" select="string-join($property-features, ' ')"/>
+            </xsl:if>
+            <xsl:if test="$void-dataset">
+                <xsl:attribute name="data-void-dataset" select="$void-dataset"/>
             </xsl:if>
             <xsl:if test="$application">
                 <xsl:attribute name="data-application" select="$application"/>
