@@ -2,6 +2,7 @@
 ### Migration
 - A context that declares an `lds:Dataset` (`lds:prefix`, `lds:backendProxy`) declares an `lds:Mount` instead (`lds:mountPoint`, `lds:target`) and grants access to its mount point (or, beneath a subtree mount point, to each URI): a mounted request is now authorized
 - A deployment with its own compose file adds the `class-stats` service and makes `fuseki` depend on it (`docker-compose.yml`), with the `platform/class-stats.sh` and `platform/class-stats.ru` it mounts, so its stores are counted before they open
+- A Maven project that depends on `com.atomgraph:linkeddatahub` with `<classifier>classes</classifier>` drops the classifier, and one that overlays its WAR (`<type>war</type>`) builds on the `atomgraph/linkeddatahub` image instead
 
 ### Security
 - A query through `/sparql` reads only the graphs the agent may read, each checked as its document's `GET` is (#570); `GRAPH <urn:x-arq:UnionGraph>` answers `400`
@@ -19,6 +20,7 @@
 - The browser parses and generates SPARQL with Traqula instead of SPARQL.js 2.x, and the stylesheets read and rewrite queries in Traqula's AST, with typed terms instead of SPARQL.js's term strings (#429)
 - The drawer's class list loads once per page and ranks classes by the VoID description's counts; where a store links no description it lists ten classes that have instances without counting them, where ranking them by a live count timed out on large dataspaces
 - The `ldh` plugin asks for the certificate password as a sensitive setting and hands it to `ldh` as `LDH_CERT_PASSWORD`
+- A release publishes `com.atomgraph:linkeddatahub` to Maven Central as a jar of its classes, with no WAR and no `-classes` jar, keeping each release within Central's monthly size limit
 
 ### Fixed
 - The document tree pages a large container without sorting all its children, which approached the store's query timeout (56 s over 547k children)
