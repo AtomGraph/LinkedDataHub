@@ -68,8 +68,9 @@ as:Note ldh:action :Reply .
 
 # The inbox (created, or updated when it is there already), the link that advertises it on the root, and the grant
 # that lets authenticated agents add to it. A plan is a literal and cannot name the package's own terms, since where
-# the package is published is not its to know: the inbox's class is minted from ?ontology, which the platform binds
-# to what the action is rdfs:isDefinedBy.
+# the package is published is not its to know: the inbox's class is looked up in the dataspace's ontology (ns), as
+# the ordered collection class that ?ontology defines, which the platform binds to what the action is
+# rdfs:isDefinedBy. A term is found by what the ontology says of it, never by spelling its URI.
 
 :AcceptMessages a ldh:Action ;
     dct:title "Accept messages" ;
@@ -88,10 +89,12 @@ as:Note ldh:action :Reply .
           <url><Value name="$inbox"/></url>
           <graph>
             <CONSTRUCT>
-              <endpoint><ResolveURI><base><Value name="base"/></base><relative>sparql</relative></ResolveURI></endpoint>
+              <endpoint><ResolveURI><base><Value name="base"/></base><relative>ns</relative></ResolveURI></endpoint>
               <query>
                 <Substitute>
                   <query><![CDATA[PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX as: <https://www.w3.org/ns/activitystreams#>
 PREFIX dct: <http://purl.org/dc/terms/>
 PREFIX foaf: <http://xmlns.com/foaf/0.1/>
 PREFIX ldh: <https://w3id.org/atomgraph/linkeddatahub#>
@@ -107,7 +110,8 @@ CONSTRUCT {
     rdf:value ldh:ChildrenView .
 }
 WHERE {
-  BIND(IRI(CONCAT(STR(?ontology), "Inbox")) AS ?class)
+  ?class rdfs:isDefinedBy ?ontology ;
+    rdfs:subClassOf as:OrderedCollection .
   BIND(IRI(CONCAT(STR(?inbox), "#this")) AS ?topic)
   BIND(IRI(CONCAT(STR(?inbox), "#select-children")) AS ?children)
 }]]></query>
