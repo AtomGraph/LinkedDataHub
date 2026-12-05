@@ -136,6 +136,11 @@ exclude-result-prefixes="#all">
                 </div>
             </div>
         </xsl:if>
+
+        <!-- the slot collects: another package may have a column for this document too -->
+        <xsl:next-match>
+            <xsl:with-param name="mode" select="$mode"/>
+        </xsl:next-match>
     </xsl:template>
 
     <!-- THE RELATIONS THE TREE FOLLOWS
