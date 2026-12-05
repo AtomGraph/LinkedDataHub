@@ -16,6 +16,7 @@
 - The messaging package (`tests/packages/messaging`): Accept messages (an advertised `ldp:inbox` and an `acl:Append` grant on it), Send message and Reply, delivered by copy through the proxy
 
 ### Changed
+- Confirming an action applies the dry run the dialog showed, where it evaluated the plan again: the document written is the one listed, and a document changed since refuses its write
 - `ldh:TreeChildrenLoad` returns the predicates that link a node to its children; the platform builds and runs the query
 - The drawer's document tree descends and activates through the generic tree operations
 - `ldh:RowHook` is sealed; the mode and the view injection live in `client/block.xsl`
