@@ -77,6 +77,7 @@ public class PackageService
 
     private final com.atomgraph.linkeddatahub.Application system;
     private final Set<Path> checked = ConcurrentHashMap.newKeySet();
+    private final Set<Set<Path>> compared = ConcurrentHashMap.newKeySet();
 
     /**
      * Constructs the service from the system application, whose repository, service contexts and HTTP
@@ -153,11 +154,66 @@ public class PackageService
      */
     public List<URI> getStylesheets(List<com.atomgraph.linkeddatahub.dataspaces.model.Package> packages, com.atomgraph.linkeddatahub.dataspaces.model.Dataspace app)
     {
-        return packages.stream().
+        List<URI> stylesheets = packages.stream().
             filter(pkg -> pkg.getStylesheet() != null && pkg.getStylesheet().isURIResource()).
             map(pkg -> materializeStylesheet(pkg, app)).
             filter(Objects::nonNull).
             collect(Collectors.toList());
+        reportConflicts(packages);
+
+        return stylesheets;
+    }
+
+    /**
+     * Compares what the stylesheets of one import set claim, once per set, and logs the terms two of them claim in the
+     * same mode: there the package imported later replaces the other's rendering. Reporting only, as {@link #report} is.
+     * Each stylesheet alone is checked by {@link #report}; this is the part of the contract only the set can break.
+     *
+     * @param packages the packages an application imports
+     */
+    protected void reportConflicts(List<com.atomgraph.linkeddatahub.dataspaces.model.Package> packages)
+    {
+        if (getSystem() == null || getSystem().getPackageRoot() == null) return;
+        PackageContract contract = getSystem().getPackageContract();
+        if (contract == null) return;
+
+        try
+        {
+            reportConflicts(contract, packages);
+        }
+        catch (RuntimeException ex) // a report must not keep the stylesheets from being composed
+        {
+            if (log.isWarnEnabled()) log.warn("Could not compare what the imported packages claim", ex);
+        }
+    }
+
+    private void reportConflicts(PackageContract contract, List<com.atomgraph.linkeddatahub.dataspaces.model.Package> packages)
+    {
+
+        java.util.Map<String, Path> copies = new java.util.TreeMap<>();
+        for (com.atomgraph.linkeddatahub.dataspaces.model.Package pkg : packages)
+            if (pkg.getStylesheet() != null && pkg.getStylesheet().isURIResource())
+            {
+                Path copy = Path.of(getSystem().getPackageRoot()).resolve(getStylesheetPath(pkg, URI.create(pkg.getStylesheet().getURI())));
+                if (Files.exists(copy)) copies.put(pkg.getURI(), copy);
+            }
+        if (copies.size() < 2 || !compared.add(Set.copyOf(copies.values()))) return;
+
+        java.util.Map<String, java.util.Map<String, Set<String>>> claims = new java.util.LinkedHashMap<>();
+        for (java.util.Map.Entry<String, Path> copy : copies.entrySet())
+            try
+            {
+                claims.put("<" + copy.getKey() + ">", contract.claims(copy.getValue().toUri().toURL()));
+            }
+            catch (IOException | net.sf.saxon.s9api.SaxonApiException ex)
+            {
+                if (log.isWarnEnabled()) log.warn("Could not read what package <{}> claims", copy.getKey(), ex);
+            }
+
+        List<PackageContract.Conflict> conflicts = PackageContract.conflicts(claims);
+        if (!conflicts.isEmpty() && log.isWarnEnabled())
+            log.warn("Imported packages break the package contract against each other in {} place(s):\n  {}", conflicts.size(),
+                conflicts.stream().map(PackageContract.Conflict::toString).collect(Collectors.joining("\n  ")));
     }
 
     /**
@@ -368,6 +424,19 @@ public class PackageService
 
                 // the ontology goes in as it is; only the document describing it is added
                 Model model = ModelFactory.createDefaultModel().add(ModelFactory.createModelForGraph(graph));
+
+                // reporting only, as the stylesheet's check is: what the ontology says about terms it does not define
+                try
+                {
+                    List<PackageOntologyContract.Violation> violations = PackageOntologyContract.check(model, ontologyURI);
+                    if (!violations.isEmpty() && log.isWarnEnabled())
+                        log.warn("Package <{}> ontology <{}> breaks the package contract in {} place(s):\n  {}", pkg.getURI(), ontologyURI, violations.size(),
+                            violations.stream().map(PackageOntologyContract.Violation::toString).collect(Collectors.joining("\n  ")));
+                }
+                catch (RuntimeException ex) // a report must not keep the ontology from being materialized
+                {
+                    if (log.isWarnEnabled()) log.warn("Could not check package <{}> ontology <{}> against the package contract", pkg.getURI(), ontologyURI, ex);
+                }
 
                 Resource doc = model.createResource(docURI.toString()).
                     addProperty(RDF.type, DH.Item).

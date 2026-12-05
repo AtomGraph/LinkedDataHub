@@ -52,6 +52,15 @@ import org.slf4j.LoggerFactory;
  * With no <code>ixsl:</code> and no I/O a package rule can only compute, so it may call any platform function, named
  * template or open mode without the platform's code being analysed for what it does.
  *
+ * What it computes is markup the platform places in a page, so the markup itself must not run: no element or attribute
+ * the platform's own rendering of an XML literal takes out (<code>ldh:SafeXHTML</code>, <code>formal/xslt</code>), no
+ * element or attribute whose name is computed, no nodes parsed from a string or copied from the data as they are.
+ *
+ * A package is one of several an application imports, in an order no package chooses. In a mode where one rule wins
+ * (every open mode that is not collecting) a rule therefore matches by a term the package claims - a property or class
+ * it renders, a class of its own markup - and two packages that claim the same term in the same mode are reported:
+ * {@link #claims} derives what a stylesheet claims, {@link #conflicts} compares the stylesheets of an import set.
+ *
  * The platform side is derived from the platform's stylesheets, never listed by hand, so it cannot drift from them:
  * the open modes are the modes declared or matched in the modules below the composition marker
  * (<code>hooks.xsl</code>, <code>client/hooks.xsl</code> and what they import), the unnamed mode included when they
@@ -99,6 +108,24 @@ public class PackageContract
     public static final Set<String> DYNAMIC_FUNCTIONS = Set.of(
         clark(FN_NS, "function-lookup"), clark(FN_NS, "transform"), clark(FN_NS, "load-xquery-module"));
 
+    /** Functions that build nodes from a string, which no check of the stylesheet's own markup can read */
+    public static final Set<String> PARSE_FUNCTIONS = Set.of(clark(FN_NS, "parse-xml"), clark(FN_NS, "parse-xml-fragment"));
+
+    /**
+     * Local names of the elements a page runs, styles itself by or is retargeted by, in any namespace: the ones the
+     * platform takes out of an XML literal (the <code>ldh:SafeXHTML</code> rule in <code>imports/default.xsl</code>,
+     * <code>activeNames</code> in <code>formal/xslt</code>). <code>PackageContractTest</code> holds this to that rule.
+     */
+    public static final Set<String> ACTIVE_ELEMENTS = Set.of(
+        "script", "style", "object", "embed", "applet", "base", "link", "meta", "frame", "frameset",
+        "set", "animate", "animateMotion", "animateTransform", "handler", "listener");
+
+    /** Local names of the attributes that hold a URL the browser may run */
+    public static final Set<String> URL_ATTRIBUTES = Set.of("href", "src", "action", "formaction", "poster", "background");
+
+    /** RDF namespace: its names (rdf:RDF, rdf:Description, rdf:type, rdf:about) are every document's, no package's to claim */
+    public static final String RDF_NS = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
+
     /** Top-level declarations that change the whole composed stylesheet */
     public static final Set<String> GLOBAL_DECLARATIONS = Set.of(
         "output", "strip-space", "preserve-space", "decimal-format", "namespace-alias", "global-context-item", "character-map");
@@ -127,7 +154,7 @@ public class PackageContract
     /**
      * A breach of the contract.
      *
-     * @param rule the rule broken: modes, names, globals, imports, ixsl, io, dynamic, ids or collecting
+     * @param rule the rule broken: modes, names, globals, imports, ixsl, io, dynamic, ids, collecting, markup or claims
      * @param element the element that breaks it, as its qualified name
      * @param line the element's line in the stylesheet, or -1 if unknown
      * @param detail what about it breaks the rule
@@ -138,6 +165,24 @@ public class PackageContract
         public String toString()
         {
             return rule + " (line " + line + ", " + element + "): " + detail;
+        }
+    }
+
+    /**
+     * Two packages that claim the same term in a mode where one rule wins: the one imported later replaces the other's
+     * rendering of it, silently, since their import precedences differ.
+     *
+     * @param mode the mode, as a Clark name
+     * @param term the term both claim: an element name as a Clark name, or a string their patterns compare with
+     * @param first one stylesheet, as the caller named it
+     * @param second the other
+     */
+    public record Conflict(String mode, String term, String first, String second)
+    {
+        @Override
+        public String toString()
+        {
+            return "claims (" + label(mode) + "): " + first + " and " + second + " both match by " + term;
         }
     }
 
@@ -269,6 +314,8 @@ public class PackageContract
                 }
                 if (modes.stream().anyMatch(collectingModes::contains) && !endsWithNextMatch(decl))
                     violations.add(violation("collecting", decl, "a rule in a collecting mode must end with xsl:next-match, or it hides the other packages' contributions"));
+                if (modes.stream().anyMatch(this::replacing) && terms(decl).isEmpty())
+                    violations.add(violation("claims", decl, "match=\"" + decl.getAttributeValue(MATCH) + "\" names no term of the package's: where one rule wins, a rule matches by a property or class it renders, or by a class of its own markup"));
             }
         }
 
@@ -291,16 +338,261 @@ public class PackageContract
             if (name.equals(clark(XSL_NS, "attribute")) && "id".equals(elem.getAttributeValue(NAME)))
                 violations.add(violation("ids", elem, "constructs an id attribute"));
 
+            markup(elem, violations);
+
             for (String call : calls(elem))
             {
                 String fn = function(elem, call);
                 if (IXSL_NS.equals(namespace(fn))) violations.add(violation("ixsl", elem, call + " reaches the page, the window or JavaScript"));
                 else if (IO_FUNCTIONS.contains(fn)) violations.add(violation("io", elem, call + " reads a resource or the environment; the platform makes the requests"));
                 else if (DYNAMIC_FUNCTIONS.contains(fn)) violations.add(violation("dynamic", elem, call + " calls code chosen at run time"));
+                else if (PARSE_FUNCTIONS.contains(fn)) violations.add(violation("markup", elem, call + " builds nodes from a string, which may hold anything; construct the markup"));
             }
         }
 
         return violations;
+    }
+
+    // MARKUP
+
+    /**
+     * Reports what an element would put into the page that the page runs: the contract's <code>markup</code> rule.
+     * A literal result element or attribute is read as it is written; an <code>xsl:element</code> or
+     * <code>xsl:attribute</code> by its name, which must not be computed; <code>xsl:copy</code> and
+     * <code>xsl:copy-of</code> carry nodes of the data into the page as they are. A URL whose scheme is computed, and
+     * nodes of the data returned by <code>xsl:sequence</code>, are not seen: the first is every link there is, the
+     * second cannot be told from constructed markup without typing the expression.
+     */
+    private static void markup(XdmNode elem, List<Violation> violations)
+    {
+        String local = local(elem);
+
+        if (XSL_NS.equals(ns(elem)))
+        {
+            String name = elem.getAttributeValue(NAME);
+            if (local.equals("element") && name != null)
+            {
+                if (name.contains("{")) violations.add(violation("markup", elem, "computes an element's name"));
+                else if (ACTIVE_ELEMENTS.contains(localPart(name))) violations.add(violation("markup", elem, "constructs " + name + ", which the page runs or is styled by"));
+            }
+            if (local.equals("attribute") && name != null)
+            {
+                if (name.contains("{")) violations.add(violation("markup", elem, "computes an attribute's name"));
+                else if (activeAttribute(localPart(name))) violations.add(violation("markup", elem, "constructs " + name + ", which the page runs"));
+            }
+            if (local.equals("copy") || local.equals("copy-of"))
+                violations.add(violation("markup", elem, "copies nodes into the page as they are; render the data, and an XML literal through ldh:XHTMLContent"));
+            return;
+        }
+        if (IXSL_NS.equals(ns(elem)) || !literalResult(elem)) return;
+
+        if (ACTIVE_ELEMENTS.contains(local)) violations.add(violation("markup", elem, "an element the page runs or is styled by"));
+        for (XdmNode attr : attributes(elem))
+        {
+            if (XSL_NS.equals(ns(attr))) continue;
+            if (activeAttribute(local(attr))) violations.add(violation("markup", elem, "attribute " + attr.getNodeName() + ", which the page runs"));
+            else if (URL_ATTRIBUTES.contains(local(attr)))
+            {
+                String scheme = scheme(attr.getStringValue());
+                if (scheme != null && (scheme.equals("javascript") || scheme.equals("vbscript") ||
+                        (scheme.equals("data") && !(local(attr).equals("src") && attr.getStringValue().replaceAll("[\\t\\n\\r]", "").replaceFirst("^ +", "").toLowerCase(java.util.Locale.ROOT).startsWith("data:image/")))))
+                    violations.add(violation("markup", elem, "attribute " + attr.getNodeName() + " holds a " + scheme + ": URL"));
+            }
+        }
+    }
+
+    /**
+     * Returns true if the name is an event handler's or <code>srcdoc</code>.
+     */
+    private static boolean activeAttribute(String local)
+    {
+        return local.regionMatches(true, 0, "on", 0, 2) || local.equals("srcdoc");
+    }
+
+    /**
+     * Returns the scheme a literal URL starts with, as <code>ldh:url-scheme</code> reads it: tabs and line breaks
+     * removed, leading spaces trimmed. Null if the value starts with no scheme, or with an expression.
+     *
+     * @param value attribute value
+     * @return scheme in lower case, or null
+     */
+    public static String scheme(String value)
+    {
+        String url = value.replaceAll("[\\t\\n\\r]", "").replaceFirst("^ +", "");
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("^([A-Za-z][A-Za-z0-9+.-]*):").matcher(url);
+        return matcher.find() ? matcher.group(1).toLowerCase(java.util.Locale.ROOT) : null;
+    }
+
+    /**
+     * Returns true if an element not in the XSLT namespace is markup a rule returns, not data: it sits in a template,
+     * a function or a variable. A top-level element in another namespace is a user-defined data element.
+     */
+    private static boolean literalResult(XdmNode elem)
+    {
+        XdmNode parent = elem.getParent();
+        return parent != null && parent.getNodeKind() == XdmNodeKind.ELEMENT && parent.getParent() != null && parent.getParent().getNodeKind() == XdmNodeKind.ELEMENT;
+    }
+
+    private static String localPart(String lexical)
+    {
+        lexical = lexical.trim();
+        if (lexical.startsWith("Q{")) return lexical.substring(lexical.indexOf('}') + 1);
+        return lexical.substring(lexical.indexOf(':') + 1);
+    }
+
+    // CLAIMS
+
+    /**
+     * Returns true if one rule wins in the mode: it is open and not collecting.
+     */
+    private boolean replacing(String mode)
+    {
+        return openModes.contains(mode) && !collectingModes.contains(mode);
+    }
+
+    /**
+     * Returns what a stylesheet claims: for each mode where one rule wins, the terms its rules match by.
+     *
+     * @param doc the stylesheet document
+     * @return terms by mode, both as Clark names where they are names
+     */
+    public Map<String, Set<String>> claims(XdmNode doc)
+    {
+        Map<String, Set<String>> claims = new LinkedHashMap<>();
+        XdmNode stylesheet = documentElement(doc);
+        if (stylesheet == null || !XSL_NS.equals(ns(stylesheet))) return claims;
+
+        for (XdmNode decl : elements(stylesheet))
+            if (XSL_NS.equals(ns(decl)) && local(decl).equals("template") && decl.getAttributeValue(MATCH) != null)
+            {
+                Set<String> terms = terms(decl);
+                for (String mode : modes(decl, stylesheet))
+                    if (replacing(mode)) claims.computeIfAbsent(mode, m -> new java.util.TreeSet<>()).addAll(terms);
+            }
+
+        return claims;
+    }
+
+    /**
+     * Returns what a stylesheet claims.
+     *
+     * @param url the stylesheet
+     * @return terms by mode
+     * @throws IOException the stylesheet could not be read
+     * @throws SaxonApiException the stylesheet is not well-formed XML
+     */
+    public Map<String, Set<String>> claims(URL url) throws IOException, SaxonApiException
+    {
+        try (InputStream is = url.openStream())
+        {
+            return claims(parse(getProcessor(), new StreamSource(is, url.toString())));
+        }
+    }
+
+    /**
+     * Compares what the stylesheets of one import set claim, pair by pair.
+     *
+     * @param claims what each stylesheet claims (see {@link #claims}), by a name for it, in a stable order
+     * @return a conflict for every term two of them claim in the same mode
+     */
+    public static List<Conflict> conflicts(Map<String, Map<String, Set<String>>> claims)
+    {
+        List<Conflict> conflicts = new ArrayList<>();
+        List<String> names = new ArrayList<>(claims.keySet());
+
+        for (int i = 0; i < names.size(); i++)
+            for (int j = i + 1; j < names.size(); j++)
+                for (Map.Entry<String, Set<String>> mode : claims.get(names.get(i)).entrySet())
+                {
+                    Set<String> others = claims.get(names.get(j)).get(mode.getKey());
+                    if (others == null) continue;
+                    for (String term : mode.getValue())
+                        for (String other : others)
+                            if (sameTerm(term, other)) conflicts.add(new Conflict(mode.getKey(), term.endsWith("}*") ? other : term, names.get(i), names.get(j)));
+                }
+
+        return conflicts;
+    }
+
+    /**
+     * Returns true if two terms name the same thing: equal, or one a namespace wildcard (<code>skos:*</code>) over the other.
+     */
+    private static boolean sameTerm(String a, String b)
+    {
+        if (a.equals(b)) return true;
+        if (a.startsWith("{") && b.startsWith("{") && namespace(a).equals(namespace(b))) return a.endsWith("}*") || b.endsWith("}*");
+        return false;
+    }
+
+    /**
+     * Returns the terms a template rule matches by, read off its pattern: the names its path tests outside any
+     * predicate, in a namespace other than RDF's (a property or class element; attributes and <code>rdf:</code> names
+     * are every document's), and the strings its pattern compares with (a class URI, a class of the package's own
+     * markup), a key's name excepted. A name is resolved by the rule's in-scope namespaces; one without a prefix is an
+     * element of the page, which no package owns.
+     */
+    static Set<String> terms(XdmNode template)
+    {
+        Set<String> terms = new java.util.TreeSet<>();
+        String pattern = template.getAttributeValue(MATCH);
+        if (pattern == null) return terms;
+
+        int depth = 0, i = 0, n = pattern.length();
+        while (i < n)
+        {
+            char c = pattern.charAt(i);
+            if (c == '\'' || c == '"')
+            {
+                int end = skipString(pattern, i);
+                String value = pattern.substring(i + 1, Math.max(i + 1, end - 1)).replace(String.valueOf(c) + c, String.valueOf(c));
+                if (!value.isBlank() && !keyName(pattern, i)) terms.add(value);
+                i = end;
+                continue;
+            }
+            if (c == '(' && i + 1 < n && pattern.charAt(i + 1) == ':') { i = skipComment(pattern, i); continue; }
+            if (c == '[') depth++;
+            if (c == ']') depth--;
+
+            if (isNameStart(c) && (i == 0 || !isNameChar(pattern.charAt(i - 1))))
+            {
+                int start = i;
+                while (i < n && isNameChar(pattern.charAt(i))) i++;
+                boolean prefixed = i + 1 < n && pattern.charAt(i) == ':' && (isNameStart(pattern.charAt(i + 1)) || pattern.charAt(i + 1) == '*') && !(pattern.charAt(i + 1) == ':');
+                if (prefixed)
+                {
+                    i++;
+                    if (pattern.charAt(i) == '*') i++;
+                    else while (i < n && isNameChar(pattern.charAt(i))) i++;
+                }
+                if (!prefixed || depth > 0) continue;
+
+                String name = pattern.substring(start, i);
+                int before = start - 1;
+                while (before >= 0 && Character.isWhitespace(pattern.charAt(before))) before--;
+                if (before >= 0 && (pattern.charAt(before) == '@' || pattern.charAt(before) == '$')) continue; // an attribute, a variable
+                if (before >= 1 && pattern.charAt(before) == ':' && pattern.charAt(before - 1) == ':' && pattern.substring(0, before - 1).stripTrailing().endsWith("attribute")) continue;
+                int after = skipSpace(pattern, i);
+                if (after < n && pattern.charAt(after) == '(') continue; // a function
+                String clark = qname(template, name);
+                if (!RDF_NS.equals(namespace(clark)) && !XSL_NS.equals(namespace(clark))) terms.add(clark);
+                continue;
+            }
+            i++;
+        }
+        return terms;
+    }
+
+    /**
+     * Returns true if the string literal at the index is the first argument of <code>key()</code>: a key's name.
+     */
+    private static boolean keyName(String pattern, int literal)
+    {
+        int k = literal - 1;
+        while (k >= 0 && Character.isWhitespace(pattern.charAt(k))) k--;
+        if (k < 0 || pattern.charAt(k) != '(') return false;
+        k--;
+        while (k >= 0 && Character.isWhitespace(pattern.charAt(k))) k--;
+        return k >= 2 && pattern.startsWith("key", k - 2) && (k == 2 || !isNameChar(pattern.charAt(k - 3)));
     }
 
     /**
