@@ -54,7 +54,7 @@ reports each breach with its line. The rules, by name:
 - **ids.** No literal `id` attribute and no constructed one: the platform finds its own elements by id, a
   package addresses its markup by class.
 - **collecting.** In a mode marked `ldh:collecting="true"`, a template ends with `xsl:next-match`, so every
-  package's contribution for a node runs. No open mode is collecting today; the drawer sections of #527 will be.
+  package's contribution for a node runs. `ldh:ContentColumn` collects today; the drawer sections of #527 will.
   A mode collects when it is applied to something no one package owns: the document, the drawer.
 - **failure.** No `xsl:message` with `terminate`, no `error()`: either ends the transformation, and with it the
   page every other rule was rendering. A rule with nothing to say renders nothing.
@@ -74,7 +74,7 @@ What each open mode returns:
 | --- | --- | --- |
 | `ldh:TreeNode` | a resource in a tree | the node's `li` (decorate the fallback with `xsl:next-match`) |
 | `ac:PropertyEditor` | a resource or statement | its property list or row; empty hides |
-| `ldh:ContentColumn` | the document | markup for the column beside the content body |
+| `ldh:ContentColumn` | the document | markup for a column beside the content body; collecting, so it ends with `xsl:next-match` passing `$mode` on |
 | `ldh:TreeChildrenLoad` | a node's disclosure button | `map{ 'parent-properties': xs:anyURI*, 'child-properties': xs:anyURI* }` |
 | `ldh:TreeParentsLoad` | the `ul.ldh-tree` | the same map, for the climb |
 | the value leaves | a property, value or control | markup |

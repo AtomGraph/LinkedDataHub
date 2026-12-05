@@ -69,7 +69,9 @@ exclude-result-prefixes="#all"
                                   narrows the match and forwards expandable/href that way).
             ac:PropertyEditor     renders one resource's property list (this module) or one statement
                                   row (Web-Client, below). Replace or decorate; an empty rule hides.
-            ldh:ContentColumn     a slot beside the content body. Nothing to inherit: fill it or not.
+            ldh:ContentColumn     a slot beside the content body, applied to the document. COLLECTING: a
+                                  document is every package's to add a column to, so a rule ends with
+                                  xsl:next-match and the columns of all of them are placed, in import order.
             ldh:TreeChildrenLoad  (client only, see client/hooks.xsl) which relations link a tree node
                                   to its children: a map of predicates the platform turns into the
                                   fetch. Replace.
@@ -117,8 +119,14 @@ exclude-result-prefixes="#all"
          The active mode is passed in rather than filtered here: which modes a column belongs in is
          the filler's judgement, not the platform's. A taxonomy tree is a reading affordance and
          restricts itself to ReadMode; an editor's class list might well want to stay visible while
-         its document's content is being authored. -->
-    <xsl:mode name="ldh:ContentColumn" on-no-match="deep-skip"/>
+         its document's content is being authored.
+
+         Collecting (ldh:collecting, which PackageContract reads): the mode is applied to the document,
+         and what a document is about is not one package's to decide - its topic may be a concept and a
+         note at once, since rdf:type is many-valued. Where one rule won, the package imported later
+         would take the slot from the other without either knowing. So a rule ends with xsl:next-match,
+         passing $mode on, and every filler's column is placed. -->
+    <xsl:mode name="ldh:ContentColumn" on-no-match="deep-skip" ldh:collecting="true"/>
 
     <!-- TREE NODE -->
 

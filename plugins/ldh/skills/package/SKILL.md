@@ -70,6 +70,9 @@ path (`skos:narrower`, `as:content/text()`) or a string it compares with (a clas
 your own markup). `*`, `*[@rdf:about]`, `rdf:Description` and `button` name none and are reported,
 and so is a term another imported package matches by in the same mode.
 
+`ldh:ContentColumn` is **collecting**: every package's column for the document is placed, so a rule
+there ends with `<xsl:next-match><xsl:with-param name="mode" select="$mode"/></xsl:next-match>`.
+
 What a rule returns holds nothing the page runs (`markup`): no `script`, `style`, `object`, `embed`,
 `base`, `link` or `meta` element, no `on*` or `srcdoc` attribute, no `javascript:` or `data:` URL
 written into a link, no `xsl:element` or `xsl:attribute` with a computed name, no `parse-xml`, no
