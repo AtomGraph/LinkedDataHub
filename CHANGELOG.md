@@ -4,7 +4,8 @@
 - The contract: templates only in the open modes, names in the package's own namespace, no globals or imports, no `ixsl:` at all, no I/O, no run-time code, no literal ids, `xsl:next-match` in collecting modes
 - The contract's `markup` rule: a package stylesheet writes no element or attribute the page runs, computes no element or attribute name, and neither parses nodes from a string nor copies them from the data
 - The contract's `claims` rule: where one rule wins, a package rule matches by a term of its own, and two imported packages that match by the same term in the same mode are logged
-- A package ontology is checked when it is materialised, and each axiom that says what another vocabulary's term means is logged (`PackageOntologyContract`)
+- A package ontology's axioms about another vocabulary's terms are its claims: a claim on a term of the platform's or of RDF, RDFS, OWL or XSD is logged, and so is a term two imported packages claim (`PackageOntologyContract`)
+- The contract's `failure` rule: a package stylesheet does not end the transformation (`xsl:message terminate`, `error()`)
 - `ldh:TreeParentsLoad`, an open mode: the relation a tree is climbed over to reveal a node
 - `ul.ldh-tree[data-tree-reveal]` is opened down to the node it names, which is marked and scrolled into view (`client/tree.xsl`)
 - `ldh:action` and `ldh:Action`: a package declares what a resource of a class offers to have done, as a Web-Algebra `ldh:plan`

@@ -56,6 +56,8 @@ reports each breach with its line. The rules, by name:
 - **collecting.** In a mode marked `ldh:collecting="true"`, a template ends with `xsl:next-match`, so every
   package's contribution for a node runs. No open mode is collecting today; the drawer sections of #527 will be.
   A mode collects when it is applied to something no one package owns: the document, the drawer.
+- **failure.** No `xsl:message` with `terminate`, no `error()`: either ends the transformation, and with it the
+  page every other rule was rendering. A rule with nothing to say renders nothing.
 - **markup.** What a rule returns is placed in a page, so it holds nothing the page runs: no element the
   platform takes out of an XML literal (`script`, `style`, `object`, `embed`, `base`, `link`, `meta`... the
   `ldh:SafeXHTML` rule, in any namespace), no `on*` or `srcdoc` attribute, no `javascript:`, `vbscript:` or
@@ -114,25 +116,33 @@ skos:Concept ldh:action :DeleteConcept .
   the published `webalgebra-server-ldh:latest` image (2026-10-29) does not and answers "Unknown operation: request".
   The action spec needs a release of it, or a locally built image (`WEBALGEBRA_VERSION`), to run.
 
-## Rule 3: the ontology defines its own terms
+## Rule 3: the ontology claims terms, one package per term
 
 An application's ontology is the union of its own and its packages' (`owl:imports`), and a union takes nothing
-back: what one package asserts holds for the others' data too. `PackageOntologyContract` reads a package ontology
-when the platform materialises it (`PackageService.materialize`) and reports each axiom that says what a term it
-does not define means:
+back: what one package asserts holds for the others' data too. A package says what its own terms mean freely. An
+axiom about a term it does not define is a **claim** on that term: the package speaks for it in the applications
+that import it, which is what importing a package for SKOS or ActivityStreams means. `PackageOntologyContract`
+reads the claims and reports two things:
 
-- **locality.** `rdfs:subClassOf`, `rdfs:subPropertyOf`, `rdfs:domain`, `rdfs:range`, a class expression
-  (`owl:unionOf`...), a property chain, a key or a characteristic (`a owl:FunctionalProperty`...) has a subject the
-  ontology defines; `owl:equivalentClass`, `owl:equivalentProperty`, `owl:sameAs`, `owl:inverseOf`,
-  `owl:disjointWith` and `owl:propertyDisjointWith` have both ends its own, since they read both ways.
+- **reserved.** A claim on a term of the platform's vocabularies (`ldh:`, `lds:`, `dh:`, `def:`, `ac:`, `acl:`) or of
+  the languages' (`rdf:`, `rdfs:`, `owl:`, `xsd:`): no package speaks for those. Read when the platform materialises
+  the ontology (`PackageService.materialize`).
+- **claims.** A term two imported packages claim: each would change what the other's data means. Compared once per
+  import set (`PackageService.reportOntologyConflicts`), as the stylesheets' claims are.
+
+What makes a claim: `rdfs:subClassOf`, `rdfs:subPropertyOf`, `rdfs:domain`, `rdfs:range`, a class expression
+(`owl:unionOf`...), a property chain, a key or a characteristic (`a owl:FunctionalProperty`...) with a subject the
+ontology does not define; `owl:equivalentClass`, `owl:equivalentProperty`, `owl:sameAs`, `owl:inverseOf`,
+`owl:disjointWith` and `owl:propertyDisjointWith` with either end not its own, since they read both ways.
+
 - A term is the ontology's own when it is a fragment of the ontology's document (a hash namespace), when it is
   `rdfs:isDefinedBy` the ontology, or when it is a blank node.
-- Free: placing an own class or property under another vocabulary's (`:Inbox rdfs:subClassOf as:OrderedCollection`),
+- No claim: placing an own class or property under another vocabulary's (`:Inbox rdfs:subClassOf as:OrderedCollection`),
   and attaching to another vocabulary's term what the platform reads off it (`skos:Concept ldh:action`,
-  `spin:constraint`, a constructor, `skos:narrower ldh:view`). An attachment adds to what a resource of the class
-  offers; an axiom changes which resources are of the class.
-
-The check runs once, when the ontology is first materialised; a copy materialised before it existed is not read again.
+  `spin:constraint`, a constructor, `skos:narrower ldh:view`, a label). An attachment adds to what a resource of
+  the class offers; an axiom changes which resources are of the class.
+- Messaging claims `as:inReplyTo` (`rdfs:range as:Note`, which shows the Replies view on notes); the taxonomy
+  package claims nothing.
 
 ### What the check does not cover
 
@@ -141,6 +151,9 @@ The check runs once, when the ontology is first materialised; a copy materialise
   it into a public document; the write would show in the set, as a URI. A read policy is open.
 - **Semantics.** The dialog shows methods and URIs, not what each update changes. Showing the bodies needs
   the executor to report them (`wa:write` carries method, uri and operations today).
+- **A rule that fails.** The `failure` rule covers a rule that ends the transformation on purpose. A dynamic error
+  (a type error, a division by zero) still ends it; containing one to the slot it happened in is the platform's to
+  do, where it applies an open mode.
 - **Markup the data carries.** The `markup` rule reads what the stylesheet writes. Nodes of the data returned by
   `xsl:sequence`, and a URL whose scheme comes from the data (`href="{@rdf:resource}"`), are not seen: the first
   cannot be told from constructed markup without typing the expression, the second is every link there is.

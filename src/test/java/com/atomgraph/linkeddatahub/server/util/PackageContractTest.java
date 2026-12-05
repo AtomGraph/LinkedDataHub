@@ -257,6 +257,15 @@ public class PackageContractTest
     }
 
     @Test
+    public void testFailure() throws Exception
+    {
+        assertRules(List.of("failure"), "<xsl:template name=\"pkg:T\"><xsl:message terminate=\"yes\">stop</xsl:message></xsl:template>");
+        assertRules(List.of("failure"), "<xsl:template name=\"pkg:T\"><xsl:message terminate=\"{$pkg:x}\"/></xsl:template>");
+        assertRules(List.of("failure"), "<xsl:template name=\"pkg:T\"><xsl:sequence select=\"if ($pkg:x) then 1 else error()\"/></xsl:template>");
+        assertRules(List.of(), "<xsl:template name=\"pkg:T\"><xsl:message terminate=\"no\">a note</xsl:message><xsl:message>another</xsl:message></xsl:template>");
+    }
+
+    @Test
     public void testActiveElementsAreTheRenderingRules() throws Exception
     {
         // the names are a fact about browsers the platform states once, in the rule that takes them out of an XML literal

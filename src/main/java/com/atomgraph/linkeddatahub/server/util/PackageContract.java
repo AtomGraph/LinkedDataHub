@@ -146,6 +146,7 @@ public class PackageContract
     private static final QName MATCH = new QName("match");
     private static final QName HREF = new QName("href");
     private static final QName ID = new QName("id");
+    private static final QName TERMINATE = new QName("terminate");
     private static final QName DEFAULT_MODE = new QName("default-mode");
     private static final QName EXPAND_TEXT = new QName("expand-text");
     private static final QName XSL_EXPAND_TEXT = new QName(XSL_NS, "expand-text");
@@ -154,7 +155,7 @@ public class PackageContract
     /**
      * A breach of the contract.
      *
-     * @param rule the rule broken: modes, names, globals, imports, ixsl, io, dynamic, ids, collecting, markup or claims
+     * @param rule the rule broken: modes, names, globals, imports, ixsl, io, dynamic, ids, collecting, markup, claims or failure
      * @param element the element that breaks it, as its qualified name
      * @param line the element's line in the stylesheet, or -1 if unknown
      * @param detail what about it breaks the rule
@@ -332,6 +333,8 @@ public class PackageContract
 
             if (name.equals(clark(XSL_NS, "result-document"))) violations.add(violation("io", elem, "writes a result document; return the content and let the platform place it"));
             if (name.equals(clark(XSL_NS, "evaluate"))) violations.add(violation("dynamic", elem, "evaluates an expression built at run time"));
+            if (name.equals(clark(XSL_NS, "message")) && elem.getAttributeValue(TERMINATE) != null && !Set.of("no", "false", "0").contains(elem.getAttributeValue(TERMINATE).trim()))
+                violations.add(violation("failure", elem, "ends the transformation, and with it the page every other rule was rendering"));
 
             if (!XSL_NS.equals(ns(elem)) && !IXSL_NS.equals(ns(elem)) && elem.getAttributeValue(ID) != null)
                 violations.add(violation("ids", elem, "id \"" + elem.getAttributeValue(ID) + "\": the platform finds its own elements by id; address the package's markup by class"));
@@ -346,6 +349,7 @@ public class PackageContract
                 if (IXSL_NS.equals(namespace(fn))) violations.add(violation("ixsl", elem, call + " reaches the page, the window or JavaScript"));
                 else if (IO_FUNCTIONS.contains(fn)) violations.add(violation("io", elem, call + " reads a resource or the environment; the platform makes the requests"));
                 else if (DYNAMIC_FUNCTIONS.contains(fn)) violations.add(violation("dynamic", elem, call + " calls code chosen at run time"));
+                else if (fn.equals(clark(FN_NS, "error"))) violations.add(violation("failure", elem, call + " ends the transformation, and with it the page every other rule was rendering; render nothing, or say what is wrong in the markup"));
                 else if (PARSE_FUNCTIONS.contains(fn)) violations.add(violation("markup", elem, call + " builds nodes from a string, which may hold anything; construct the markup"));
             }
         }

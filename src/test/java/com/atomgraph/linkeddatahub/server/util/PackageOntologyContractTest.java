@@ -26,8 +26,8 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * What a package ontology may say about another vocabulary's terms: attach to them, place its own under them, and
- * nothing that says what they mean.
+ * What a package ontology claims: its axioms about another vocabulary's terms. Free on its own terms, a claim on
+ * another's, refused on the platform's and the languages', and a conflict when two packages claim one term.
  */
 public class PackageOntologyContractTest
 {
@@ -60,7 +60,7 @@ public class PackageOntologyContractTest
     }
 
     @Test
-    public void testAxiomsAboutForeignTerms()
+    public void testAxiomsAboutForeignTermsAreClaims()
     {
         assertEquals(List.of("http://www.w3.org/2004/02/skos/core#Concept"), terms("skos:Concept rdfs:subClassOf :Inbox .\n"));
         assertEquals(List.of("http://www.w3.org/2004/02/skos/core#related"), terms("skos:related rdfs:range :Inbox .\n"));
@@ -76,11 +76,53 @@ public class PackageOntologyContractTest
         assertEquals(List.of("https://example.org/package/ns"), terms("<https://example.org/package/ns> rdfs:subClassOf skos:Concept .\n"));
     }
 
+    @Test
+    public void testAClaimOnAnotherVocabularyIsNoBreach()
+    {
+        // a package for a vocabulary it did not write speaks for it where it is imported
+        assertEquals(List.of(), reserved("skos:related rdfs:range skos:Concept .\n"));
+        assertEquals(List.of(), reserved(":Inbox rdfs:subClassOf ldh:View ; ldh:action :Delete .\n"));
+    }
+
+    @Test
+    public void testThePlatformsAndTheLanguagesTermsAreReserved()
+    {
+        assertEquals(List.of("https://w3id.org/atomgraph/linkeddatahub#View"), reserved("ldh:View rdfs:subClassOf :Inbox .\n"));
+        assertEquals(List.of("https://w3id.org/atomgraph/linkeddatahub/document-hierarchy#Container"), reserved("<https://w3id.org/atomgraph/linkeddatahub/document-hierarchy#Container> owl:equivalentClass :Inbox .\n"));
+        assertEquals(List.of("http://www.w3.org/2000/01/rdf-schema#label"), reserved("rdfs:label rdfs:domain :Inbox .\n"));
+        assertEquals(List.of("http://www.w3.org/2002/07/owl#Thing"), reserved(":Inbox owl:equivalentClass owl:Thing .\n"));
+    }
+
+    @Test
+    public void testTwoPackagesClaimingOneTermConflict()
+    {
+        java.util.Map<String, List<PackageOntologyContract.Claim>> claims = new java.util.LinkedHashMap<>();
+        claims.put("a", claims("skos:related rdfs:range skos:Concept ; rdfs:domain skos:Concept .\nskos:broader rdfs:range skos:Concept .\n"));
+        claims.put("b", claims("skos:related a owl:SymmetricProperty .\nskos:narrower rdfs:range skos:Concept .\n"));
+        claims.put("c", claims(":Inbox rdfs:subClassOf skos:Collection .\nskos:related ldh:view :Related .\n"));
+
+        List<PackageOntologyContract.Conflict> conflicts = PackageOntologyContract.conflicts(claims);
+        // one conflict per term and pair; an attachment (c) claims nothing
+        assertEquals(List.of("http://www.w3.org/2004/02/skos/core#related"), conflicts.stream().map(PackageOntologyContract.Conflict::term).collect(Collectors.toList()));
+    }
+
     private static List<String> terms(String turtle)
+    {
+        return claims(turtle).stream().map(PackageOntologyContract.Claim::term).collect(Collectors.toList());
+    }
+
+    private static List<String> reserved(String turtle)
     {
         Model model = ModelFactory.createDefaultModel();
         RDFParser.fromString(PREFIXES + turtle, Lang.TURTLE).parse(model);
-        return PackageOntologyContract.check(model, ONTOLOGY).stream().map(PackageOntologyContract.Violation::term).collect(Collectors.toList());
+        return PackageOntologyContract.check(model, ONTOLOGY).stream().map(PackageOntologyContract.Claim::term).collect(Collectors.toList());
+    }
+
+    private static List<PackageOntologyContract.Claim> claims(String turtle)
+    {
+        Model model = ModelFactory.createDefaultModel();
+        RDFParser.fromString(PREFIXES + turtle, Lang.TURTLE).parse(model);
+        return PackageOntologyContract.claims(model, ONTOLOGY);
     }
 
 }

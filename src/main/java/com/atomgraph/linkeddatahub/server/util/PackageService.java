@@ -78,6 +78,7 @@ public class PackageService
     private final com.atomgraph.linkeddatahub.Application system;
     private final Set<Path> checked = ConcurrentHashMap.newKeySet();
     private final Set<Set<Path>> compared = ConcurrentHashMap.newKeySet();
+    private final Set<Set<String>> comparedOntologies = ConcurrentHashMap.newKeySet();
 
     /**
      * Constructs the service from the system application, whose repository, service contexts and HTTP
@@ -403,6 +404,8 @@ public class PackageService
      */
     public void materialize(List<com.atomgraph.linkeddatahub.dataspaces.model.Package> packages, EndUserDataspace endUserApp)
     {
+        reportOntologyConflicts(packages);
+
         for (com.atomgraph.linkeddatahub.dataspaces.model.Package pkg : packages)
         {
             if (pkg.getOntology() == null || !pkg.getOntology().isURIResource()) continue;
@@ -428,10 +431,10 @@ public class PackageService
                 // reporting only, as the stylesheet's check is: what the ontology says about terms it does not define
                 try
                 {
-                    List<PackageOntologyContract.Violation> violations = PackageOntologyContract.check(model, ontologyURI);
-                    if (!violations.isEmpty() && log.isWarnEnabled())
-                        log.warn("Package <{}> ontology <{}> breaks the package contract in {} place(s):\n  {}", pkg.getURI(), ontologyURI, violations.size(),
-                            violations.stream().map(PackageOntologyContract.Violation::toString).collect(Collectors.joining("\n  ")));
+                    List<PackageOntologyContract.Claim> reserved = PackageOntologyContract.check(model, ontologyURI);
+                    if (!reserved.isEmpty() && log.isWarnEnabled())
+                        log.warn("Package <{}> ontology <{}> breaks the package contract (reserved): it claims {} term(s) of the platform's or of the languages', which no package speaks for:\n  {}", pkg.getURI(), ontologyURI, reserved.size(),
+                            reserved.stream().map(PackageOntologyContract.Claim::toString).collect(Collectors.joining("\n  ")));
                 }
                 catch (RuntimeException ex) // a report must not keep the ontology from being materialized
                 {
@@ -464,6 +467,39 @@ public class PackageService
                 // read-only copy of it that an agent would find uneditable
                 if (log.isErrorEnabled()) log.error("Could not materialize package ontology as <{}>", docURI, ex);
             }
+        }
+    }
+
+    /**
+     * Compares what the ontologies of one import set claim, once per set, and logs the terms two of them say the
+     * meaning of. Reporting only. The ontologies are read through the repository, as they are when materialized.
+     *
+     * @param packages the packages an application imports
+     */
+    protected void reportOntologyConflicts(List<com.atomgraph.linkeddatahub.dataspaces.model.Package> packages)
+    {
+        try
+        {
+            java.util.Map<String, String> ontologies = new java.util.TreeMap<>();
+            for (com.atomgraph.linkeddatahub.dataspaces.model.Package pkg : packages)
+                if (pkg.getOntology() != null && pkg.getOntology().isURIResource()) ontologies.put(pkg.getURI(), pkg.getOntology().getURI());
+            if (ontologies.size() < 2 || !comparedOntologies.add(Set.copyOf(ontologies.values()))) return;
+
+            java.util.Map<String, List<PackageOntologyContract.Claim>> claims = new java.util.LinkedHashMap<>();
+            for (java.util.Map.Entry<String, String> ontology : ontologies.entrySet())
+            {
+                Graph graph = getSystem().getRepository().get(ontology.getValue());
+                if (graph != null) claims.put("<" + ontology.getKey() + ">", PackageOntologyContract.claims(ModelFactory.createModelForGraph(graph), ontology.getValue()));
+            }
+
+            List<PackageOntologyContract.Conflict> conflicts = PackageOntologyContract.conflicts(claims);
+            if (!conflicts.isEmpty() && log.isWarnEnabled())
+                log.warn("Imported packages break the package contract against each other in {} place(s):\n  {}", conflicts.size(),
+                    conflicts.stream().map(PackageOntologyContract.Conflict::toString).collect(Collectors.joining("\n  ")));
+        }
+        catch (RuntimeException ex) // a report must not keep the ontologies from being imported
+        {
+            if (log.isWarnEnabled()) log.warn("Could not compare what the imported packages' ontologies claim", ex);
         }
     }
 

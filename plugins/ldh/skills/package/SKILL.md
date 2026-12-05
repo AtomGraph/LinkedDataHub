@@ -76,18 +76,25 @@ written into a link, no `xsl:element` or `xsl:attribute` with a computed name, n
 `xsl:copy` or `xsl:copy-of`. Render an XML literal with
 `<xsl:apply-templates select="..." mode="ldh:XHTMLContent"/>`.
 
+A rule never ends the transformation (`failure`): no `xsl:message terminate="yes"`, no `error()`.
+With nothing to say, render nothing.
+
 ## What a package ontology can and cannot say
 
 Define your own terms and attach to the others'. Placing your class or property under another
 vocabulary's is free (`:Inbox rdfs:subClassOf as:OrderedCollection`), and so is attaching what the
 platform reads off a class or property (`skos:Concept ldh:action`, `spin:constraint`, a constructor,
-`skos:narrower ldh:view`). Do not say what another vocabulary's term means: no `rdfs:subClassOf`,
-`rdfs:subPropertyOf`, `rdfs:domain`, `rdfs:range` or characteristic with a subject that is not
-yours, and no `owl:equivalentClass`, `owl:equivalentProperty`, `owl:sameAs`, `owl:inverseOf` or
-`owl:disjointWith` with either end not yours. The dataspace's ontology is the union of its
-packages', so such an axiom holds for every other package's data too. A term is yours when it is a
-fragment of your ontology's document or `rdfs:isDefinedBy` your ontology. The platform logs each
-breach when it materialises the ontology.
+`skos:narrower ldh:view`, a label).
+
+An axiom about a term that is not yours is a **claim** on it: `rdfs:subClassOf`, `rdfs:subPropertyOf`,
+`rdfs:domain`, `rdfs:range` or a characteristic with a subject that is not yours, or
+`owl:equivalentClass`, `owl:equivalentProperty`, `owl:sameAs`, `owl:inverseOf` or `owl:disjointWith`
+with either end not yours. The dataspace's ontology is the union of its packages', so your axiom
+holds for every other package's data too. Claim a term only when your package is the one that
+speaks for that vocabulary, and say so in the package's description. Two limits are checked and
+logged: no claim on the platform's terms (`ldh:`, `lds:`, `dh:`, `def:`, `ac:`, `acl:`) or on
+`rdf:`, `rdfs:`, `owl:` and `xsd:`, and one package per term among those a dataspace imports. A
+term is yours when it is a fragment of your ontology's document or `rdfs:isDefinedBy` your ontology.
 
 ## The stylesheet runs on the server AND in the browser
 
