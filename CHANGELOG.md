@@ -23,6 +23,7 @@
 - A release publishes `com.atomgraph:linkeddatahub` to Maven Central as a jar of its classes, with no WAR and no `-classes` jar, keeping each release within Central's monthly size limit
 
 ### Fixed
+- A view over a grouped query (`GROUP BY`, `HAVING`) shows one total, where it showed "Total results" once per group: the count is taken over the query as a subquery
 - The document tree pages a large container without sorting all its children, which approached the store's query timeout (56 s over 547k children)
 - A drawer section that fails after an earlier failure removed it degrades silently, where it raised a browser alert
 - A triplestore's error answer, such as Fuseki's 503 on a query timeout, yields a 502 (504 on a read timeout), where an unreadable body yielded a 500 (Core 5.1.2 via Web-Client 6.1.3)

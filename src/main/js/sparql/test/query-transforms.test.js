@@ -326,6 +326,15 @@ describe('ldh:result-count', () => {
       rewrite('result-count', 'SELECT (?x AS ?s) { ?x ?p ?o }', { 'count-var-name': 'count', 'expression-var-name': 's' }),
       'SELECT (COUNT(DISTINCT ?s) AS ?count) { { SELECT (?x AS ?s) { ?x ?p ?o } } }');
   });
+
+  test('counts over the query as a subquery when it is grouped: under the count, GROUP BY answers a count per group', () => {
+    assertQuery(
+      rewrite('result-count', 'SELECT ?s (SAMPLE(?o) AS ?label) { ?s ?p ?o } GROUP BY ?s', { 'count-var-name': 'count', 'expression-var-name': 's' }),
+      'SELECT (COUNT(DISTINCT ?s) AS ?count) { { SELECT ?s (SAMPLE(?o) AS ?label) { ?s ?p ?o } GROUP BY ?s } }');
+    assertQuery(
+      rewrite('result-count', 'SELECT ?s { ?s ?p ?o } GROUP BY ?s HAVING (COUNT(?o) > 1)', { 'count-var-name': 'count', 'expression-var-name': 's' }),
+      'SELECT (COUNT(DISTINCT ?s) AS ?count) { { SELECT ?s { ?s ?p ?o } GROUP BY ?s HAVING (COUNT(?o) > 1) } }');
+  });
 });
 
 describe('ldh:container-select', () => {

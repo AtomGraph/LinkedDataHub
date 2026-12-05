@@ -1129,6 +1129,19 @@ extension-element-prefixes="ixsl"
         <xsl:apply-templates select="$wrapped/json:map" mode="#current"/>
     </xsl:template>
 
+    <!-- a grouped SELECT keeps its GROUP BY and HAVING under the count that replaces its projection, and then answers one
+         count per group - a row for each, where the view asks for one total. So here too the count is taken over the
+         subquery's rows, which are the view's results (ldh:wrap-subquery) -->
+    <xsl:template match="/json:map[json:map[@key = 'solutionModifiers']/json:map[@key = ('group', 'having')]]" mode="ldh:result-count" priority="2">
+        <xsl:variable name="wrapped" as="document-node()">
+            <xsl:document>
+                <xsl:apply-templates select="." mode="ldh:wrap-subquery"/>
+            </xsl:document>
+        </xsl:variable>
+
+        <xsl:apply-templates select="$wrapped/json:map" mode="#current"/>
+    </xsl:template>
+
     <!-- replace query variables with (COUNT(DISTINCT *) AS ?count) -->
     <xsl:template match="/json:map/json:array[@key = 'variables']" mode="ldh:result-count" priority="1">
         <xsl:param name="expression-var-name" as="xs:string?" tunnel="yes"/>
