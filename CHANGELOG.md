@@ -30,6 +30,7 @@
 - An action's confirmation lists its writes in the reader's words: a verb (Update, Delete, Create, ...) and the document's title, the URI behind the link
 - The taxonomy package's Delete concept drops every link to the concept instead of re-parenting its narrower concepts, and its plans find documents in the data instead of in URIs
 - An action's `document` is the document it was clicked in, and a deleted document's reader goes to its container as the data names it
+- Confirming an action applies the dry run the dialog showed, where it evaluated the plan again: the document written is the one listed, and a document changed since refuses its write
 
 ### Fixed
 - A typed resource saved in its inline form is drawn again with its property views and, where the dataspace has an executor, its actions menu: the redraw took the row's jobs as one at most, failed on the second the actions menu brought, and drew the row a second time into the element it had replaced. An object block naming such a resource starts both too, where it started neither

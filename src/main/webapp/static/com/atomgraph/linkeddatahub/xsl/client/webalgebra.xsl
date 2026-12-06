@@ -48,7 +48,8 @@ exclude-result-prefixes="#all"
         <xsl:sequence select="map{ 'method': 'POST', 'href': ldh:webalgebra-href('webalgebra'), 'media-type': 'application/xml', 'body': $body, 'headers': map{ 'Accept': 'application/xml' } }"/>
     </xsl:function>
 
-    <!-- 202: the execution has an id, and its result is polled from here on -->
+    <!-- 202: the execution has an id, and its result is polled from here on. The id stays in the context
+         ('execution-id'): a dry run's is what a later request names to have that evaluation applied as it is -->
     <xsl:function name="ldh:execution-response" as="item()*" ixsl:updating="yes">
         <xsl:param name="context" as="map(*)"/>
         <xsl:variable name="response" select="$context('response')" as="map(*)"/>
@@ -57,7 +58,7 @@ exclude-result-prefixes="#all"
         <xsl:choose>
             <xsl:when test="$response?status = 202 and $id">
                 <xsl:variable name="result-request" select="map{ 'method': 'GET', 'href': ldh:webalgebra-href('webalgebra/' || $id || '/result'), 'headers': map{ 'Accept': 'application/xml' } }" as="map(*)"/>
-                <xsl:sequence select="ldh:poll-execution(map:put($context, 'result-request', $result-request))"/>
+                <xsl:sequence select="ldh:poll-execution(map:merge(($context, map{ 'result-request': $result-request, 'execution-id': $id }), map{ 'duplicates': 'use-last' }))"/>
             </xsl:when>
             <xsl:otherwise>
                 <xsl:sequence select="ldh:response-error($response)"/>

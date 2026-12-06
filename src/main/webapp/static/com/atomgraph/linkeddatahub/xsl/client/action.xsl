@@ -61,7 +61,8 @@ exclude-result-prefixes="#all"
             - a write through this dataspace's Linked Data proxy (its base with a uri query parameter, the proxy's
               own convention) is the one way a plan reaches another dataspace: delivered on the reader's behalf,
               listed as such with the target it is sent to, and flagged;
-            - the reader confirms, and only then is the same plan submitted again to be applied.
+            - the reader confirms, and only then is the dry run's evaluation applied, as it is: what is written
+              is what was listed.
 
         What the reader sees is what will happen, read off the evaluated plan rather than off the package's
         description of itself. A write set applied in part (a refusal mid-way, per document) is reported as such.
@@ -636,6 +637,11 @@ exclude-result-prefixes="#all"
                     <xsl:with-param name="sub" select="$context('this')"/>
                     <xsl:with-param name="body" as="item()*">
                         <form class="ldh-action-form" data-action="{$context('action')}" data-this="{$context('this')}" data-document="{$context('document')}" data-title="{$context('title')}">
+                            <!-- the dry run these writes are of: Confirm has the executor apply that evaluation as it
+                                 is, so what is written is what is listed here -->
+                            <xsl:if test="map:contains($context, 'execution-id')">
+                                <xsl:attribute name="data-execution" select="$context('execution-id')"/>
+                            </xsl:if>
                             <xsl:if test="exists($context('container'))">
                                 <xsl:attribute name="data-container" select="$context('container')"/>
                             </xsl:if>
@@ -740,7 +746,10 @@ exclude-result-prefixes="#all"
         </xsl:call-template>
     </xsl:function>
 
-    <!-- THE CONFIRMATION: the same plan, read and submitted again, applied this time -->
+    <!-- THE CONFIRMATION: the dry run's evaluation applied as it is. The executor kept it with the execution whose
+         writes the dialog lists, and applies exactly those, under the preconditions the dry run read them at: a
+         document changed since refuses its write. Submitting the plan again would be another evaluation, with other
+         fresh names (StrUUID) and another time, so a document it mints would not be the one listed -->
 
     <xsl:template match="form[contains-token(@class, 'ldh-action-form')]" mode="ixsl:onsubmit">
         <xsl:sequence select="ixsl:call(ixsl:event(), 'preventDefault', [])"/>
@@ -761,8 +770,26 @@ exclude-result-prefixes="#all"
             <ixsl:set-attribute name="disabled" select="''"/>
         </xsl:for-each>
         <xsl:sequence select="ldh:busy-cursor()"/>
-        <ixsl:promise select="ldh:action-plan($context, false())" on-failure="ldh:action-failure($context, ?)"/>
+        <ixsl:promise select="ldh:action-apply($context, string(@data-execution))" on-failure="ldh:action-failure($context, ?)"/>
     </xsl:template>
+
+    <xsl:function name="ldh:action-apply" as="item()*" ixsl:updating="yes">
+        <xsl:param name="context" as="map(*)"/>
+        <xsl:param name="execution-id" as="xs:string"/>
+        <xsl:variable name="body" as="document-node()">
+            <xsl:document>
+                <wa:request apply="{$execution-id}"/>
+            </xsl:document>
+        </xsl:variable>
+        <xsl:variable name="submission" select="map:merge(($context, map{ 'request': ldh:webalgebra-request($body), 'on-ended': ldh:action-applied#2 }), map{ 'duplicates': 'use-last' })" as="map(*)"/>
+
+        <xsl:sequence select="
+            ixsl:http-request($submission('request')) =>
+                ixsl:then(ldh:rethread-response($submission, ?)) =>
+                ixsl:then(ldh:handle-response#1) =>
+                ixsl:then(ldh:execution-response#1)
+        "/>
+    </xsl:function>
 
     <!-- what applying did. Complete: the dialog has served its purpose and the document is read again, since a
          plan changes what the page shows (a concept re-parented, a document gone); a document the plan deleted
