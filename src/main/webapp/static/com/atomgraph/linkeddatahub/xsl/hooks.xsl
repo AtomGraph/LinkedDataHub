@@ -54,6 +54,14 @@ exclude-result-prefixes="#all"
         a rule that wins here cannot interrupt a walk, drop a subtree or unhook another mode, because
         the walks live above the packages and merely apply these modes to what they visit.
 
+        A package RENDERS, and that is all its stylesheet does: a rule returns markup or data, and the
+        platform places it or acts on it. No ixsl: of any kind (instructions, functions, ixsl:updating,
+        event modes), no reading of resources or the environment, no code chosen at run time
+        (PackageContract checks it, see PACKAGE-CONTRACT.md). What a package wants DONE - a request, a
+        change to data - it declares as an action in its ontology (<class> ldh:action <ldh:Action> with a
+        Web-Algebra ldh:plan), which the platform evaluates, shows, confirms and carries out
+        (client/action.xsl).
+
         The open modes, and what a package rule in each one owes:
 
             ldh:TreeNode          renders one tree node. The fallback below is a default renderer:
@@ -61,11 +69,15 @@ exclude-result-prefixes="#all"
                                   narrows the match and forwards expandable/href that way).
             ac:PropertyEditor     renders one resource's property list (this module) or one statement
                                   row (Web-Client, below). Replace or decorate; an empty rule hides.
-            ldh:ContentColumn     a slot beside the content body. Nothing to inherit: fill it or not.
-            ldh:TreeChildrenLoad  (client only) the children fetch for one node. Replace.
-            ldh:RowHook           (client only, see client/hooks.xsl) factories of deferred work for one
-                                  rendered row. Contribute; there is nothing to inherit unless another
-                                  package claimed the same node.
+            ldh:ContentColumn     a slot beside the content body, applied to the document. COLLECTING: a
+                                  document is every package's to add a column to, so a rule ends with
+                                  xsl:next-match and the columns of all of them are placed, in import order.
+            ldh:TreeChildrenLoad  (client only, see client/hooks.xsl) which relations link a tree node
+                                  to its children: a map of predicates the platform turns into the
+                                  fetch. Replace.
+            ldh:TreeParentsLoad   (client only, see client/hooks.xsl) which relations link a node to
+                                  its parents, for a tree that asks (data-tree-reveal) to be opened down
+                                  to a node: the platform climbs, descends, marks and scrolls. Replace.
             the value leaves      (imports/values.xsl, imported below) ac:FormControl, ac:PropertyListValue,
                                   ac:ValueAnnotations, ldh:TypeControl, ac:property-label, ac:object-label,
                                   ac:lang-tag, ac:ResultsTableHeaderCell, xhtml:Anchor/svg:Anchor and the
@@ -107,8 +119,14 @@ exclude-result-prefixes="#all"
          The active mode is passed in rather than filtered here: which modes a column belongs in is
          the filler's judgement, not the platform's. A taxonomy tree is a reading affordance and
          restricts itself to ReadMode; an editor's class list might well want to stay visible while
-         its document's content is being authored. -->
-    <xsl:mode name="ldh:ContentColumn" on-no-match="deep-skip"/>
+         its document's content is being authored.
+
+         Collecting (ldh:collecting, which PackageContract reads): the mode is applied to the document,
+         and what a document is about is not one package's to decide - its topic may be a concept and a
+         note at once, since rdf:type is many-valued. Where one rule won, the package imported later
+         would take the slot from the other without either knowing. So a rule ends with xsl:next-match,
+         passing $mode on, and every filler's column is placed. -->
+    <xsl:mode name="ldh:ContentColumn" on-no-match="deep-skip" ldh:collecting="true"/>
 
     <!-- TREE NODE -->
 

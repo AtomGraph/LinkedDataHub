@@ -1,3 +1,35 @@
+## [Unreleased]
+### Added
+- A package stylesheet is checked against the package contract when the platform copies it, and each breach is logged with its line; nothing is refused yet (`PackageContract`, `PACKAGE-CONTRACT.md`)
+- The contract: templates only in the open modes, names in the package's own namespace, no globals or imports, no `ixsl:` at all, no I/O, no run-time code, no literal ids, `xsl:next-match` in collecting modes
+- The contract's `markup` rule: a package stylesheet writes no element or attribute the page runs, computes no element or attribute name, and neither parses nodes from a string nor copies them from the data
+- The contract's `claims` rule: where one rule wins, a package rule matches by a term of its own, and two imported packages that match by the same term in the same mode are logged
+- A package ontology's axioms about another vocabulary's terms are its claims: a claim on a term of the platform's or of RDF, RDFS, OWL or XSD is logged, and so is a term two imported packages claim (`PackageOntologyContract`)
+- The contract's `failure` rule: a package stylesheet does not end the transformation (`xsl:message terminate`, `error()`)
+- `ldh:TreeParentsLoad`, an open mode: the relation a tree is climbed over to reveal a node
+- `ul.ldh-tree[data-tree-reveal]` is opened down to the node it names, which is marked and scrolled into view (`client/tree.xsl`)
+- `ldh:action` and `ldh:Action`: a package declares what a resource of a class offers to have done, as a Web-Algebra `ldh:plan`
+- Actions render as a menu in the block header where the reader may write and the dataspace has an executor; a click dry-runs the plan, shows and checks its writes, and applies it once confirmed (`client/action.xsl`)
+- `client/webalgebra.xsl`: the executor client, shared by the assistant and the actions
+- An action takes arguments declared as a SPIN template's (`spin:constraint` with `spl:Argument`); the dialog asks for them before the dry run and binds each by its predicate's local name
+- The taxonomy package offers Move concept and Merge concepts, each with a concept argument
+
+### Changed
+- `ldh:ContentColumn` collects: every package's column for a document is placed, and a rule in it ends with `xsl:next-match`
+- `ldh:TreeChildrenLoad` returns the predicates that link a node to its children; the platform builds and runs the query
+- The drawer's document tree descends and activates through the generic tree operations
+- The work a rendered element schedules is sealed and named for what it does: the walk is `ldh:Hydrate` (was `ldh:RenderRow`) and the mode it asks is `ldh:HydrationHook` (was `ldh:RowHook`), both in `client/block.xsl` with the view injection. Every caller starts an element's jobs through `ldh:hydrate`, or takes them from `ldh:hydration-jobs`. A hook reads what it needs off the element and the page, so a caller renders what a hook needs before it hydrates: the query block's View tab writes its view and its Create footer into the results container
+- `ldh:plan` applies to an `ldh:Action` as well as a `ldh:ChatTurn`
+- An action's confirmation shows its plan as the assistant does, as the tree of its operations above the writes; the renderer moves to `client/webalgebra.xsl`
+- A plan's operation tree starts folded under its step count, in the action dialog and the assistant alike
+- An action's confirmation lists its writes in the reader's words: a verb (Update, Delete, Create, ...) and the document's title, the URI behind the link
+- The taxonomy package's Delete concept drops every link to the concept instead of re-parenting its narrower concepts, and its plans find documents in the data instead of in URIs
+- An action's `document` is the document it was clicked in, and a deleted document's reader goes to its container as the data names it
+
+### Fixed
+- A typed resource saved in its inline form is drawn again with its property views and, where the dataspace has an executor, its actions menu: the redraw took the row's jobs as one at most, failed on the second the actions menu brought, and drew the row a second time into the element it had replaced. An object block naming such a resource starts both too, where it started neither
+- The query block's View tab renders its results: the view it builds outside the page was started without the block and results container it belongs to, which the walk that starts it dropped
+
 ## [6.7.0] - 2026-12-04
 ### Migration
 - A context that declares an `lds:Dataset` (`lds:prefix`, `lds:backendProxy`) declares an `lds:Mount` instead (`lds:mountPoint`, `lds:target`) and grants access to its mount point (or, beneath a subtree mount point, to each URI): a mounted request is now authorized

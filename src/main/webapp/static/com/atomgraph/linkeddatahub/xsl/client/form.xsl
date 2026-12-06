@@ -1891,7 +1891,8 @@ WHERE
                 </xsl:when>
                 <!-- the row is drawn from the submitted triples alone, so the labels of their objects and of their
                      properties are queried first, as every other block render does; if a query fails, the row is drawn
-                     without them -->
+                     without them. The recovery covers the queries alone: the drawing replaces the row, so a failure
+                     after it is reported, never drawn again into the row it replaced -->
                 <xsl:otherwise>
                     <xsl:variable name="metadata-context" select="map:merge(($context, map{ 'endpoint': sd:endpoint(), 'object-uris': distinct-values($resources//@rdf:resource), 'property-uris': distinct-values($resources/rdf:RDF/*/*/concat(namespace-uri(), local-name())) }), map{ 'duplicates': 'use-last' })" as="map(*)"/>
                     <ixsl:promise select="
@@ -1901,8 +1902,9 @@ WHERE
                         [ ldh:load-property-metadata#1, 'property-metadata-request', 'property-metadata-response', ldh:set-property-metadata#1 ]
                       ])
                         => ixsl:then(ldh:merge-object-metadata#1)
+                        => ixsl:catch(function($error as item()*) as map(*) { $metadata-context })
                         => ixsl:then(ldh:form-horizontal-render#1)
-                    " on-failure="ldh:form-horizontal-render($metadata-context, ?)"/>
+                    " on-failure="ldh:block-load-failure($block/ancestor::div[contains-token(@class, 'content-body')][1], ?)"/>
                 </xsl:otherwise>
             </xsl:choose>
 
@@ -1918,16 +1920,9 @@ WHERE
     </xsl:function>
 
     <!-- draws the saved row again from the submitted triples, with the labels of their objects and properties when the
-         queries for them succeeded -->
+         queries for them succeeded, and starts what the row brings -->
     <xsl:function name="ldh:form-horizontal-render" ixsl:updating="yes">
         <xsl:param name="context" as="map(*)"/>
-
-        <xsl:sequence select="ldh:form-horizontal-render($context, ())"/>
-    </xsl:function>
-
-    <xsl:function name="ldh:form-horizontal-render" ixsl:updating="yes">
-        <xsl:param name="context" as="map(*)"/>
-        <xsl:param name="error" as="item()*"/>
         <xsl:variable name="block" select="$context('block')" as="element()"/>
         <xsl:variable name="resources" select="$context('resources')" as="document-node()"/>
         <xsl:variable name="object-metadata" select="if (map:contains($context, 'object-metadata')) then $context('object-metadata') else ()" as="document-node()?"/>
@@ -1954,15 +1949,8 @@ WHERE
             </xsl:result-document>
         </xsl:for-each>
 
-        <!-- the replacement detaches $block — re-resolve the inserted block by the rendered element's id -->
-        <xsl:variable name="factory" as="function(item()?) as item()*?">
-            <xsl:apply-templates select="id($new-block/@id, ixsl:page())" mode="ldh:RenderRow"/>
-        </xsl:variable>
-
-        <xsl:if test="exists($factory)">
-            <!-- invoke the factory -->
-            <xsl:sequence select="$factory(())"/>
-        </xsl:if>
+        <!-- the replacement detaches $block — re-resolve the inserted row by the rendered element's id -->
+        <xsl:sequence select="ldh:hydrate(id($new-block/@id, ixsl:page()))"/>
     </xsl:function>
 
     <xsl:function name="ldh:form-submit-created" ixsl:updating="yes">

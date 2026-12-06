@@ -36,6 +36,8 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.apache.jena.enhanced.UnsupportedPolymorphismException;
@@ -74,6 +76,9 @@ public class PackageService
     public static final String PUBLIC_PATH = "static/com/linkeddatahub/packages/";
 
     private final com.atomgraph.linkeddatahub.Application system;
+    private final Set<Path> checked = ConcurrentHashMap.newKeySet();
+    private final Set<Set<Path>> compared = ConcurrentHashMap.newKeySet();
+    private final Set<Set<String>> comparedOntologies = ConcurrentHashMap.newKeySet();
 
     /**
      * Constructs the service from the system application, whose repository, service contexts and HTTP
@@ -150,11 +155,66 @@ public class PackageService
      */
     public List<URI> getStylesheets(List<com.atomgraph.linkeddatahub.dataspaces.model.Package> packages, com.atomgraph.linkeddatahub.dataspaces.model.Dataspace app)
     {
-        return packages.stream().
+        List<URI> stylesheets = packages.stream().
             filter(pkg -> pkg.getStylesheet() != null && pkg.getStylesheet().isURIResource()).
             map(pkg -> materializeStylesheet(pkg, app)).
             filter(Objects::nonNull).
             collect(Collectors.toList());
+        reportConflicts(packages);
+
+        return stylesheets;
+    }
+
+    /**
+     * Compares what the stylesheets of one import set claim, once per set, and logs the terms two of them claim in the
+     * same mode: there the package imported later replaces the other's rendering. Reporting only, as {@link #report} is.
+     * Each stylesheet alone is checked by {@link #report}; this is the part of the contract only the set can break.
+     *
+     * @param packages the packages an application imports
+     */
+    protected void reportConflicts(List<com.atomgraph.linkeddatahub.dataspaces.model.Package> packages)
+    {
+        if (getSystem() == null || getSystem().getPackageRoot() == null) return;
+        PackageContract contract = getSystem().getPackageContract();
+        if (contract == null) return;
+
+        try
+        {
+            reportConflicts(contract, packages);
+        }
+        catch (RuntimeException ex) // a report must not keep the stylesheets from being composed
+        {
+            if (log.isWarnEnabled()) log.warn("Could not compare what the imported packages claim", ex);
+        }
+    }
+
+    private void reportConflicts(PackageContract contract, List<com.atomgraph.linkeddatahub.dataspaces.model.Package> packages)
+    {
+
+        java.util.Map<String, Path> copies = new java.util.TreeMap<>();
+        for (com.atomgraph.linkeddatahub.dataspaces.model.Package pkg : packages)
+            if (pkg.getStylesheet() != null && pkg.getStylesheet().isURIResource())
+            {
+                Path copy = Path.of(getSystem().getPackageRoot()).resolve(getStylesheetPath(pkg, URI.create(pkg.getStylesheet().getURI())));
+                if (Files.exists(copy)) copies.put(pkg.getURI(), copy);
+            }
+        if (copies.size() < 2 || !compared.add(Set.copyOf(copies.values()))) return;
+
+        java.util.Map<String, java.util.Map<String, Set<String>>> claims = new java.util.LinkedHashMap<>();
+        for (java.util.Map.Entry<String, Path> copy : copies.entrySet())
+            try
+            {
+                claims.put("<" + copy.getKey() + ">", contract.claims(copy.getValue().toUri().toURL()));
+            }
+            catch (IOException | net.sf.saxon.s9api.SaxonApiException ex)
+            {
+                if (log.isWarnEnabled()) log.warn("Could not read what package <{}> claims", copy.getKey(), ex);
+            }
+
+        List<PackageContract.Conflict> conflicts = PackageContract.conflicts(claims);
+        if (!conflicts.isEmpty() && log.isWarnEnabled())
+            log.warn("Imported packages break the package contract against each other in {} place(s):\n  {}", conflicts.size(),
+                conflicts.stream().map(PackageContract.Conflict::toString).collect(Collectors.joining("\n  ")));
     }
 
     /**
@@ -202,6 +262,7 @@ public class PackageService
 
                 if (log.isInfoEnabled()) log.info("Copied package stylesheet <{}> to '{}'", declared, copy);
             }
+            report(pkg, declared, copy);
 
             return app.getBaseURI().resolve(PUBLIC_PATH + path);
         }
@@ -210,6 +271,37 @@ public class PackageService
             if (log.isErrorEnabled()) log.error("Could not copy package stylesheet <{}>, leaving it out", declared, ex);
 
             return null;
+        }
+    }
+
+    /**
+     * Checks a package stylesheet against the package contract once per copy, and logs what breaks it. Reporting only:
+     * the stylesheet is composed whatever the result, until packages are on the contract (PACKAGE-CONTRACT.md).
+     * A copy already on disk is checked too, so a stylesheet copied before the contract existed is reported.
+     *
+     * @param pkg package resource
+     * @param declared the stylesheet URL the package declares
+     * @param copy the application's copy of it
+     */
+    protected void report(com.atomgraph.linkeddatahub.dataspaces.model.Package pkg, URI declared, Path copy)
+    {
+        PackageContract contract = getSystem().getPackageContract();
+        if (contract == null || !checked.add(copy)) return;
+
+        try
+        {
+            List<PackageContract.Violation> violations = contract.check(copy.toUri().toURL());
+            if (violations.isEmpty())
+            {
+                if (log.isDebugEnabled()) log.debug("Package <{}> stylesheet <{}> keeps the package contract", pkg.getURI(), declared);
+            }
+            else if (log.isWarnEnabled())
+                log.warn("Package <{}> stylesheet <{}> breaks the package contract in {} place(s):\n  {}", pkg.getURI(), declared, violations.size(),
+                    violations.stream().map(PackageContract.Violation::toString).collect(Collectors.joining("\n  ")));
+        }
+        catch (IOException | net.sf.saxon.s9api.SaxonApiException ex)
+        {
+            if (log.isWarnEnabled()) log.warn("Could not check package <{}> stylesheet <{}> against the package contract", pkg.getURI(), declared, ex);
         }
     }
 
@@ -312,6 +404,8 @@ public class PackageService
      */
     public void materialize(List<com.atomgraph.linkeddatahub.dataspaces.model.Package> packages, EndUserDataspace endUserApp)
     {
+        reportOntologyConflicts(packages);
+
         for (com.atomgraph.linkeddatahub.dataspaces.model.Package pkg : packages)
         {
             if (pkg.getOntology() == null || !pkg.getOntology().isURIResource()) continue;
@@ -333,6 +427,19 @@ public class PackageService
 
                 // the ontology goes in as it is; only the document describing it is added
                 Model model = ModelFactory.createDefaultModel().add(ModelFactory.createModelForGraph(graph));
+
+                // reporting only, as the stylesheet's check is: what the ontology says about terms it does not define
+                try
+                {
+                    List<PackageOntologyContract.Claim> reserved = PackageOntologyContract.check(model, ontologyURI);
+                    if (!reserved.isEmpty() && log.isWarnEnabled())
+                        log.warn("Package <{}> ontology <{}> breaks the package contract (reserved): it claims {} term(s) of the platform's or of the languages', which no package speaks for:\n  {}", pkg.getURI(), ontologyURI, reserved.size(),
+                            reserved.stream().map(PackageOntologyContract.Claim::toString).collect(Collectors.joining("\n  ")));
+                }
+                catch (RuntimeException ex) // a report must not keep the ontology from being materialized
+                {
+                    if (log.isWarnEnabled()) log.warn("Could not check package <{}> ontology <{}> against the package contract", pkg.getURI(), ontologyURI, ex);
+                }
 
                 Resource doc = model.createResource(docURI.toString()).
                     addProperty(RDF.type, DH.Item).
@@ -360,6 +467,39 @@ public class PackageService
                 // read-only copy of it that an agent would find uneditable
                 if (log.isErrorEnabled()) log.error("Could not materialize package ontology as <{}>", docURI, ex);
             }
+        }
+    }
+
+    /**
+     * Compares what the ontologies of one import set claim, once per set, and logs the terms two of them say the
+     * meaning of. Reporting only. The ontologies are read through the repository, as they are when materialized.
+     *
+     * @param packages the packages an application imports
+     */
+    protected void reportOntologyConflicts(List<com.atomgraph.linkeddatahub.dataspaces.model.Package> packages)
+    {
+        try
+        {
+            java.util.Map<String, String> ontologies = new java.util.TreeMap<>();
+            for (com.atomgraph.linkeddatahub.dataspaces.model.Package pkg : packages)
+                if (pkg.getOntology() != null && pkg.getOntology().isURIResource()) ontologies.put(pkg.getURI(), pkg.getOntology().getURI());
+            if (ontologies.size() < 2 || !comparedOntologies.add(Set.copyOf(ontologies.values()))) return;
+
+            java.util.Map<String, List<PackageOntologyContract.Claim>> claims = new java.util.LinkedHashMap<>();
+            for (java.util.Map.Entry<String, String> ontology : ontologies.entrySet())
+            {
+                Graph graph = getSystem().getRepository().get(ontology.getValue());
+                if (graph != null) claims.put("<" + ontology.getKey() + ">", PackageOntologyContract.claims(ModelFactory.createModelForGraph(graph), ontology.getValue()));
+            }
+
+            List<PackageOntologyContract.Conflict> conflicts = PackageOntologyContract.conflicts(claims);
+            if (!conflicts.isEmpty() && log.isWarnEnabled())
+                log.warn("Imported packages break the package contract against each other in {} place(s):\n  {}", conflicts.size(),
+                    conflicts.stream().map(PackageOntologyContract.Conflict::toString).collect(Collectors.joining("\n  ")));
+        }
+        catch (RuntimeException ex) // a report must not keep the ontologies from being imported
+        {
+            if (log.isWarnEnabled()) log.warn("Could not compare what the imported packages' ontologies claim", ex);
         }
     }
 
