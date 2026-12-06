@@ -48,7 +48,7 @@ curl -k -f -s \
   -H "Accept: application/n-triples" \
   "$END_USER_BASE_URL")
 
-if echo "$body" | grep -q '"Overwritten"'; then
+if grep -q '"Overwritten"' <<< "$body"; then
   echo "DEBUG: the write went through despite the failed precondition"
   exit 1
 fi

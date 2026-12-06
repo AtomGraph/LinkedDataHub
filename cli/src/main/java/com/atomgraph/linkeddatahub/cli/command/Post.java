@@ -23,7 +23,9 @@ import jakarta.ws.rs.core.MediaType;
 import java.net.URI;
 import java.nio.file.Path;
 import org.apache.jena.rdf.model.Model;
+import com.atomgraph.linkeddatahub.cli.mixin.PreconditionMixin;
 import picocli.CommandLine.Command;
+import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 
@@ -32,7 +34,7 @@ import picocli.CommandLine.Parameters;
  *
  * @author Martynas Jusevičius {@literal <martynas@atomgraph.com>}
  */
-@Command(name = "post", description = "Creates an RDF document from a file or stdin.")
+@Command(name = "post", description = "Appends RDF from a file or stdin to an existing document.")
 public class Post extends BaseCommand
 {
 
@@ -45,12 +47,15 @@ public class Post extends BaseCommand
     @Parameters(index = "1", arity = "0..1", paramLabel = "FILE", description = "Path to the RDF file (stdin is read when absent)")
     private Path file;
 
+    @Mixin
+    private PreconditionMixin precondition;
+
     @Override
     public Integer call() throws Exception
     {
         String mediaType = resolveContentType(contentType, file);
         Model model = file != null ? readModel(mediaType, target, file) : readModel(mediaType, target, System.in);
-        HttpException.checkWrite(target, getClient().post(target, Entity.entity(model, MediaType.valueOf(mediaType)), ACCEPT_TURTLE)).close();
+        HttpException.checkWrite(target, getClient().post(target, Entity.entity(model, MediaType.valueOf(mediaType)), ACCEPT_TURTLE, precondition.headers())).close();
         print(target);
 
         return 0;

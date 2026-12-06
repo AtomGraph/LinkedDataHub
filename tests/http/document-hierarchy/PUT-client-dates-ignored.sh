@@ -68,7 +68,7 @@ echo "DEBUG: create. Expected: $STATUS_CREATED Got: $status"
 
 created=$(stored)
 echo "DEBUG: after create: $created"
-if echo "$created" | grep -q '"2001-\|"2099-'; then echo "DEBUG: a client-supplied date was kept on create"; exit 1; fi
+if grep -q '"2001-\|"2099-' <<< "$created"; then echo "DEBUG: a client-supplied date was kept on create"; exit 1; fi
 echo "DEBUG: dct:created count. Expected: 1 Got: $(count created "$created")"
 [ "$(count created "$created")" -eq 1 ] || exit 1
 echo "DEBUG: dct:modified count. Expected: 0 Got: $(count modified "$created")"
@@ -85,9 +85,9 @@ echo "DEBUG: update. Expected: $STATUS_NO_CONTENT Got: $status"
 
 updated=$(stored)
 echo "DEBUG: after update: $updated"
-if echo "$updated" | grep -q '"2001-\|"2099-'; then echo "DEBUG: a client-supplied date was kept on update"; exit 1; fi
+if grep -q '"2001-\|"2099-' <<< "$updated"; then echo "DEBUG: a client-supplied date was kept on update"; exit 1; fi
 echo "DEBUG: dct:created. Expected: $created_date"
-echo "$updated" | grep -qF "$created_date" || exit 1
+grep -qF "$created_date" <<< "$updated" || exit 1
 echo "DEBUG: dct:created count. Expected: 1 Got: $(count created "$updated")"
 [ "$(count created "$updated")" -eq 1 ] || exit 1
 echo "DEBUG: dct:modified count. Expected: 1 Got: $(count modified "$updated")"
@@ -101,8 +101,8 @@ echo "DEBUG: append. Expected: $STATUS_NO_CONTENT Got: $status"
 
 appended=$(stored)
 echo "DEBUG: after append: $appended"
-if echo "$appended" | grep -q '"2001-\|"2099-'; then echo "DEBUG: a client-supplied date was kept on append"; exit 1; fi
-echo "$appended" | grep -qF "$created_date" || exit 1
+if grep -q '"2001-\|"2099-' <<< "$appended"; then echo "DEBUG: a client-supplied date was kept on append"; exit 1; fi
+grep -qF "$created_date" <<< "$appended" || exit 1
 echo "DEBUG: dct:created count. Expected: 1 Got: $(count created "$appended")"
 [ "$(count created "$appended")" -eq 1 ] || exit 1
 echo "DEBUG: dct:modified count. Expected: 1 Got: $(count modified "$appended")"
@@ -116,4 +116,4 @@ last_modified=$(curl -k -s -I \
   "$document" \
 | grep -i '^last-modified:' | tr -d '\r')
 echo "DEBUG: $last_modified"
-if echo "$last_modified" | grep -q "2099"; then exit 1; fi
+if grep -q "2099" <<< "$last_modified"; then exit 1; fi

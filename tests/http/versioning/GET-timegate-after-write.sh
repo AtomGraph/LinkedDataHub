@@ -69,11 +69,11 @@ for i in $(seq 1 60); do
       -E "$AGENT_CERT_FILE":"$AGENT_CERT_PWD" \
       "${doc_url}?timegate" \
     | tr -d '\r')
-    status=$(echo "$headers" | head -n 1 | cut -d ' ' -f 2)
+    status=$(head -n 1 <<< "$headers" | cut -d ' ' -f 2)
 
     if [ "$status" = "503" ]; then
-        echo "$headers" | grep -qi '^Retry-After: [0-9]'
-        echo "$headers" | grep -qi '^Cache-Control:.*no-store'
+        grep -qi '^Retry-After: [0-9]' <<< "$headers"
+        grep -qi '^Cache-Control:.*no-store' <<< "$headers"
         waited=true
         sleep 1
         continue

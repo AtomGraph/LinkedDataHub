@@ -15,12 +15,12 @@ response=$(curl -k -s -D - -o /dev/null \
   -H "Accept-Encoding: gzip" \
   "${END_USER_BASE_URL}static/com/atomgraph/linkeddatahub/xsl/client.xsl.sef.json")
 
-if ! echo "$response" | grep -qi "Content-Encoding: gzip"; then
+if ! grep -qi "Content-Encoding: gzip" <<< "$response"; then
   echo "Content-Encoding: gzip not found on client.xsl.sef.json"
   exit 1
 fi
 
-if ! echo "$response" | grep -q "HTTP/.* 200"; then
+if ! grep -q "HTTP/.* 200" <<< "$response"; then
   echo "client.xsl.sef.json did not return 200 OK"
   exit 1
 fi

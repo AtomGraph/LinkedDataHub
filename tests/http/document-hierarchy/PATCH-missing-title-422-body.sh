@@ -56,7 +56,7 @@ echo "$ntriples"
 
 expected="<http://spinrdf.org/spin#violationRoot> <${END_USER_BASE_URL}>"
 echo "DEBUG: Expected present: $expected"
-if ! echo "$ntriples" | grep -qF "$expected"; then
+if ! grep -qF "$expected" <<< "$ntriples"; then
     echo "DEBUG: Violation root missing!"
     exit 1
 fi
@@ -65,7 +65,7 @@ fi
 
 expected="<${END_USER_BASE_URL}> <http://www.w3.org/1999/02/22-rdf-syntax-ns#_1> <${END_USER_BASE_URL}#select-children>"
 echo "DEBUG: Expected present: $expected"
-if ! echo "$ntriples" | grep -qF "$expected"; then
+if ! grep -qF "$expected" <<< "$ntriples"; then
     echo "DEBUG: Violating document description missing!"
     exit 1
 fi
@@ -75,7 +75,7 @@ fi
 
 unexpected="^<${END_USER_BASE_URL}#select-children> "
 echo "DEBUG: Expected absent as subject: <${END_USER_BASE_URL}#select-children>"
-if echo "$ntriples" | grep -q "$unexpected"; then
+if grep -q "$unexpected" <<< "$ntriples"; then
     echo "DEBUG: Block description leaked into the 422 body!"
     exit 1
 fi

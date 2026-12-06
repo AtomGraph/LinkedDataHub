@@ -34,6 +34,7 @@ import org.apache.jena.vocabulary.OWL;
 import org.apache.jena.vocabulary.RDF;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -209,6 +210,163 @@ public class AdminDiscoveryTest
             String importPost = server.getRequests().stream().filter(r -> r.method().equals("POST") && r.body().contains("CSVImport")).
                 map(StubServer.Request::body).findFirst().orElseThrow();
             assertTrue(importPost.contains(printed.substring(printed.indexOf('#'))), importPost);
+        }
+    }
+
+    private static List<StubServer.Request> writes(StubServer server)
+    {
+        return server.getRequests().stream().filter(r -> List.of("POST", "PUT", "PATCH", "DELETE").contains(r.method())).collect(Collectors.toList());
+    }
+
+    @Test
+    public void importCsvWritesTheQueryAndTheImportInOneRequest(@TempDir Path dir) throws Exception
+    {
+        try (StubServer server = new StubServer())
+        {
+            server.responds(200, "");
+            Path query = Files.writeString(dir.resolve("q.rq"), "CONSTRUCT WHERE { ?s ?p ?o }");
+            Path csv = Files.writeString(dir.resolve("d.csv"), "a,b\n1,2\n");
+            URI target = server.baseURI().resolve("items/");
+            StringWriter out = new StringWriter(), err = new StringWriter();
+
+            int code = commandLine(out, err).execute("import", "csv", "-c", keyStorePath().toString(), "-p", "changeit",
+                "--title", "Items", "--query-file", query.toString(), "--csv-file", csv.toString(), target.toString());
+
+            assertEquals(0, code, err.toString());
+            List<StubServer.Request> writes = writes(server);
+            assertEquals(2, writes.size(), "the file, then the query and the import together: " + methodsAndTargets(server));
+            assertTrue(writes.get(0).header("content-type").startsWith("multipart/form-data"), "the file is uploaded first: " + writes.get(0).header("content-type"));
+            String body = writes.get(1).body();
+            assertTrue(body.contains("CSVImport") && body.contains("CONSTRUCT WHERE"), "one write holds the import and the query it names: " + body);
+        }
+    }
+
+    @Test
+    public void importRdfWritesTheQueryAndTheImportInOneRequest(@TempDir Path dir) throws Exception
+    {
+        try (StubServer server = new StubServer())
+        {
+            server.responds(200, "");
+            Path query = Files.writeString(dir.resolve("q.rq"), "CONSTRUCT WHERE { ?s ?p ?o }");
+            Path rdf = Files.writeString(dir.resolve("d.ttl"), "<http://a> <http://b> <http://c> .");
+            URI target = server.baseURI().resolve("items/");
+            StringWriter out = new StringWriter(), err = new StringWriter();
+
+            int code = commandLine(out, err).execute("import", "rdf", "-c", keyStorePath().toString(), "-p", "changeit",
+                "--title", "Items", "--query-file", query.toString(), "--rdf-file", rdf.toString(), "--content-type", "text/turtle", target.toString());
+
+            assertEquals(0, code, err.toString());
+            List<StubServer.Request> writes = writes(server);
+            assertEquals(2, writes.size(), "the file, then the query and the import together: " + methodsAndTargets(server));
+            assertTrue(writes.get(0).header("content-type").startsWith("multipart/form-data"), "the file is uploaded first: " + writes.get(0).header("content-type"));
+            String body = writes.get(1).body();
+            assertTrue(body.contains("RDFImport") && body.contains("CONSTRUCT WHERE"), "one write holds the import and the query it names: " + body);
+        }
+    }
+
+    @Test
+    public void importOntologySourceWritesTheVocabularyWithItsConstructorsOnce() throws Exception
+    {
+        try (StubServer endUser = new StubServer(); StubServer admin = new StubServer())
+        {
+            URI source = URI.create("http://example.org/vocab#");
+            URI graph = admin.baseURI().resolve("ontologies/vocab/");
+            URI queryDoc = admin.baseURI().resolve("queries/construct-constructors/");
+            endUser.respondsWithHeader("Link", link(admin.baseURI(), LDS + "admin"));
+            // the vocabulary, through the Linked Data proxy
+            admin.respondsTo("/", 200, "text/turtle", "<http://example.org/vocab#Book> a <http://www.w3.org/2002/07/owl#Class> .");
+            admin.respondsTo("/queries/construct-constructors/", 200, "text/turtle",
+                "<" + queryDoc + "#this> <http://spinrdf.org/sp#text> \"CONSTRUCT { ?class <http://example.org/constructor> ?class } WHERE { ?class a <http://www.w3.org/2002/07/owl#Class> }\" .");
+            admin.responds(200, "");
+            StringWriter out = new StringWriter(), err = new StringWriter();
+
+            int code = commandLine(out, err).execute("admin", "import", "ontology", "-c", keyStorePath().toString(), "-p", "changeit",
+                "--source", source.toString(), "--graph", graph.toString(), endUser.baseURI().toString());
+
+            assertEquals(0, code, err.toString());
+            assertTrue(admin.getRequests().stream().noneMatch(r -> r.target().startsWith("/sparql")), "the constructors are derived here, not by the endpoint: " + methodsAndTargets(admin));
+            List<StubServer.Request> writes = writes(admin);
+            assertEquals(List.of("POST " + graph.getRawPath()), writes.stream().map(r -> r.method() + " " + r.target()).toList(), "one write");
+
+            Model written = ModelFactory.createDefaultModel();
+            RDFParser.create().source(new StringReader(writes.get(0).body())).lang(Lang.TURTLE).base(graph.toString()).parse(written);
+            org.apache.jena.rdf.model.Resource book = written.createResource("http://example.org/vocab#Book");
+            assertTrue(written.contains(book, RDF.type, OWL.Class), "the vocabulary");
+            assertTrue(written.contains(book, written.createProperty("http://example.org/constructor"), book), "its constructor");
+            assertTrue(written.contains(written.createResource(graph.toString()), org.apache.jena.sparql.vocabulary.FOAF.primaryTopic, written.createResource(source.toString())), "the annotation of its source");
+        }
+    }
+
+    @Test
+    public void importOntologyFileReplacesOnlyTheStateItRead(@TempDir Path dir) throws Exception
+    {
+        try (StubServer endUser = new StubServer(); StubServer admin = new StubServer())
+        {
+            URI ontology = endUser.baseURI().resolve("ns#");
+            URI doc = admin.baseURI().resolve("ontologies/namespace/");
+            endUser.respondsWithHeader("Link", link(admin.baseURI(), LDS + "admin") + ", " + link(ontology, LDS + "ontology"));
+            admin.respondsTo("/ontologies/namespace/", 200, "text/turtle", "<" + doc + "> <http://purl.org/dc/terms/title> \"Namespace\" .");
+            admin.respondsWithHeader("ETag", "\"seeded\"").responds(200, "");
+            Path file = dir.resolve("ns.ttl");
+            Files.writeString(file, "<#> a <http://www.w3.org/2002/07/owl#Ontology> .");
+            StringWriter out = new StringWriter(), err = new StringWriter();
+
+            int code = commandLine(out, err).execute("admin", "import", "ontology", "-c", keyStorePath().toString(), "-p", "changeit",
+                "--file", file.toString(), endUser.baseURI().toString());
+
+            assertEquals(0, code, err.toString());
+            assertEquals(List.of("GET", "PUT"), admin.getRequests().stream().filter(r -> r.target().equals(doc.getRawPath())).map(StubServer.Request::method).toList(),
+                "read once, then replaced: no second read for the tag");
+            StubServer.Request put = admin.getRequests().stream().filter(r -> r.method().equals("PUT")).findFirst().orElseThrow();
+            assertEquals("\"seeded\"", put.header("If-Match"), "the state whose header was kept");
+        }
+    }
+
+    @Test
+    public void createGroupOnlyCreates() throws Exception
+    {
+        try (StubServer endUser = new StubServer(); StubServer admin = new StubServer())
+        {
+            endUser.respondsWithHeader("Link", link(admin.baseURI(), LDS + "admin"));
+            admin.responds(412, ""); // a group is already there
+            StringWriter out = new StringWriter(), err = new StringWriter();
+
+            int code = commandLine(out, err).execute("admin", "create", "group", "-c", keyStorePath().toString(), "-p", "changeit",
+                "--name", "Writers", "--slug", "writers", "--member", "http://example.org/agent#this", endUser.baseURI().toString());
+
+            assertEquals(1, code, "an existing group fails the command");
+            assertTrue(err.toString().contains("--if-absent"), err.toString());
+            assertEquals("*", admin.getLastHeader("If-None-Match"));
+            assertNull(admin.getLastHeader("If-Match"), "quoting a tag would let the create replace the group");
+
+            out = new StringWriter();
+            err = new StringWriter();
+            code = commandLine(out, err).execute("admin", "create", "group", "-c", keyStorePath().toString(), "-p", "changeit",
+                "--name", "Writers", "--slug", "writers", "--member", "http://example.org/agent#this", "--if-absent", endUser.baseURI().toString());
+
+            assertEquals(0, code, err.toString());
+            assertEquals(admin.baseURI().resolve("acl/groups/writers/").toString(), out.toString().strip());
+            assertEquals(List.of("PUT", "PUT"), writes(admin).stream().map(StubServer.Request::method).toList(), "one attempt each, and the group left as it is");
+        }
+    }
+
+    @Test
+    public void makePublicLeavesAnExistingSparqlAuthorization() throws Exception
+    {
+        try (StubServer endUser = new StubServer(); StubServer admin = new StubServer())
+        {
+            endUser.respondsWithHeader("Link", link(admin.baseURI(), LDS + "admin"));
+            admin.respondsTo("/acl/authorizations/public-sparql/", 412, "text/turtle", ""); // an administrator's, since changed
+            admin.responds(200, "");
+            StringWriter out = new StringWriter(), err = new StringWriter();
+
+            int code = commandLine(out, err).execute("admin", "make-public", "-c", keyStorePath().toString(), "-p", "changeit",
+                endUser.baseURI().toString());
+
+            assertEquals(0, code, err.toString());
+            StubServer.Request sparql = writes(admin).stream().filter(r -> r.target().equals("/acl/authorizations/public-sparql/")).findFirst().orElseThrow();
+            assertEquals("PUT", sparql.method());
+            assertEquals("*", sparql.header("If-None-Match"), "created only if absent");
         }
     }
 

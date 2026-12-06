@@ -41,8 +41,11 @@ public class AddView extends BaseCommand
     @Option(names = "--description", paramLabel = "DESCRIPTION", description = "Description of the view (optional)")
     private String description;
 
-    @Option(names = "--uri", paramLabel = "URI", description = "URI of the view (optional, blank node if not set)")
+    @Option(names = "--uri", paramLabel = "URI", description = "URI of the view: a reference resolved against the document, #name or absolute (optional, blank node if not set)")
     private String uri;
+
+    @Option(names = "--fragment", paramLabel = "NAME", description = "Name of the view in the document: NAME is #NAME (optional; excludes --uri)")
+    private String fragment;
 
     @Option(names = "--mode", paramLabel = "MODE_URI", description = "URI of the layout mode (optional)")
     private URI mode;
@@ -53,6 +56,7 @@ public class AddView extends BaseCommand
     @Override
     public Integer call() throws Exception
     {
+        uri = com.atomgraph.linkeddatahub.cli.util.Identities.of(uri, fragment, getSpec());
         post(getClient(), target, Views.view(target, uri, query, title, description, mode));
         print(target);
 

@@ -46,7 +46,7 @@ exclude-result-prefixes="#all"
          question writes the chat, the object block that places it and the document's rdf:_N for that block; a click
          that asks nothing leaves nothing behind. Every turn is written to the chat's own document when it ends (the
          answer has landed, or could not), with its plan, what the execution reported - the result capped - and how
-         it went, so a block rendered again draws every turn from the store (the ldh:Chat RowHook below).
+         it went, so a block rendered again draws every turn from the store (the ldh:Chat hydration hook below).
 
          Within a block, a conversation is a sequence of cards, one per question, each holding its plan under its own
          id in LinkedDataHub.chat so that a card's Execute runs that card's plan and no other. -->
@@ -146,7 +146,7 @@ exclude-result-prefixes="#all"
          the conversation, read from the chat's own document - its turns are resources there, not properties of the chat,
          so the row the object block drew does not hold them. The document's acl:mode links say whether the reader may
          continue it -->
-    <xsl:template match="*[@typeof = '&ldh;Chat'][@about]" mode="ldh:RowHook" as="function(item()?) as map(*)">
+    <xsl:template match="*[@typeof = '&ldh;Chat'][@about]" mode="ldh:HydrationHook" as="function(item()?) as map(*)">
         <xsl:param name="container" select="." as="element()"/>
         <xsl:variable name="chat-uri" select="xs:anyURI(@about)" as="xs:anyURI"/>
         <xsl:variable name="doc-uri" select="ac:document-uri($chat-uri)" as="xs:anyURI"/>
@@ -779,10 +779,11 @@ exclude-result-prefixes="#all"
         </xsl:apply-templates>
         <xsl:sequence select="ldh:busy-cursor()"/>
 
-        <!-- where the reader is: the document in the address bar, its dataspace's endpoint and the dataspace's ontology, the
-             context a plan against this instance needs. Read now rather than stamped at render, since navigation moves them -->
+        <!-- where the reader is: the document in the address bar, its dataspace's endpoint, the dataspace's ontology and the
+             dataspace context (every dataspace of the deployment, for a question that spans them), the context a plan against
+             this instance needs. Read now rather than stamped at render, since navigation moves them -->
         <xsl:variable name="ontology" select="if (exists(lds:ontology())) then map{ 'ontology': string(lds:ontology()) } else map{}" as="map(xs:string, xs:string)"/>
-        <xsl:variable name="body" select="serialize(map:merge((map{ 'question': $question, 'document': string(ac:absolute-path(ldh:request-uri())), 'endpoint': string(sd:endpoint()), 'history': $history }, $ontology)), map{ 'method': 'json' })" as="xs:string"/>
+        <xsl:variable name="body" select="serialize(map:merge((map{ 'question': $question, 'document': string(ac:absolute-path(ldh:request-uri())), 'endpoint': string(sd:endpoint()), 'context': string(resolve-uri('context', lds:base())), 'history': $history }, $ontology)), map{ 'method': 'json' })" as="xs:string"/>
         <xsl:variable name="request" select="map{ 'method': 'POST', 'href': ldh:webalgebra-href('webalgebra/plans'), 'media-type': 'application/json', 'body': $body, 'headers': map{ 'Accept': 'application/xml' } }" as="map(*)"/>
         <xsl:variable name="context" select="map{ 'request': $request, 'card': id($card-id, ixsl:page()), 'form': $form, 'chat': $chat, 'doc-uri': xs:anyURI($chat/@data-doc), 'question': $question }" as="map(*)"/>
 

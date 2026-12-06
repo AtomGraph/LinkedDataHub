@@ -34,6 +34,13 @@ reports each breach with its line. The rules, by name:
   (`hooks.xsl`, `client/hooks.xsl` and what they import), the unnamed mode included for the value leaves.
   Today: `ldh:TreeNode`, `ac:PropertyEditor`, `ldh:ContentColumn`, `ldh:TreeChildrenLoad`, `ldh:TreeParentsLoad`,
   `ldh:DateTimePair`, `ldh:TypeControl`, the value leaves of `imports/values.xsl` and the unnamed mode.
+- **claims.** In a mode where one rule wins (an open mode that is not collecting), a rule matches by a term the
+  package claims, read off its pattern: a property or class element its path tests outside a predicate
+  (`skos:narrower`, `as:content/text()`), or a string the pattern compares with (a class URI, a class of the
+  package's own markup). Attributes, `rdf:` names, unprefixed names and a key's name are no term: `*`,
+  `*[@rdf:about]`, `rdf:Description` and `button` claim every node, and are reported. When an application imports
+  several packages, what each claims is compared mode by mode (`PackageService.reportConflicts`), and a term two of
+  them claim in the same mode is reported: the package imported later would replace the other's rendering of it.
 - **names.** A function, named template, variable, param, key, accumulator or mode is declared in the package's
   own namespace, not in `ldh:`, `ac:`, `lds:`, `xhtml:`, `svg:` or no namespace.
 - **globals.** No `xsl:output`, `strip-space`, `preserve-space`, `decimal-format`, `namespace-alias`,
@@ -47,7 +54,16 @@ reports each breach with its line. The rules, by name:
 - **ids.** No literal `id` attribute and no constructed one: the platform finds its own elements by id, a
   package addresses its markup by class.
 - **collecting.** In a mode marked `ldh:collecting="true"`, a template ends with `xsl:next-match`, so every
-  package's contribution for a node runs. No open mode is collecting today; the drawer sections of #527 will be.
+  package's contribution for a node runs. `ldh:ContentColumn` collects today; the drawer sections of #527 will.
+  A mode collects when it is applied to something no one package owns: the document, the drawer.
+- **failure.** No `xsl:message` with `terminate`, no `error()`: either ends the transformation, and with it the
+  page every other rule was rendering. A rule with nothing to say renders nothing.
+- **markup.** What a rule returns is placed in a page, so it holds nothing the page runs: no element the
+  platform takes out of an XML literal (`script`, `style`, `object`, `embed`, `base`, `link`, `meta`... the
+  `ldh:SafeXHTML` rule, in any namespace), no `on*` or `srcdoc` attribute, no `javascript:`, `vbscript:` or
+  `data:` URL (an image's `src` excepted) written into `href`, `src`, `action`, `formaction`, `poster` or
+  `background`; no `xsl:element` or `xsl:attribute` with a computed name or one of those names; no `parse-xml`
+  or `parse-xml-fragment`; no `xsl:copy` or `xsl:copy-of`. An XML literal renders through `ldh:XHTMLContent`.
 
 Calls into the platform are free. A rule may call any platform function, named template or open mode:
 with no `ixsl:` and no I/O it can only compute with what they return.
@@ -58,13 +74,14 @@ What each open mode returns:
 | --- | --- | --- |
 | `ldh:TreeNode` | a resource in a tree | the node's `li` (decorate the fallback with `xsl:next-match`) |
 | `ac:PropertyEditor` | a resource or statement | its property list or row; empty hides |
-| `ldh:ContentColumn` | the document | markup for the column beside the content body |
+| `ldh:ContentColumn` | the document | markup for a column beside the content body; collecting, so it ends with `xsl:next-match` passing `$mode` on |
 | `ldh:TreeChildrenLoad` | a node's disclosure button | `map{ 'parent-properties': xs:anyURI*, 'child-properties': xs:anyURI* }` |
 | `ldh:TreeParentsLoad` | the `ul.ldh-tree` | the same map, for the climb |
 | the value leaves | a property, value or control | markup |
 
-`ldh:RowHook` is sealed: a factory of deferred work is control flow, which a package does not get. The mode and
-the platform's own rules in it live in `client/block.xsl`.
+`ldh:HydrationHook`, the work a rendered element schedules, is sealed: a factory of deferred work is control flow,
+which a package does not get. The mode, the `ldh:Hydrate` walk that asks it and the platform's own rules in it live in
+`client/block.xsl`.
 
 ## Rule 2: behaviour is declared and carried out
 
@@ -110,6 +127,34 @@ skos:Concept ldh:action :DeleteConcept .
   the published `webalgebra-server-ldh:latest` image (2026-10-29) does not and answers "Unknown operation: request".
   The action spec needs a release of it, or a locally built image (`WEBALGEBRA_VERSION`), to run.
 
+## Rule 3: the ontology claims terms, one package per term
+
+An application's ontology is the union of its own and its packages' (`owl:imports`), and a union takes nothing
+back: what one package asserts holds for the others' data too. A package says what its own terms mean freely. An
+axiom about a term it does not define is a **claim** on that term: the package speaks for it in the applications
+that import it, which is what importing a package for SKOS or ActivityStreams means. `PackageOntologyContract`
+reads the claims and reports two things:
+
+- **reserved.** A claim on a term of the platform's vocabularies (`ldh:`, `lds:`, `dh:`, `def:`, `ac:`, `acl:`) or of
+  the languages' (`rdf:`, `rdfs:`, `owl:`, `xsd:`): no package speaks for those. Read when the platform materialises
+  the ontology (`PackageService.materialize`).
+- **claims.** A term two imported packages claim: each would change what the other's data means. Compared once per
+  import set (`PackageService.reportOntologyConflicts`), as the stylesheets' claims are.
+
+What makes a claim: `rdfs:subClassOf`, `rdfs:subPropertyOf`, `rdfs:domain`, `rdfs:range`, a class expression
+(`owl:unionOf`...), a property chain, a key or a characteristic (`a owl:FunctionalProperty`...) with a subject the
+ontology does not define; `owl:equivalentClass`, `owl:equivalentProperty`, `owl:sameAs`, `owl:inverseOf`,
+`owl:disjointWith` and `owl:propertyDisjointWith` with either end not its own, since they read both ways.
+
+- A term is the ontology's own when it is a fragment of the ontology's document (a hash namespace), when it is
+  `rdfs:isDefinedBy` the ontology, or when it is a blank node.
+- No claim: placing an own class or property under another vocabulary's (`:Inbox rdfs:subClassOf as:OrderedCollection`),
+  and attaching to another vocabulary's term what the platform reads off it (`skos:Concept ldh:action`,
+  `spin:constraint`, a constructor, `skos:narrower ldh:view`, a label). An attachment adds to what a resource of
+  the class offers; an axiom changes which resources are of the class.
+- Messaging claims `as:inReplyTo` (`rdfs:range as:Note`, which shows the Replies view on notes); the taxonomy
+  package claims nothing.
+
 ### What the check does not cover
 
 - **Reads.** A plan's reads (GET, SELECT) go out with the reader's authority to this dataspace and anonymously
@@ -117,7 +162,17 @@ skos:Concept ldh:action :DeleteConcept .
   it into a public document; the write would show in the set, as a URI. A read policy is open.
 - **Semantics.** The dialog shows methods and URIs, not what each update changes. Showing the bodies needs
   the executor to report them (`wa:write` carries method, uri and operations today).
-- **Two packages replacing the same node** in a replacing mode: the later import wins, silently.
+- **A rule that fails.** The `failure` rule covers a rule that ends the transformation on purpose. A dynamic error
+  (a type error, a division by zero) still ends it; containing one to the slot it happened in is the platform's to
+  do, where it applies an open mode.
+- **Markup the data carries.** The `markup` rule reads what the stylesheet writes. Nodes of the data returned by
+  `xsl:sequence`, and a URL whose scheme comes from the data (`href="{@rdf:resource}"`), are not seen: the first
+  cannot be told from constructed markup without typing the expression, the second is every link there is.
+- **Two packages claiming the same resource by different terms**: a resource typed with a class of each, in a
+  replacing mode applied to resources (`ldh:TreeNode`, `ac:PropertyEditor`). `rdf:type` is many-valued, so no
+  comparison of patterns sees it; the later import wins. The `claims` rule covers the same term claimed twice.
+- **Constraints.** A `spin:constraint` a package attaches to another vocabulary's class refuses data the other
+  packages could write before it was imported. It is an attachment, and allowed; it is also the one that takes away.
 - **Denial of service** in a stylesheet (unbounded recursion) or a plan (the executor's deadline bounds it).
 
 ## The two cases
@@ -138,7 +193,8 @@ sender. Still to come: sent copies, *Archive* and *Mark read*, withdrawing conse
 
 ## Order of work
 
-1. The check, reporting only. Done: `PackageContract`, `PackageContractTest`.
+1. The check, reporting only. Done: `PackageContract`, `PackageContractTest`; `PackageOntologyContract`,
+   `PackageOntologyContractTest`.
 2. Generic tree operations; the drawer on them. Done: `client/tree.xsl`.
 3. The taxonomy package on the contract. Done, both copies.
 4. Actions. Done: `ldh:action`, `ldh:Action`, `ldh:plan`, `client/action.xsl`, `client/webalgebra.xsl`.

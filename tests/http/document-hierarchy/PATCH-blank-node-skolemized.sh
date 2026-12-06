@@ -57,5 +57,5 @@ rdf_99_line=$(echo "$response" | grep -E "^<${END_USER_BASE_URL}> <http://www.w3
 [ -n "$rdf_99_line" ] || exit 1
 
 # object of rdf:_99 must be a URI (<...>), not a blank node label (_:...)
-! echo "$rdf_99_line" | grep -qE '_:[A-Za-z0-9]+ \.$'
-echo "$rdf_99_line" | grep -qE '<\S+> \.$'
+! grep -qE '_:[A-Za-z0-9]+ \.$' <<< "$rdf_99_line"
+grep -qE '<\S+> \.$' <<< "$rdf_99_line"

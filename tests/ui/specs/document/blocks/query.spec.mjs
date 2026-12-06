@@ -1,28 +1,23 @@
 // The query block: a stored SPARQL query, run and shown.
 //
-// Rendered from a document of its own (lib/fixtures.mjs, `queryDocument`) because its editor
-// costs the page a console error: YASQE 2 fetches its prefix list from http://prefix.cc over
-// plain HTTP, the browser blocks that as mixed content from an HTTPS page, and lib/console.mjs
-// fails any page that logs it - rightly, and it is the reason this block was the one component
-// in the inventory with no spec. The allowance below is one pattern with the defect named, and
-// it is the platform's to remove: client/block/query.xsl initialises the editor with its default
-// autocompleters, and the fetch goes with them.
+// Rendered from a document of its own (lib/fixtures.mjs, `queryDocument`).
 //
 // What the block does on arrival is run the query and table the result set, editor folded away.
 // The editor unfolds from the card header, and Run re-queries with whatever it says - which is
 // the assertion that matters, since a Run that re-ran the STORED query would table the same rows.
 //
-// The View tab does not work, and the last test pins that as an expected failure. Its handler
-// (client/block/query.xsl, the view-mode tab) builds a detached `<div typeof="ldh:View">` and
-// applies ldh:RenderRow to it with the block passed as a parameter - but ldh:RenderRow
-// (client/block.xsl) declares no parameters and hands the element to ldh:RowHook bare, whose
-// `block` defaults to the nearest ancestor `.block` of a node that has no ancestors at all. The
-// page reports "Required cardinality of value in 'xsl:param name=\"block\"' expression is exactly
-// one; supplied value is empty" and the results container stays empty. Measured 2026-09-28 on
-// develop. The test passes the day the tab renders rows, and then reports the annotation as stale.
+// The View tab is the last pair of tests. Its handler (client/block/query.xsl, the view-mode tab)
+// writes a `<div typeof="ldh:View">` into the results container and starts it as any other view:
+// the view reads the block it belongs to off its ancestors, and the Create footer the tab wrote
+// beside its results stays where the results render leaves it. It once built the view as a detached
+// document instead and told it the block and container by parameter, which the walk that starts a
+// view dropped: the page reported "Required cardinality of value in 'xsl:param name=\"block\"'
+// expression is exactly one; supplied value is empty" and the results container stayed empty
+// (measured 2026-09-28 on develop, when the test was pinned as an expected failure).
 import { test, expect } from '../../../lib/console.mjs';
 import { goto } from '../../../lib/settle.mjs';
 import { fixtures, itemCount, itemTitle, itemUri, ldh } from '../../../lib/fixtures.mjs';
+import { inMode, READ_MODE } from '../../../lib/mode.mjs';
 import { endUserBase } from '../../../lib/stack.mjs';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -35,14 +30,6 @@ const resultsTable = block => block.locator('.sparql-query-results .google-visua
 const editorToggle = block => block.locator('.ldh-block-head button.tb-query');
 
 test.describe('the query block', { tag: '@owner' }, () => {
-    test.beforeEach(({ allowNoise }) => {
-        allowNoise.push({
-            pattern: /prefix\.cc/,
-            reason: 'YASQE 2 fetches http://prefix.cc for prefix completion, which the browser blocks as '
-                + 'mixed content - a platform defect in the editor initialisation, not this spec\'s doing',
-        });
-    });
-
     test('runs its stored query on arrival and tables the result set', async ({ page }) => {
         await goto(page, fixtures.queryDocument);
         const block = queryBlock(page);
@@ -146,13 +133,7 @@ test.describe('the query block', { tag: '@owner' }, () => {
         await expect(page.locator('.ldh-failure')).toHaveCount(0);
     });
 
-    test('the View tab renders the same result set as rows', async ({ page, allowNoise }) => {
-        test.fail(true, 'the view-mode tab applies ldh:RenderRow to a detached element, and ldh:RowHook finds no block');
-        allowNoise.push({
-            pattern: /pageerror: Required cardinality of value in 'xsl:param name="Q\{\}block"'/,
-            reason: 'the defect this test is expected to fail on, so the failure is the assertion below and not the guard',
-        });
-
+    test('the View tab renders the same result set as rows', async ({ page }) => {
         await goto(page, fixtures.queryDocument);
         const block = queryBlock(page);
         await expect(resultsTable(block)).toBeVisible({ timeout: 30_000 });
@@ -165,6 +146,22 @@ test.describe('the query block', { tag: '@owner' }, () => {
         await expect(rows).toHaveCount(Math.min(20, itemCount));
         await expect(rows.first().locator('.ti')).toHaveText(itemTitle(1));
         await expect(resultsTable(block)).toHaveCount(0);
+    });
+
+    // Creating POSTs a view into the document, so the button is offered to an agent who may append to it, and
+    // only in the Properties layout, which renders the document's own resources - the rule the chart tab's
+    // Create follows. The query document above opens on its content, an Object block naming the query, where
+    // the button is not offered; the container document describes the query itself, and its Properties layout
+    // renders the block the button goes under
+    test('the View tab offers Create to an agent who may append', async ({ page }) => {
+        await goto(page, inMode(fixtures.container, READ_MODE));
+        const block = queryBlock(page);
+        await expect(resultsTable(block)).toBeVisible({ timeout: 30_000 });
+
+        await block.locator('.query-results-tabs button.view-mode').click();
+
+        await expect(block.locator('.sparql-query-results li a.row').first()).toBeVisible({ timeout: 30_000 });
+        await expect(block.locator('.sparql-query-results .ldh-block-foot button.btn-create-view')).toBeVisible();
     });
 });
 
@@ -222,13 +219,8 @@ async function saveText(page, query, writtenTo, text) {
 }
 
 test.describe('saving the query', { tag: '@owner' }, () => {
-    test.beforeEach(({ allowNoise }, testInfo) => {
+    test.beforeEach(({}, testInfo) => {
         test.skip(testInfo.project.name !== 'owner', 'saving is offered to an agent who may write');
-        allowNoise.push({
-            pattern: /prefix\.cc/,
-            reason: 'YASQE 2 fetches http://prefix.cc for prefix completion, which the browser blocks as '
-                + 'mixed content - a platform defect in the editor initialisation, not this spec\'s doing',
-        });
     });
 
     // Quotes, a backslash and line breaks are what a SPARQL literal escapes; $this, $type and $text are the

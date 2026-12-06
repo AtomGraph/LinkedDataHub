@@ -114,7 +114,7 @@ done
 
 times=$(cut -f2 "$work/history.tsv")
 first=$(echo "$times" | tail -n 1)
-last=$(echo "$times" | head -n 1)
+last=$(head -n 1 <<< "$times")
 datetimes=$( { echo "$times"; echo "$times" | awk 'NR > 1 { print int((prev + $0) / 2) } { prev = $0 }'; echo $((first - 3600)); echo $((last + 3600)); } | sort -un)
 
 expected=$("$decider" --select "$work/history.tsv")

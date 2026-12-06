@@ -69,7 +69,7 @@ for (( i=0; i<${#cases[@]}; i+=2 )); do
     fi
 
     for attribute in "Secure" "HttpOnly" "SameSite=Lax"; do
-        if ! echo "$state_cookie" | grep -qi "; *${attribute}"; then
+        if ! grep -qi "; *${attribute}" <<< "$state_cookie"; then
             echo "DEBUG: the state cookie lacks ${attribute}"
             exit 1
         fi
