@@ -8,7 +8,8 @@ How the agent is established: the request filters that run before the authorizat
   then replaces the agent, if the principal's own document says the agent `acl:delegates` it.
 * `IDTokenFilterBase`, once per configured provider, reads the `LinkedDataHub.id_token` cookie: a token the provider
   verifies, refreshed if it has expired, names an account by its issuer and subject, and the account names the agent.
-* A request matched to an `lds:Dataset` is never authenticated, and the first filter that sets an agent wins.
+* The first filter that sets an agent wins. A request for a mounted URI (`lds:Mount`) is a request like any other:
+  authenticated here, then authorized as any other request.
 
 The agent is the authorization decision's input (`LdhAcl.allowRequest`). Every failure is either answered by an
 exception mapper (`AuthError`, never `403`) or caught, which leaves the request anonymous.
@@ -333,8 +334,6 @@ structure Request where
   onBehalfOf : Obo
   /-- The `LinkedDataHub.id_token` cookie, decoded; `none` without one or when it is not a JWT. -/
   idToken : Option Token
-  /-- `ApplicationFilter` matched an `lds:Dataset`: a proxied dataset, which no filter authenticates. -/
-  dataset : Bool
   /-- The request's absolute path. -/
   path : Node
 
@@ -377,17 +376,15 @@ def tokens (env : Env) (tc : TokenCache) (path : Node) (idToken : Option Token) 
 /-- The request filters before `AuthorizationFilter`: the agent the request is made by (`none` for anonymous), or
 the failure the request is answered with; and the caches after it. -/
 def authenticate (env : Env) (s : State) (r : Request) : Except AuthError (Option Node) × State :=
-  if r.dataset then (.ok none, s)
-  else
-    let cert := if r.fromProxy then r.clientCert else none
-    match webid env.V env.web s.webids cert r.onBehalfOf with
-    | (.ok a, c) => (.ok (some a), { s with webids := c })
-    | (.err e, c) => (.error e, { s with webids := c })
-    | (.anon, c) =>
-      let s := { s with webids := c }
-      match tokens env s.tokens r.path r.idToken env.providers with
-      | .ok (a, tc) => (.ok (some a), { s with tokens := tc })
-      | .err e => (.error e, s)
-      | .anon => (.ok none, s)
+  let cert := if r.fromProxy then r.clientCert else none
+  match webid env.V env.web s.webids cert r.onBehalfOf with
+  | (.ok a, c) => (.ok (some a), { s with webids := c })
+  | (.err e, c) => (.error e, { s with webids := c })
+  | (.anon, c) =>
+    let s := { s with webids := c }
+    match tokens env s.tokens r.path r.idToken env.providers with
+    | .ok (a, tc) => (.ok (some a), { s with tokens := tc })
+    | .err e => (.error e, s)
+    | .anon => (.ok none, s)
 
 end LdhAuth

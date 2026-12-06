@@ -31,10 +31,10 @@ References, read before writing a stylesheet:
 - A document is not the thing it describes. The topic is `<doc#this>` via `foaf:primaryTopic`.
 - Setup: start every Bash command that runs `ldh` with
   `export LDH_BASE='${user_config.ldh_base}' LDH_CERT_FILE='${user_config.cert_file}';`, the plugin's
-  settings (`/plugin` → ldh → configure); a variable set in one Bash command is gone by the next. `ldh` reads
-  the certificate's password from `LDH_CERT_PASSWORD`, which the user sets in their own environment, such as
-  the `env` block of `~/.claude/settings.json`. If a setting or the password is missing, ask the user for it:
-  never read `secrets/`, search the disk for a certificate or a password, or guess one.
+  settings (`/plugin` → ldh → configure); a variable set in one Bash command is gone by the next. The
+  certificate's password is the plugin's password setting, which `ldh` already has. If a setting is missing
+  or `ldh` reports a missing password, ask the user to set it in the plugin's settings: never read `secrets/`,
+  search the disk for a certificate or a password, or guess one.
   `LDH_PROXY` comes from the environment.
 - **Use an `ldh` that matches the instance.** Build it from the same LinkedDataHub checkout or release
   as the running image (`ldh --version`). An instance whose end-user responses carry no
@@ -64,7 +64,40 @@ Read the fallback in the platform source before overriding it. A replacement mus
 markup contract (element, classes, attributes) the fallback does, or the rest of the page breaks.
 
 Match on your own vocabulary only, i.e. your properties, classes and datatypes. Never match generic
-shapes in a way that changes rendering for data that is not yours.
+shapes in a way that changes rendering for data that is not yours. The contract checks it (`claims`):
+outside a collecting mode a pattern names a term, either a prefixed property or class element on its
+path (`skos:narrower`, `as:content/text()`) or a string it compares with (a class URI, a class of
+your own markup). `*`, `*[@rdf:about]`, `rdf:Description` and `button` name none and are reported,
+and so is a term another imported package matches by in the same mode.
+
+`ldh:ContentColumn` is **collecting**: every package's column for the document is placed, so a rule
+there ends with `<xsl:next-match><xsl:with-param name="mode" select="$mode"/></xsl:next-match>`.
+
+What a rule returns holds nothing the page runs (`markup`): no `script`, `style`, `object`, `embed`,
+`base`, `link` or `meta` element, no `on*` or `srcdoc` attribute, no `javascript:` or `data:` URL
+written into a link, no `xsl:element` or `xsl:attribute` with a computed name, no `parse-xml`, no
+`xsl:copy` or `xsl:copy-of`. Render an XML literal with
+`<xsl:apply-templates select="..." mode="ldh:XHTMLContent"/>`.
+
+A rule never ends the transformation (`failure`): no `xsl:message terminate="yes"`, no `error()`.
+With nothing to say, render nothing.
+
+## What a package ontology can and cannot say
+
+Define your own terms and attach to the others'. Placing your class or property under another
+vocabulary's is free (`:Inbox rdfs:subClassOf as:OrderedCollection`), and so is attaching what the
+platform reads off a class or property (`skos:Concept ldh:action`, `spin:constraint`, a constructor,
+`skos:narrower ldh:view`, a label).
+
+An axiom about a term that is not yours is a **claim** on it: `rdfs:subClassOf`, `rdfs:subPropertyOf`,
+`rdfs:domain`, `rdfs:range` or a characteristic with a subject that is not yours, or
+`owl:equivalentClass`, `owl:equivalentProperty`, `owl:sameAs`, `owl:inverseOf` or `owl:disjointWith`
+with either end not yours. The dataspace's ontology is the union of its packages', so your axiom
+holds for every other package's data too. Claim a term only when your package is the one that
+speaks for that vocabulary, and say so in the package's description. Two limits are checked and
+logged: no claim on the platform's terms (`ldh:`, `lds:`, `dh:`, `def:`, `ac:`, `acl:`) or on
+`rdf:`, `rdfs:`, `owl:` and `xsd:`, and one package per term among those a dataspace imports. A
+term is yours when it is a fragment of your ontology's document or `rdfs:isDefinedBy` your ontology.
 
 ## The stylesheet runs on the server AND in the browser
 

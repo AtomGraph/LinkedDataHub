@@ -17,11 +17,11 @@ for base in "$END_USER_BASE_URL" "$ADMIN_BASE_URL"; do
 
   context=$(curl -k -f -s -H "Accept: application/n-triples" "${base}context")
 
-  echo "$context" | grep -q '<https://w3id.org/atomgraph/linkeddatahub/dataspaces#EndUserDataspace>' || { echo "DEBUG: no EndUserDataspace in ${base}context"; exit 1; }
-  echo "$context" | grep -q '<https://w3id.org/atomgraph/linkeddatahub/dataspaces#AdminDataspace>' || { echo "DEBUG: no AdminDataspace in ${base}context"; exit 1; }
-  echo "$context" | grep -q "<https://w3id.org/atomgraph/linkeddatahub/dataspaces#admin> <${ADMIN_BASE_URL}>" || { echo "DEBUG: no lds:admin <${ADMIN_BASE_URL}> in ${base}context"; exit 1; }
+  grep -q '<https://w3id.org/atomgraph/linkeddatahub/dataspaces#EndUserDataspace>' <<< "$context" || { echo "DEBUG: no EndUserDataspace in ${base}context"; exit 1; }
+  grep -q '<https://w3id.org/atomgraph/linkeddatahub/dataspaces#AdminDataspace>' <<< "$context" || { echo "DEBUG: no AdminDataspace in ${base}context"; exit 1; }
+  grep -q "<https://w3id.org/atomgraph/linkeddatahub/dataspaces#admin> <${ADMIN_BASE_URL}>" <<< "$context" || { echo "DEBUG: no lds:admin <${ADMIN_BASE_URL}> in ${base}context"; exit 1; }
 
-  if echo "$context" | grep -q -E 'atomgraph/core#|sparql-service-description#Service|fuseki:3030|dataspaces#service>|dataspaces#versioningRepository>'; then
+  if grep -q -E 'atomgraph/core#|sparql-service-description#Service|fuseki:3030|dataspaces#service>|dataspaces#versioningRepository>' <<< "$context"; then
     echo "DEBUG: ${base}context leaks internal wiring:"
     echo "$context" | grep -E 'atomgraph/core#|sparql-service-description#Service|fuseki:3030|dataspaces#service>|dataspaces#versioningRepository>'
     exit 1

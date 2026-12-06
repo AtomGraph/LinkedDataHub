@@ -63,7 +63,7 @@ EOF
 expected="$STATUS_CREATED"
 echo "DEBUG: PUT create: Expected: $expected"
 echo "DEBUG: PUT create: Got: $actual"
-echo "$actual" | grep -qE "^(${expected})$"
+grep -qE "^(${expected})$" <<< "$actual"
 
 created_ntriples=$(ldh get \
   -c "$AGENT_CERT_KEYSTORE" \
@@ -99,7 +99,7 @@ EOF
 expected="$STATUS_NO_CONTENT"
 echo "DEBUG: PUT update: Expected: $expected"
 echo "DEBUG: PUT update: Got: $actual"
-echo "$actual" | grep -qE "^(${expected})$"
+grep -qE "^(${expected})$" <<< "$actual"
 
 item_ntriples=$(ldh get \
   -c "$OWNER_CERT_KEYSTORE" \
@@ -110,6 +110,6 @@ echo "DEBUG: document after the PUT update: $item_ntriples"
 
 # the replacement was written, the ownership was not
 
-echo "$item_ntriples" | grep -q "<${item}> <http://purl.org/dc/terms/title> \"Replaced\""
+grep -q "<${item}> <http://purl.org/dc/terms/title> \"Replaced\"" <<< "$item_ntriples"
 
 assert_ownership "$item" "$item_ntriples" "$OWNER_URI"

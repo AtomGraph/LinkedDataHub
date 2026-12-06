@@ -106,10 +106,6 @@ test('a map in the first tab is not initialized again when a second dataspace op
 // and loaded again, by design, whatever the pane holds.
 const activePane = page => page.locator('#tab-content div.ldh-pane.is-active');
 const tabOf = (page, uri) => page.locator(`#tab-bar-list li[data-uri="${uri}"]`);
-const allowPrefixCc = allowNoise => allowNoise.push({
-    pattern: /prefix\.cc/,
-    reason: 'YASQE 2 fetches http://prefix.cc for prefix completion, blocked as mixed content (as in query.spec.mjs)',
-});
 
 // the documents' own loads: the local one by its URI, the remote one through the proxy (?uri=)
 function loadsOf(page, remote) {
@@ -129,15 +125,13 @@ async function openRemote(page, remote) {
     await expect(activePane(page).locator('div.document-body')).toHaveAttribute('about', remote, { timeout: 30_000 });
 }
 
-test('a page that was opened records that its document loaded', { tag: '@owner' }, async ({ page, allowNoise }) => {
-    allowPrefixCc(allowNoise);
+test('a page that was opened records that its document loaded', { tag: '@owner' }, async ({ page }) => {
     await goto(page, inMode(fixtures.container, READ_MODE));
 
     await expect(activePane(page)).toHaveAttribute('data-status', '200', { timeout: 30_000 });
 });
 
-test('switching back to a tab shows its pane without loading the document again', { tag: '@owner' }, async ({ page, allowNoise }) => {
-    allowPrefixCc(allowNoise);
+test('switching back to a tab shows its pane without loading the document again', { tag: '@owner' }, async ({ page }) => {
     const remote = remoteDocument();
     await goto(page, inMode(fixtures.container, READ_MODE));
     await expect(activePane(page)).toHaveAttribute('data-status', '200', { timeout: 30_000 });
@@ -159,7 +153,6 @@ test('switching back to a tab shows its pane without loading the document again'
 });
 
 test('a tab whose document failed to load loads it again when switched back to', { tag: '@owner' }, async ({ page, allowNoise }) => {
-    allowPrefixCc(allowNoise);
     allowNoise.push({ pattern: /HTTP 401|status of 401/, reason: 'the spec fails the remote document\'s first load on purpose' });
     const remote = remoteDocument();
     const isProxied = url => new URL(url).searchParams.get('uri') === remote;

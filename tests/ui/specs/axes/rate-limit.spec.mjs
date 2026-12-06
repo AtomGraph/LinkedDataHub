@@ -218,10 +218,6 @@ test('a query block retries its results request and tables them', { tag: '@owner
         pattern: /console\.error: Failed to load resource.*429/i,
         reason: 'the browser logs each injected 429 the route fulfils',
     });
-    allowNoise.push({
-        pattern: /prefix\.cc/,
-        reason: 'YASQE 2 fetches http://prefix.cc for prefix completion, blocked as mixed content (as in query.spec.mjs)',
-    });
 
     const { sent, refused } = await record(page, { refuse: true });
     await goto(page, fixtures.queryDocument);

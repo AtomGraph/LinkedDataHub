@@ -342,7 +342,7 @@ exclude-result-prefixes="#all"
                                                             <xsl:otherwise>
                                                                 <xsl:call-template name="ldh:Combobox">
                                                                     <xsl:with-param name="id" select="$id"/>
-                                                                    <xsl:with-param name="forClass" select="$value-type"/>
+                                                                    <xsl:with-param name="for-class" select="$value-type"/>
                                                                 </xsl:call-template>
                                                             </xsl:otherwise>
                                                         </xsl:choose>

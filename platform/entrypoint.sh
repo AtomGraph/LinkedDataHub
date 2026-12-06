@@ -383,6 +383,28 @@ WHERE
     fi
 }
 
+# counts the store's instances per class into its statistics graph (class-stats.ru), which /.well-known/void serves
+# and the platform keeps current as documents are written. Run after seeding, which loads straight into the store and
+# past the platform; the seed is small, so the endpoint's update answers well within any timeout
+
+count_classes()
+{
+    local endpoint_url="$1"
+    local auth_user="$2"
+    local auth_pwd="$3"
+    local auth_token="$4"
+
+    printf "\n### Counting the instances per class\n"
+
+    if [ -n "$auth_token" ]; then
+        curl -k -s -f -X POST "$endpoint_url" -H "Authorization: Bearer $auth_token" -H "Content-Type: application/sparql-update" --data-binary @class-stats.ru > /dev/null
+    elif [ -n "$auth_user" ] && [ -n "$auth_pwd" ]; then
+        curl -k -s -f -X POST "$endpoint_url" --user "$auth_user":"$auth_pwd" -H "Content-Type: application/sparql-update" --data-binary @class-stats.ru > /dev/null
+    else
+        curl -k -s -f -X POST "$endpoint_url" -H "Content-Type: application/sparql-update" --data-binary @class-stats.ru > /dev/null
+    fi
+}
+
 # function to append quad data to an RDF graph store
 
 append_quads()
@@ -935,6 +957,7 @@ for app in "${apps[@]}"; do
 
         # after the uploads, so it covers every document this app just loaded, whichever branch loaded it
         insert_document_metadata "$app_endpoint_url" "$app_service_auth_user" "$app_service_auth_pwd" "$app_service_auth_token" "$OWNER_URI"
+        count_classes "$app_endpoint_url" "$app_service_auth_user" "$app_service_auth_pwd" "$app_service_auth_token"
 
         touch "$seeded_marker"
     fi
@@ -1084,6 +1107,11 @@ fi
 
 if [ -n "$ALLOW_INTERNAL_URLS" ]; then
     export CATALINA_OPTS="$CATALINA_OPTS -Dcom.atomgraph.linkeddatahub.allowInternalUrls=$ALLOW_INTERNAL_URLS"
+fi
+
+# a query's SERVICE calls marked with the asking agent, for the triplestore's LinkedDataHub module to make on their behalf
+if [ -n "$SERVICE_DELEGATION" ]; then
+    export CATALINA_OPTS="$CATALINA_OPTS -Dcom.atomgraph.linkeddatahub.serviceDelegation=$SERVICE_DELEGATION"
 fi
 
 # the secret nginx sends in the Proxy-Secret header; the Client-Cert header is accepted only with it.

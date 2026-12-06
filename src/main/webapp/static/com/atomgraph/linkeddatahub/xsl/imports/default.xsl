@@ -325,7 +325,7 @@ exclude-result-prefixes="#all"
     <!-- the label of a class given as a bare URI: rdfs:Resource takes the app catalog's localized label,
          everything else delegates to the ac:object-label machinery over a synthesized object node, so the
          load-guarded document lookup (with its SAXON catalog / SaxonJS documentPool duals) lives in one
-         place - the ac:object-label mode. The atomic-URI signature exists because $forClass travels as
+         place - the ac:object-label mode. The atomic-URI signature exists because $for-class travels as
          xs:anyURI*, never as nodes the mode could dispatch on -->
     <xsl:function name="ldh:class-label" as="xs:string?">
         <xsl:param name="class" as="xs:anyURI"/>
@@ -351,7 +351,7 @@ exclude-result-prefixes="#all"
     <!-- the classes a constructor declares for the objects of this property: the marker the subject's own class
          constructor puts under the same predicate, minus rdfs:Class, which every marker carries. The row asks
          once per property and hands the answer to the control (to scope its combobox) and to the value's
-         annotation (to name the chip) as $forClass -->
+         annotation (to name the chip) as $for-class -->
     <xsl:function name="ldh:constructor-range" as="xs:anyURI*">
         <xsl:param name="property" as="element()"/>
         <xsl:param name="constructor" as="document-node()?"/>
@@ -389,6 +389,34 @@ exclude-result-prefixes="#all"
                 <xsl:sequence select="xs:anyURI(ac:build-uri(ac:absolute-path($uri), map:merge(($parsed-query-params, $query-params), map{ 'duplicates': 'use-last' } )) || (if ($fragment) then ('#' || $fragment) else ()))"/>
             </xsl:otherwise>
         </xsl:choose>
+    </xsl:function>
+
+    <!-- the link to a resource named in data read from a service. A service that says ldh:dereferenceable false describes
+         the resources its results name itself, and they have no documents: the link is a DESCRIBE of the resource on the
+         service's endpoint, carrying the service along as the 'service' display parameter so that the page it opens links
+         its own resources the same way. Without such a service (none, or one that does not say so) the link is to the
+         resource's document, as always -->
+    <xsl:function name="ldh:resource-href" as="xs:anyURI">
+        <xsl:param name="uri" as="xs:anyURI"/>
+        <xsl:param name="fragment" as="xs:string?"/>
+        <xsl:param name="service" as="element()?"/>
+
+        <xsl:variable name="endpoint" select="$service[ldh:is-dereferenceable(.) = false()]/sd:endpoint/@rdf:resource" as="attribute()?"/>
+        <xsl:choose>
+            <xsl:when test="$endpoint">
+                <xsl:sequence select="ldh:href(ac:build-uri(xs:anyURI($endpoint), map{ 'query': 'DESCRIBE &lt;' || $uri || '&gt;' }), map{ 'service': string($service/@rdf:about) }, ())"/>
+            </xsl:when>
+            <xsl:otherwise>
+                <xsl:sequence select="ldh:href(ac:document-uri($uri), map{}, $fragment)"/>
+            </xsl:otherwise>
+        </xsl:choose>
+    </xsl:function>
+
+    <!-- whether the resources a service's results name have documents of their own: true unless it says ldh:dereferenceable false -->
+    <xsl:function name="ldh:is-dereferenceable" as="xs:boolean">
+        <xsl:param name="service" as="element()"/>
+
+        <xsl:sequence select="not($service/ldh:dereferenceable = ('false', '0'))"/>
     </xsl:function>
 
     <!-- inverse of ldh:href: given a navigable href, return { doc-uri, query-params, fragment }.
@@ -469,13 +497,58 @@ exclude-result-prefixes="#all"
     CONSTRUCT templates are expanded onto a single instance — one bnode prototype typed with all
     the classes, value-range markers as sibling Descriptions in the same document. -->
 
-    <!-- rewrites a CONSTRUCT template term: ?this becomes the shared instance label, other blank
-    node labels are prefixed per constructor position so markers from different templates cannot collide -->
-    <xsl:function name="ldh:instance-term" as="xs:string">
-        <xsl:param name="term" as="xs:string"/>
+    <!-- A Traqula term: a blank node carries its name as 'label', every other term as 'value'. $lang-or-iri is a
+         literal's language tag (a string) or its datatype (a namedNode term map). -->
+    <xsl:function name="ldh:typed-term-node" as="element(json:map)">
+        <xsl:param name="sub-type" as="xs:string"/>
+        <xsl:param name="value" as="xs:string"/>
+        <xsl:param name="lang-or-iri" as="item()?"/>
+        <xsl:variable name="node" as="map(*)" select="map:merge((
+            map { 'type': 'term', 'subType': $sub-type, (if ($sub-type = 'blankNode') then 'label' else 'value'): $value },
+            $lang-or-iri ! map { 'langOrIri': . }
+        ))"/>
+        <xsl:sequence select="json-to-xml(serialize($node, map { 'method': 'json' }))/json:map"/>
+    </xsl:function>
+
+    <!-- A Traqula triple of three term maps -->
+    <xsl:function name="ldh:triple-node" as="element(json:map)">
+        <xsl:param name="subject" as="element(json:map)"/>
+        <xsl:param name="predicate" as="element(json:map)"/>
+        <xsl:param name="object" as="element(json:map)"/>
+
+        <json:map>
+            <json:string key="type">triple</json:string>
+            <json:map key="subject"><xsl:copy-of select="$subject/node()"/></json:map>
+            <json:map key="predicate"><xsl:copy-of select="$predicate/node()"/></json:map>
+            <json:map key="object"><xsl:copy-of select="$object/node()"/></json:map>
+        </json:map>
+    </xsl:function>
+
+    <!-- A term as one string, the form triples are grouped and compared by: an IRI as itself, a blank node as
+         _:label, a variable as ?name, a literal as its lexical form -->
+    <xsl:function name="ldh:term-key" as="xs:string?">
+        <xsl:param name="term" as="element(json:map)?"/>
+
+        <xsl:sequence select="$term ! (if (json:string[@key = 'subType'] = 'blankNode') then '_:' || json:string[@key = 'label'] else if (json:string[@key = 'subType'] = 'variable') then '?' || json:string[@key = 'value'] else string(json:string[@key = 'value']))"/>
+    </xsl:function>
+
+    <!-- In a CONSTRUCT template ?this becomes the shared instance blank node. Other blank node labels
+         are prefixed per constructor so markers from separate templates cannot collide. -->
+    <xsl:function name="ldh:instance-term" as="element(json:map)">
+        <xsl:param name="term" as="element(json:map)"/>
         <xsl:param name="pos" as="xs:integer"/>
 
-        <xsl:sequence select="if ($term = ('?this', '$this')) then '_:instance' else if (starts-with($term, '_:')) then '_:c' || $pos || '_' || substring-after($term, '_:') else $term"/>
+        <xsl:choose>
+            <xsl:when test="$term/json:string[@key = 'subType'] = 'variable' and $term/json:string[@key = 'value'] = 'this'">
+                <xsl:sequence select="ldh:typed-term-node('blankNode', 'instance', ())"/>
+            </xsl:when>
+            <xsl:when test="$term/json:string[@key = 'subType'] = 'blankNode'">
+                <xsl:sequence select="ldh:typed-term-node('blankNode', 'c' || $pos || '_' || $term/json:string[@key = 'label'], ())"/>
+            </xsl:when>
+            <xsl:otherwise>
+                <xsl:sequence select="$term"/>
+            </xsl:otherwise>
+        </xsl:choose>
     </xsl:function>
 
     <!-- returns the sorted type set of a pure value-range marker (a blank node carrying only rdf:type),
@@ -484,19 +557,21 @@ exclude-result-prefixes="#all"
         <xsl:param name="label" as="xs:string"/>
         <xsl:param name="triples" as="element()*"/>
 
-        <xsl:variable name="subject-triples" select="$triples[json:string[@key = 'subject'] = $label]" as="element()*"/>
-        <xsl:sequence select="if (starts-with($label, '_:') and exists($subject-triples) and not($subject-triples[not(json:string[@key = 'predicate'] = '&rdf;type')])) then string-join(sort($subject-triples/json:string[@key = 'object']), ' ') else ''"/>
+        <xsl:variable name="subject-triples" select="$triples[ldh:term-key(json:map[@key = 'subject']) = $label]" as="element()*"/>
+        <xsl:sequence select="if (starts-with($label, '_:') and exists($subject-triples) and not($subject-triples[not(json:map[@key = 'predicate']/json:string[@key = 'value'] = '&rdf;type')])) then string-join(sort($subject-triples/json:map[@key = 'object']/ldh:term-key(.)), ' ') else ''"/>
     </xsl:function>
 
-    <!-- parses SPARQL.js 2.x triple maps into RDF/XML. The term serialization is produced by the SPARQL.js Parser in the browser and by the ParseQuery (Jena) extension function server-side — both behind ldh:parse-query — as well as by ldh:parse-rdf-post()/ldh:descriptions-to-triples() in client/functions.xsl; all of them and this function must stay in lockstep -->
+    <!-- parses Traqula triple maps (typed term maps under subject/predicate/object) into RDF/XML. They come from
+         ldh:parse-query - Traqula through the parser shim in the browser, the ParseQuery (Jena) extension function
+         server-side - and from ldh:parse-rdf-post()/ldh:descriptions-to-triples() in client/functions.xsl -->
     <xsl:function name="ldh:triples-to-descriptions" as="element()*">
         <xsl:param name="triples" as="element()*"/>
 
-        <xsl:for-each-group select="$triples" group-by="json:string[@key = 'subject']">
+        <xsl:for-each-group select="$triples" group-by="ldh:term-key(json:map[@key = 'subject'])">
             <rdf:Description>
                 <!-- subject -->
                 <xsl:choose>
-                    <xsl:when test="starts-with(current-grouping-key(), '_:')">
+                    <xsl:when test="current-group()[1]/json:map[@key = 'subject']/json:string[@key = 'subType'] = 'blankNode'">
                         <xsl:attribute name="rdf:nodeID" select="substring-after(current-grouping-key(), '_:')"/>
                     </xsl:when>
                     <xsl:otherwise>
@@ -506,57 +581,41 @@ exclude-result-prefixes="#all"
 
                 <xsl:for-each select="current-group()">
                     <!-- split predicate URI into namespace and local name -->
-                    <xsl:variable name="namespace" select="xs:anyURI(if (contains(json:string[@key = 'predicate'], '#')) then substring-before(json:string[@key = 'predicate'], '#') || '#' else string-join(tokenize(json:string[@key = 'predicate'], '/')[not(position() = last())], '/') || '/')" as="xs:anyURI"/>
-                    <xsl:variable name="local-name" select="substring-after(json:string[@key = 'predicate'], $namespace)" as="xs:string"/>
+                    <xsl:variable name="predicate" select="json:map[@key = 'predicate']/json:string[@key = 'value']" as="xs:string"/>
+                    <xsl:variable name="namespace" select="xs:anyURI(if (contains($predicate, '#')) then substring-before($predicate, '#') || '#' else string-join(tokenize($predicate, '/')[not(position() = last())], '/') || '/')" as="xs:anyURI"/>
+                    <xsl:variable name="local-name" select="substring-after($predicate, $namespace)" as="xs:string"/>
 
                     <!-- predicate -->
                     <xsl:element namespace="{$namespace}" name="ns:{$local-name}">
-                        <xsl:for-each select="json:string[@key = 'object']">
+                        <xsl:for-each select="json:map[@key = 'object']">
                             <!-- object -->
-                            <!-- TO-DO: upgrade SPARQL.js to 3.x. We need regex functions in the following logic because quoting/escaping sucks in SPARQL.js 2.x -->
                             <xsl:choose>
                                 <!-- XML literal -->
-                                <!-- note: SPARQL.js 2.x does NOT wrap the datatype URI into <> -->
-                                <xsl:when test="matches(., '^&quot;(.*)&quot;\^\^&rdf;XMLLiteral$', 's')">
+                                <xsl:when test="json:string[@key = 'subType'] = 'literal' and json:map[@key = 'langOrIri']/json:string[@key = 'value'] = '&rdf;XMLLiteral'">
                                     <xsl:attribute name="rdf:parseType" select="'Literal'"/>
                                     <!-- XML literal has to be fixed previously, otherwise parse-xml() will fail -->
-                                    <xsl:analyze-string select="." regex="^&quot;(.*)&quot;\^\^&rdf;XMLLiteral$" flags="s">
-                                        <xsl:matching-substring>
-                                            <xsl:sequence select="parse-xml(regex-group(1))"/>
-                                        </xsl:matching-substring>
-                                    </xsl:analyze-string>
+                                    <xsl:sequence select="parse-xml(json:string[@key = 'value'])"/>
                                 </xsl:when>
                                 <!-- typed literal -->
-                                <!-- note: SPARQL.js 2.x does NOT wrap the datatype URI into <> -->
-                                <xsl:when test="matches(., '^&quot;(.*)&quot;\^\^(.*)$', 's')">
-                                    <xsl:analyze-string select="." regex="^&quot;(.*)&quot;\^\^(.*)$" flags="s">
-                                        <xsl:matching-substring>
-                                            <xsl:attribute name="rdf:datatype" select="regex-group(2)"/>
-
-                                            <xsl:sequence select="regex-group(1)"/>
-                                        </xsl:matching-substring>
-                                    </xsl:analyze-string>
+                                <xsl:when test="json:string[@key = 'subType'] = 'literal' and json:map[@key = 'langOrIri']">
+                                    <xsl:attribute name="rdf:datatype" select="json:map[@key = 'langOrIri']/json:string[@key = 'value']"/>
+                                    <xsl:value-of select="json:string[@key = 'value']"/>
                                 </xsl:when>
                                 <!-- language-tagged literal -->
-                                <xsl:when test="matches(., '^&quot;(.*?)&quot;@(.*)$', 's')">
-                                    <xsl:analyze-string select="." regex="^&quot;(.*?)&quot;@(.*)$" flags="s">
-                                        <xsl:matching-substring>
-                                            <xsl:attribute name="xml:lang" select="regex-group(2)"/>
-
-                                            <xsl:sequence select="regex-group(1)"/>
-                                        </xsl:matching-substring>
-                                    </xsl:analyze-string>
+                                <xsl:when test="json:string[@key = 'subType'] = 'literal' and json:string[@key = 'langOrIri']">
+                                    <xsl:attribute name="xml:lang" select="json:string[@key = 'langOrIri']"/>
+                                    <xsl:value-of select="json:string[@key = 'value']"/>
                                 </xsl:when>
                                 <!-- plain literal -->
-                                <xsl:when test="starts-with(., '&quot;') and ends-with(., '&quot;')">
-                                    <xsl:sequence select="substring(., 2, string-length(.) - 2)"/> <!-- trim first and last character -->
+                                <xsl:when test="json:string[@key = 'subType'] = 'literal'">
+                                    <xsl:value-of select="json:string[@key = 'value']"/>
                                 </xsl:when>
                                 <!-- blank node -->
-                                <xsl:when test="starts-with(., '_:')">
-                                    <xsl:attribute name="rdf:nodeID" select="substring-after(., '_:')"/>
+                                <xsl:when test="json:string[@key = 'subType'] = 'blankNode'">
+                                    <xsl:attribute name="rdf:nodeID" select="json:string[@key = 'label']"/>
                                 </xsl:when>
                                 <xsl:otherwise>
-                                    <xsl:attribute name="rdf:resource" select="."/>
+                                    <xsl:attribute name="rdf:resource" select="json:string[@key = 'value']"/>
                                 </xsl:otherwise>
                             </xsl:choose>
                         </xsl:for-each>
@@ -579,21 +638,22 @@ exclude-result-prefixes="#all"
                 <xsl:variable name="pos" select="position()" as="xs:integer"/>
                 <xsl:variable name="query-xml" select="json-to-xml(ldh:parse-query(string(.)))" as="document-node()"/>
                 <xsl:choose>
-                    <xsl:when test="exists($query-xml/json:map/json:array[@key = 'where']/*)">
+                    <xsl:when test="exists($query-xml/json:map/json:map[@key = 'where']/json:array[@key = 'patterns']/*)">
                         <xsl:message>Constructor skipped: a non-empty WHERE clause cannot be instantiated: <xsl:value-of select="."/></xsl:message>
                     </xsl:when>
                     <xsl:otherwise>
-                        <xsl:for-each select="$query-xml/json:map/json:array[@key = 'template']/json:map">
-                            <xsl:variable name="predicate" select="json:string[@key = 'predicate']" as="xs:string"/>
+                        <xsl:for-each select="$query-xml/json:map/json:map[@key = 'template']/json:array[@key = 'triples']/json:map">
+                            <xsl:variable name="predicate" select="json:map[@key = 'predicate']" as="element(json:map)"/>
                             <xsl:choose>
-                                <xsl:when test="starts-with($predicate, '?') or starts-with($predicate, '$')">
-                                    <xsl:message>Constructor template triple skipped: variable predicate <xsl:value-of select="$predicate"/></xsl:message>
+                                <xsl:when test="$predicate/json:string[@key = 'subType'] = 'variable'">
+                                    <xsl:message>Constructor template triple skipped: variable predicate <xsl:value-of select="$predicate/json:string[@key = 'value']"/></xsl:message>
                                 </xsl:when>
                                 <xsl:otherwise>
                                     <json:map>
-                                        <json:string key="subject"><xsl:value-of select="ldh:instance-term(json:string[@key = 'subject'], $pos)"/></json:string>
-                                        <json:string key="predicate"><xsl:value-of select="$predicate"/></json:string>
-                                        <json:string key="object"><xsl:value-of select="ldh:instance-term(json:string[@key = 'object'], $pos)"/></json:string>
+                                        <json:string key="type">triple</json:string>
+                                        <json:map key="subject"><xsl:copy-of select="ldh:instance-term(json:map[@key = 'subject'], $pos)/node()"/></json:map>
+                                        <json:map key="predicate"><xsl:copy-of select="$predicate/node()"/></json:map>
+                                        <json:map key="object"><xsl:copy-of select="ldh:instance-term(json:map[@key = 'object'], $pos)/node()"/></json:map>
                                     </json:map>
                                 </xsl:otherwise>
                             </xsl:choose>
@@ -606,18 +666,19 @@ exclude-result-prefixes="#all"
         <!-- collapse instance properties whose (predicate, marker type set) coincide - the same property
         asserted by several constructors (e.g. dct:title via a superclass and the class's own constructor) -->
         <xsl:variable name="dropped-markers" as="xs:string*">
-            <xsl:for-each-group select="$raw-triples[json:string[@key = 'subject'] = '_:instance'][not(ldh:marker-types(json:string[@key = 'object'], $raw-triples) = '')]" group-by="json:string[@key = 'predicate'] || ' ' || ldh:marker-types(json:string[@key = 'object'], $raw-triples)">
-                <xsl:sequence select="for $duplicate in subsequence(current-group(), 2) return string($duplicate/json:string[@key = 'object'])"/>
+            <xsl:for-each-group select="$raw-triples[ldh:term-key(json:map[@key = 'subject']) = '_:instance'][not(ldh:marker-types(ldh:term-key(json:map[@key = 'object']), $raw-triples) = '')]" group-by="ldh:term-key(json:map[@key = 'predicate']) || ' ' || ldh:marker-types(ldh:term-key(json:map[@key = 'object']), $raw-triples)">
+                <xsl:sequence select="for $duplicate in subsequence(current-group(), 2) return ldh:term-key($duplicate/json:map[@key = 'object'])"/>
             </xsl:for-each-group>
         </xsl:variable>
-        <xsl:variable name="triples" select="$raw-triples[not(json:string[@key = 'subject'] = '_:instance' and json:string[@key = 'object'] = $dropped-markers)][not(json:string[@key = 'subject'] = $dropped-markers)]" as="element()*"/>
+        <xsl:variable name="triples" select="$raw-triples[not(ldh:term-key(json:map[@key = 'subject']) = '_:instance' and ldh:term-key(json:map[@key = 'object']) = $dropped-markers)][not(ldh:term-key(json:map[@key = 'subject']) = $dropped-markers)]" as="element()*"/>
 
         <xsl:variable name="type-triples" as="element()*">
             <xsl:for-each select="$types">
                 <json:map>
-                    <json:string key="subject">_:instance</json:string>
-                    <json:string key="predicate">&rdf;type</json:string>
-                    <json:string key="object"><xsl:value-of select="."/></json:string>
+                    <json:string key="type">triple</json:string>
+                    <json:map key="subject"><xsl:copy-of select="ldh:typed-term-node('blankNode', 'instance', ())/node()"/></json:map>
+                    <json:map key="predicate"><xsl:copy-of select="ldh:typed-term-node('namedNode', '&rdf;type', ())/node()"/></json:map>
+                    <json:map key="object"><xsl:copy-of select="ldh:typed-term-node('namedNode', string(.), ())/node()"/></json:map>
                 </json:map>
             </xsl:for-each>
         </xsl:variable>
@@ -632,39 +693,105 @@ exclude-result-prefixes="#all"
         <xsl:sequence select="$doc"/>
     </xsl:function>
 
-    <!-- Pure derivation: produces an instance document from a class-keyed, bnode-prototyped constructor by re-keying the prototype Description (the one whose rdf:type matches $forClass) under the given identity. The input constructor is not modified. Pass $about to mint a URI-identified instance (the document-creation case and the fragment-instance case) or $nodeID to mint a bnode-identified instance with a deterministic label. Implementation reuses the existing mode="ldh:SetResourceID" pass — it's the same identity-rewrite, just exposed as a function so call sites can keep the constructor pure and derive the instance separately. -->
+    <!-- Pure derivation: produces an instance document from a class-keyed, bnode-prototyped constructor by re-keying the prototype Description (the one whose rdf:type matches $for-class) under the given identity. The input constructor is not modified. Pass $about to mint a URI-identified instance (the document-creation case and the fragment-instance case) or $nodeID to mint a bnode-identified instance with a deterministic label. Implementation reuses the existing mode="ldh:SetResourceID" pass — it's the same identity-rewrite, just exposed as a function so call sites can keep the constructor pure and derive the instance separately. -->
     <xsl:function name="ldh:instantiate-constructor" as="document-node()">
         <xsl:param name="constructor" as="document-node()"/>
-        <xsl:param name="forClass" as="xs:anyURI"/>
+        <xsl:param name="for-class" as="xs:anyURI"/>
         <xsl:param name="about" as="xs:anyURI?"/>
         <xsl:param name="nodeID" as="xs:string?"/>
 
         <xsl:document>
             <xsl:apply-templates select="$constructor" mode="ldh:SetResourceID">
-                <xsl:with-param name="forClass" select="$forClass" tunnel="yes"/>
+                <xsl:with-param name="for-class" select="$for-class" tunnel="yes"/>
                 <xsl:with-param name="about" select="$about" tunnel="yes"/>
                 <xsl:with-param name="nodeID" select="$nodeID" tunnel="yes"/>
             </xsl:apply-templates>
         </xsl:document>
     </xsl:function>
 
-    <!-- Pure derivation: folds a SHACL-derived constructor and a SPIN-derived constructor into one bnode-prototyped constructor for $forClass. Aligns the SPIN side's prototype bnode label to the SHACL side's (via mode="ldh:RenameBnode"), then groups Descriptions by identity so the two prototypes collapse into one with combined children. Value-range siblings on each side keep their own bnode labels and stay as distinct Descriptions in the merged doc. When the SHACL side has no prototype Description for $forClass (e.g. no NodeShape targets that class), returns the SPIN side unchanged. -->
+    <!-- Pure derivation: the instance document with one property of one resource given a value. A constructor's marker
+         (the typed bnode a value is to be picked for) is replaced by $object, and the marker's own Description goes with
+         it, as a typing-only bnode nobody names any more would otherwise be rendered as a resource of its own; a
+         property the resource lacks is added. What a creating flow already knows is written into the instance this
+         way (the container a view's rows live in, the page a Create menu was opened on, the topic a document is made
+         for), so the form shows it as a value rather than a lookup, and a value it remains the reader's to change. -->
+    <xsl:function name="ldh:set-object" as="document-node()">
+        <xsl:param name="doc" as="document-node()"/>
+        <xsl:param name="subject" as="xs:string"/>
+        <xsl:param name="property" as="xs:anyURI"/>
+        <xsl:param name="object" as="xs:anyURI"/>
+
+        <xsl:document>
+            <xsl:apply-templates select="$doc" mode="ldh:SetObject">
+                <xsl:with-param name="subject" select="$subject" tunnel="yes"/>
+                <xsl:with-param name="property" select="$property" tunnel="yes"/>
+                <xsl:with-param name="object" select="$object" tunnel="yes"/>
+            </xsl:apply-templates>
+        </xsl:document>
+    </xsl:function>
+
+    <xsl:mode name="ldh:SetObject" on-no-match="shallow-copy"/>
+
+    <!-- a pattern cannot read a template parameter, so one rule looks at every description and decides: the subject
+         gets the object; the marker the subject's property pointed at, which nothing else names, goes; the rest is copied -->
+    <xsl:template match="rdf:RDF/*[@rdf:about or @rdf:nodeID]" mode="ldh:SetObject">
+        <xsl:param name="subject" as="xs:string" tunnel="yes"/>
+        <xsl:param name="property" as="xs:anyURI" tunnel="yes"/>
+        <xsl:param name="object" as="xs:anyURI" tunnel="yes"/>
+        <xsl:variable name="id" select="(@rdf:about, @rdf:nodeID)[1]" as="xs:string"/>
+        <xsl:variable name="referrers" select="if (@rdf:nodeID) then key('predicates-by-object', @rdf:nodeID) else ()" as="element()*"/>
+        <xsl:variable name="marker" select="exists(@rdf:nodeID) and not(* except rdf:type) and exists($referrers) and (every $r in $referrers satisfies (concat(namespace-uri($r), local-name($r)) = $property and ($r/../@rdf:about, $r/../@rdf:nodeID) = $subject))" as="xs:boolean"/>
+
+        <xsl:choose>
+            <xsl:when test="$marker"/>
+            <xsl:when test="$id = $subject">
+                <xsl:copy>
+                    <xsl:copy-of select="@*"/>
+                    <xsl:for-each select="*">
+                        <xsl:choose>
+                            <xsl:when test="concat(namespace-uri(), local-name()) = $property">
+                                <xsl:copy>
+                                    <xsl:copy-of select="@* except (@rdf:resource, @rdf:nodeID)"/>
+                                    <xsl:attribute name="rdf:resource" select="$object"/>
+                                </xsl:copy>
+                            </xsl:when>
+                            <xsl:otherwise>
+                                <xsl:copy-of select="."/>
+                            </xsl:otherwise>
+                        </xsl:choose>
+                    </xsl:for-each>
+                    <xsl:if test="not(*[concat(namespace-uri(), local-name()) = $property])">
+                        <!-- the predicate URI split as ldh:triples-to-descriptions splits it -->
+                        <xsl:variable name="namespace" select="if (contains($property, '#')) then substring-before($property, '#') || '#' else replace($property, '[^/]+$', '')" as="xs:string"/>
+                        <xsl:element namespace="{$namespace}" name="ns:{substring-after($property, $namespace)}">
+                            <xsl:attribute name="rdf:resource" select="$object"/>
+                        </xsl:element>
+                    </xsl:if>
+                </xsl:copy>
+            </xsl:when>
+            <xsl:otherwise>
+                <xsl:copy-of select="."/>
+            </xsl:otherwise>
+        </xsl:choose>
+    </xsl:template>
+
+    <!-- Pure derivation: folds a SHACL-derived constructor and a SPIN-derived constructor into one bnode-prototyped constructor for $for-class. Aligns the SPIN side's prototype bnode label to the SHACL side's (via mode="ldh:RenameBnode"), then groups Descriptions by identity so the two prototypes collapse into one with combined children. Value-range siblings on each side keep their own bnode labels and stay as distinct Descriptions in the merged doc. When the SHACL side has no prototype Description for $for-class (e.g. no NodeShape targets that class), returns the SPIN side unchanged. -->
     <xsl:function name="ldh:merge-constructors" as="document-node()">
         <xsl:param name="shape-constructor" as="document-node()?"/>
         <xsl:param name="spin-constructor" as="document-node()"/>
-        <xsl:param name="forClass" as="xs:anyURI"/>
+        <xsl:param name="for-class" as="xs:anyURI"/>
 
-        <!-- Prototype = the Description that (a) carries $forClass as a type and (b) has property assertions beyond rdf:type. The [* except rdf:type] guard excludes pure-typing Descriptions (e.g. <rdf:Description rdf:nodeID="A1"><rdf:type rdf:resource="…/Class"/></rdf:Description> emitted as a range marker on a property). The [1] tiebreaker handles constructors that legitimately ship multiple instances of $forClass (content-block co-shipping, nested templates); the merge keys off whichever prototype we name here, others stay as distinct siblings. -->
-        <xsl:variable name="shape-proto-id" select="($shape-constructor/rdf:RDF/*[rdf:type/@rdf:resource = $forClass][* except rdf:type]/@rdf:nodeID/string())[1]" as="xs:string?"/>
+        <!-- Prototype = the Description that (a) carries $for-class as a type and (b) has property assertions beyond rdf:type. The [* except rdf:type] guard excludes pure-typing Descriptions (e.g. <rdf:Description rdf:nodeID="A1"><rdf:type rdf:resource="…/Class"/></rdf:Description> emitted as a range marker on a property). The [1] tiebreaker handles constructors that legitimately ship multiple instances of $for-class (content-block co-shipping, nested templates); the merge keys off whichever prototype we name here, others stay as distinct siblings. -->
+        <xsl:variable name="shape-proto-id" select="($shape-constructor/rdf:RDF/*[rdf:type/@rdf:resource = $for-class][* except rdf:type]/@rdf:nodeID/string())[1]" as="xs:string?"/>
         <!-- A class with a shape but no constructor still has a SPIN side: ldh:construct-instance types the
-             _:instance bnode with $forClass even when no constructor text came back, so the SPIN doc holds a
+             _:instance bnode with $for-class even when no constructor text came back, so the SPIN doc holds a
              pure-typing instance and nothing else. The guard above cannot tell it from a range marker, so
              it was never aligned to the shape's prototype and survived beside it - and every flow that then
-             looked for THE $forClass resource found two (the type combobox: "Required cardinality ... is
+             looked for THE $for-class resource found two (the type combobox: "Required cardinality ... is
              exactly one; supplied value contains 2 items"). What tells the instance from a marker is that
              nothing points at it: a marker is the object of a property template, the instance of nothing.
              Fall back to that unreferenced typing-only Description so it collapses into the shape prototype. -->
-        <xsl:variable name="spin-proto-id" select="($spin-constructor/rdf:RDF/*[rdf:type/@rdf:resource = $forClass][* except rdf:type]/@rdf:nodeID/string(), $spin-constructor/rdf:RDF/*[@rdf:nodeID][rdf:type/@rdf:resource = $forClass][not(* except rdf:type)][not(key('predicates-by-object', @rdf:nodeID, $spin-constructor))]/@rdf:nodeID/string())[1]" as="xs:string?"/>
+        <xsl:variable name="spin-proto-id" select="($spin-constructor/rdf:RDF/*[rdf:type/@rdf:resource = $for-class][* except rdf:type]/@rdf:nodeID/string(), $spin-constructor/rdf:RDF/*[@rdf:nodeID][rdf:type/@rdf:resource = $for-class][not(* except rdf:type)][not(key('predicates-by-object', @rdf:nodeID, $spin-constructor))]/@rdf:nodeID/string())[1]" as="xs:string?"/>
 
         <xsl:choose>
             <xsl:when test="empty($shape-proto-id)">
@@ -728,7 +855,7 @@ exclude-result-prefixes="#all"
     <xsl:function name="ldh:build-merged-constructor" as="document-node()?">
         <xsl:param name="shapes" as="document-node()?"/>
         <xsl:param name="constructed-doc" as="document-node()?"/>
-        <xsl:param name="forClass" as="xs:anyURI?"/>
+        <xsl:param name="for-class" as="xs:anyURI?"/>
 
         <xsl:variable name="shape-instance-doc" as="document-node()?">
             <xsl:if test="exists($shapes)">
@@ -740,8 +867,8 @@ exclude-result-prefixes="#all"
         </xsl:variable>
 
         <xsl:choose>
-            <xsl:when test="exists($constructed-doc) and exists($forClass)">
-                <xsl:sequence select="ldh:merge-constructors($shape-instance-doc, $constructed-doc, $forClass)"/>
+            <xsl:when test="exists($constructed-doc) and exists($for-class)">
+                <xsl:sequence select="ldh:merge-constructors($shape-instance-doc, $constructed-doc, $for-class)"/>
             </xsl:when>
             <xsl:otherwise>
                 <xsl:sequence select="$constructed-doc"/>
@@ -879,13 +1006,13 @@ exclude-result-prefixes="#all"
     
     <!-- resource has to have properties other than rdf:type -->
     <xsl:template match="rdf:Description[@rdf:nodeID][* except rdf:type]" mode="ldh:SetResourceID" priority="1">
-        <xsl:param name="forClass" as="xs:anyURI" tunnel="yes"/>
+        <xsl:param name="for-class" as="xs:anyURI" tunnel="yes"/>
         <xsl:param name="about" as="xs:anyURI?" tunnel="yes"/>
         <xsl:param name="nodeID" as="xs:string?" tunnel="yes"/>
         
         <xsl:copy>
             <xsl:choose>
-                <xsl:when test="rdf:type/@rdf:resource = $forClass">
+                <xsl:when test="rdf:type/@rdf:resource = $for-class">
                     <xsl:choose>
                         <xsl:when test="$about">
                             <xsl:attribute name="rdf:about" select="$about"/> <!-- suppress @rdf:nodeID -->
@@ -1005,13 +1132,13 @@ exclude-result-prefixes="#all"
         <xsl:param name="value" as="xs:string?"/>
         <xsl:param name="list-class" select="'resource-combobox combobox'" as="xs:string"/>
         <xsl:param name="list-id" select="concat('ul-', $id)" as="xs:string"/>
-        <xsl:param name="forClass" as="xs:anyURI*"/>
+        <xsl:param name="for-class" as="xs:anyURI*"/>
 
         <div class="ac-combobox sz-sm is-iri">
             <!-- data-for-class sits on the box, the input's parent, where the lookup handlers read it -->
             <div class="ac-cb-box">
-                <xsl:if test="exists($forClass)">
-                    <xsl:attribute name="data-for-class" select="string-join($forClass, ' ')"/>
+                <xsl:if test="exists($for-class)">
+                    <xsl:attribute name="data-for-class" select="string-join($for-class, ' ')"/>
                 </xsl:if>
 
                 <span class="msi outline sm" aria-hidden="true">search</span>
@@ -1038,8 +1165,10 @@ exclude-result-prefixes="#all"
         <xsl:param name="class" select="'slug subject-slug'" as="xs:string?"/>
         <xsl:param name="disabled" select="false()" as="xs:boolean"/>
         <xsl:param name="action" tunnel="yes"/>
-        <!-- cut slug segment from form action URL -->
-        <xsl:param name="slug" select="substring-before(substring-after($action, ac:absolute-path(ldh:base-uri(.))), '/')" as="xs:string"/>
+        <!-- the parent and the slug are the form action's last two segments: the action is where the document goes, and it
+             follows the container the form names (client/modal.xsl, ldh:remint-document), which the page's own URI does not -->
+        <xsl:param name="parent" select="replace($action, '[^/]+/$', '')" as="xs:string"/>
+        <xsl:param name="slug" select="replace($action, '^.*/([^/]+)/$', '$1')" as="xs:string"/>
         <xsl:param name="tools" as="element()*"/>
 
         <div class="ldh-subject">
@@ -1060,7 +1189,7 @@ exclude-result-prefixes="#all"
                 <input type="hidden" name="su" value="{$action}"/>
                 <span class="msi outline sm" aria-hidden="true">folder</span>
                 <span class="parent">
-                    <xsl:value-of select="ac:absolute-path(ldh:base-uri(.))"/>
+                    <xsl:value-of select="$parent"/>
                 </span>
                 <xsl:call-template name="xhtml:Input">
                     <xsl:with-param name="type" select="'text'"/>

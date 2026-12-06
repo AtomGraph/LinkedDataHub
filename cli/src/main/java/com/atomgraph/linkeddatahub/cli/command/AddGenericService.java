@@ -38,8 +38,11 @@ public class AddGenericService extends BaseCommand
     @Option(names = "--description", paramLabel = "DESCRIPTION", description = "Description of the service (optional)")
     private String description;
 
-    @Option(names = "--uri", paramLabel = "URI", description = "URI of the service (optional, blank node if not set)")
+    @Option(names = "--uri", paramLabel = "URI", description = "URI of the service: a reference resolved against the document, #name or absolute (optional, blank node if not set)")
     private String uri;
+
+    @Option(names = "--fragment", paramLabel = "NAME", description = "Name of the service in the document: NAME is #NAME (optional; excludes --uri)")
+    private String fragment;
 
     @Option(names = "--endpoint", required = true, paramLabel = "ENDPOINT_URI", description = "URI of the SPARQL endpoint")
     private URI endpoint;
@@ -53,13 +56,17 @@ public class AddGenericService extends BaseCommand
     @Option(names = "--auth-pwd", paramLabel = "AUTH_PASSWORD", description = "Password for HTTP Basic auth (optional)")
     private String authPwd;
 
+    @Option(names = "--not-dereferenceable", description = "The resources the service's results name have no documents: each is described by the service, so links to them are a DESCRIBE on its endpoint (ldh:dereferenceable false)")
+    private boolean notDereferenceable;
+
     @Parameters(paramLabel = "TARGET_URI", description = "URI of the document")
     private URI target;
 
     @Override
     public Integer call() throws Exception
     {
-        post(getClient(), target, Services.service(target, uri, title, endpoint, graphStore, authUser, authPwd, description));
+        uri = com.atomgraph.linkeddatahub.cli.util.Identities.of(uri, fragment, getSpec());
+        post(getClient(), target, Services.service(target, uri, title, endpoint, graphStore, authUser, authPwd, description, !notDereferenceable));
         print(target);
 
         return 0;

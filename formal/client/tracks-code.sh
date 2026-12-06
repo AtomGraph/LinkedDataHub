@@ -19,7 +19,7 @@ xsl=src/main/webapp/static/com/atomgraph/linkeddatahub/xsl
 
 # FILE<TAB>XPATH: the declarations transcribed, each compared as xmllint serializes it
 declarations=(
-  "$xsl/imports/default.xsl	//*[local-name()='function'][@name='ldh:href' or @name='ldh:is-local' or @name='lds:origin']"
+  "$xsl/imports/default.xsl	//*[local-name()='function'][@name='ldh:href' or @name='ldh:is-local' or @name='lds:origin' or @name='ldh:resource-href' or @name='ldh:is-dereferenceable' or @name='ldh:parse-href']"
   "$xsl/client/functions.xsl	//*[local-name()='function'][@name='lds:base' or @name='ldh:request-uri' or @name='ac:uri']"
   "$xsl/client/webalgebra.xsl	//*[local-name()='function'][@name='ldh:webalgebra-href']"
   "$xsl/client.xsl	//*[local-name()='variable'][@name='application' or @name='tab-base' or @name='reuse-pane']"

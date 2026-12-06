@@ -60,7 +60,7 @@ ntriples=$(curl -k -f -s -G \
   -H "Accept: application/n-triples" \
   "$child")
 echo "DEBUG: the child's owner. Expected: <$AGENT_URI>"
-echo "$ntriples" | grep -q "<${child}> <http://www.w3.org/ns/auth/acl#owner> <${AGENT_URI}>" || exit 1
+grep -q "<${child}> <http://www.w3.org/ns/auth/acl#owner> <${AGENT_URI}>" <<< "$ntriples" || exit 1
 
 # the same create-only PUT again: the document exists, so it is refused rather than overwritten
 
@@ -80,11 +80,11 @@ status=$(put_status "$container" "*")
 echo "DEBUG: create-only PUT of the container. Expected: $STATUS_PRECONDITION_FAILED Got: $status"
 [ "$status" = "$STATUS_PRECONDITION_FAILED" ] || exit 1
 
-curl -k -f -s -G \
+served=$(curl -k -f -s -G \
   -E "$OWNER_CERT_FILE":"$OWNER_CERT_PWD" \
   -H "Accept: application/n-triples" \
-  "$container" \
-| grep -q "<${container}> <http://purl.org/dc/terms/title> \"Drop box\"" || exit 1
+  "$container")
+grep -q "<${container}> <http://purl.org/dc/terms/title> \"Drop box\"" <<< "$served" || exit 1
 
 # deleting the container is acl:Write: 403
 

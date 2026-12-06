@@ -93,8 +93,8 @@ echo "DEBUG: current If-Match. Expected: $STATUS_PATCH_SUCCESS Got: $status"
 
 # and it landed
 
-curl -k -f -s -G \
+served=$(curl -k -f -s -G \
   -E "$AGENT_CERT_FILE":"$AGENT_CERT_PWD" \
   -H "Accept: application/n-triples" \
-  "$END_USER_BASE_URL" \
-| grep -q "<${END_USER_BASE_URL}#preconditioned>"
+  "$END_USER_BASE_URL")
+grep -q "<${END_USER_BASE_URL}#preconditioned>" <<< "$served"

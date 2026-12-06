@@ -66,7 +66,7 @@ echo "$ntriples"
 
 expected="<http://spinrdf.org/spin#violationRoot> <${item}>"
 echo "DEBUG: Expected present: $expected"
-if ! echo "$ntriples" | grep -qF "$expected"; then
+if ! grep -qF "$expected" <<< "$ntriples"; then
     echo "DEBUG: Violation root missing!"
     exit 1
 fi
