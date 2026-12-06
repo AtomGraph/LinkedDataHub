@@ -64,7 +64,7 @@ body=$(curl -k -f -s -G \
   -H "Accept: application/n-triples" \
   "$END_USER_BASE_URL")
 
-if echo "$body" | grep -q "<${END_USER_BASE_URL}#person>"; then
+if grep -q "<${END_USER_BASE_URL}#person>" <<< "$body"; then
     echo "FAIL: sub-resource still present in GET body after PATCH"
     exit 1
 fi

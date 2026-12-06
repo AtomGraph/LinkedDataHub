@@ -16,13 +16,15 @@
  */
 package com.atomgraph.linkeddatahub.server.filter.response;
 
+import com.atomgraph.linkeddatahub.resource.DatasetDescription;
+import com.atomgraph.linkeddatahub.vocabulary.VoID;
+
 import com.atomgraph.client.util.HTMLMediaTypePredicate;
 import com.atomgraph.client.vocabulary.AC;
 import com.atomgraph.core.vocabulary.SD;
 import com.atomgraph.linkeddatahub.server.util.LanguageNegotiator;
 import com.atomgraph.linkeddatahub.dataspaces.model.AdminDataspace;
 import com.atomgraph.linkeddatahub.dataspaces.model.Dataspace;
-import com.atomgraph.linkeddatahub.dataspaces.model.Dataset;
 import com.atomgraph.linkeddatahub.dataspaces.model.EndUserDataspace;
 import com.atomgraph.linkeddatahub.model.auth.Agent;
 import com.atomgraph.linkeddatahub.server.model.impl.Dispatcher;
@@ -65,7 +67,6 @@ public class ResponseHeadersFilter implements ContainerResponseFilter
 
     @Inject com.atomgraph.linkeddatahub.Application system;
     @Inject jakarta.inject.Provider<Optional<Dataspace>> app;
-    @Inject jakarta.inject.Provider<Optional<Dataset>> dataset;
     @Inject jakarta.inject.Provider<Optional<AuthorizationContext>> authorizationContext;
 
     @Override
@@ -113,12 +114,17 @@ public class ResponseHeadersFilter implements ContainerResponseFilter
                 filter(mode -> !isSnapshotRequest || mode.toString().equals(ACL.Read.getURI())).
                 forEach(mode -> response.getHeaders().add(HttpHeaders.LINK, Link.fromUri(mode).rel(ACL.mode.getURI()).build()));
 
-        // for proxy requests the external Link headers are forwarded by ProxyRequestFilter; suppress local-only hypermedia
-        boolean isProxyRequest = request.getProperty(AC.uri.getURI()) != null;
+        // for proxy requests the external Link headers are forwarded by ProxyRequestFilter, and a mounted URI answers with its
+        // target's: suppress local-only hypermedia for both
+        boolean isProxyRequest = request.getProperty(AC.uri.getURI()) != null ||
+            (request.getProperty(LDS.Mount.getURI()) instanceof Optional<?> mount && mount.isPresent());
 
         if (!isProxyRequest)
         {
             response.getHeaders().add(HttpHeaders.LINK, Link.fromUri(request.getUriInfo().getBaseUriBuilder().path(Dispatcher.class, "getSPARQLEndpoint").build()).rel(SD.endpoint.getURI()).build());
+            // the dataset that endpoint serves, described at the well-known VoID URI with its instances per class, which the
+            // drawer's class list ranks by: a proxied LinkedDataHub forwards its own, and a store that sends none is counted live
+            response.getHeaders().add(HttpHeaders.LINK, Link.fromUri(DatasetDescription.getDatasetURI(request.getUriInfo().getBaseUriBuilder())).rel(VoID.inDataset.getURI()).build());
 
             // the property functions the endpoint supports, one Link each beside it, as the dataspace's service declares
             // them: the page asks a text index for a search where text:query is among them, and the regex where it is not
@@ -243,16 +249,6 @@ public class ResponseHeadersFilter implements ContainerResponseFilter
     public Optional<com.atomgraph.linkeddatahub.dataspaces.model.Dataspace> getDataspace()
     {
         return app.get();
-    }
-    
-    /**
-     * Returns the current (optional) dataset resource.
-     * 
-     * @return optional dataset
-     */
-    public Optional<Dataset> getDataset()
-    {
-        return dataset.get();
     }
     
     /**

@@ -35,7 +35,7 @@ response=$(curl -k -s \
   -F "ol=Created through a form" \
   "$item")
 
-http_code=$(echo "$response" | grep -m1 "^HTTP" | awk '{print $2}')
+http_code=$(grep -m1 "^HTTP" <<< "$response" | awk '{print $2}')
 location=$(echo "$response" | grep -i "^location:" | tr -d '\r' | awk '{print $2}')
 
 echo "DEBUG: Expected status: $STATUS_CREATED  Got: $http_code"

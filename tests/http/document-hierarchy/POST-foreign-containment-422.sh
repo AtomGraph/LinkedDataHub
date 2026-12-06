@@ -68,7 +68,7 @@ assert_nothing_appended()
     echo "DEBUG: Got foreign containment: $foreign"
     [ -z "$foreign" ] || exit 1
 
-    if echo "$item_ntriples" | grep -q "refused payload"; then
+    if grep -q "refused payload" <<< "$item_ntriples"; then
         echo "DEBUG: the refused payload was appended"
         exit 1
     fi
@@ -104,7 +104,7 @@ body=$(printf '%s\n' "<${other}> <http://rdfs.org/sioc/ns#has_container> <${cont
 expected="<http://purl.org/dc/terms/title> \"sioc:has_parent and sioc:has_container in document <${item}> can only be stated of the document itself\""
 echo "DEBUG: Expected in body: $expected"
 echo "DEBUG: Got body: $body"
-echo "$body" | grep -qF "$expected" || exit 1
+grep -qF "$expected" <<< "$body" || exit 1
 
 # the other document is where its own graph puts it
 

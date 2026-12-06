@@ -63,9 +63,9 @@ body=$(curl -k -f -s -G \
   -H "Accept: application/n-triples" \
   "$END_USER_BASE_URL")
 
-if echo "$body" | grep -q "<${END_USER_BASE_URL}#person> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type>"; then
+if grep -q "<${END_USER_BASE_URL}#person> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type>" <<< "$body"; then
     echo "FAIL: sub-resource still typed after PATCH"
     exit 1
 fi
 
-echo "$body" | grep -q "<${END_USER_BASE_URL}#person> <http://xmlns.com/foaf/0.1/name> \"Test person\""
+grep -q "<${END_USER_BASE_URL}#person> <http://xmlns.com/foaf/0.1/name> \"Test person\"" <<< "$body"

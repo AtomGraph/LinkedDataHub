@@ -40,10 +40,10 @@ result=$(curl -k -f -s -G \
 
 # the protocol-specified graph's title is visible
 
-echo "$result" | grep -q "Graph scope one"
+grep -q "Graph scope one" <<< "$result"
 
 # the FROM graph's title is not
 
-if echo "$result" | grep -q "Graph scope two"; then
+if grep -q "Graph scope two" <<< "$result"; then
     exit 1
 fi

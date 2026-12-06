@@ -37,7 +37,7 @@ actual=$(curl -k -w "%{http_code}" -o /dev/null -s \
 expected="$STATUS_METHOD_NOT_ALLOWED"
 echo "DEBUG: sparql-update body: Expected: $expected"
 echo "DEBUG: sparql-update body: Got: $actual"
-echo "$actual" | grep -qE "^(${expected})$"
+grep -qE "^(${expected})$" <<< "$actual"
 
 # form update= parameter
 
@@ -51,7 +51,7 @@ actual=$(curl -k -w "%{http_code}" -o /dev/null -s \
 expected="$STATUS_METHOD_NOT_ALLOWED"
 echo "DEBUG: form update: Expected: $expected"
 echo "DEBUG: form update: Got: $actual"
-echo "$actual" | grep -qE "^(${expected})$"
+grep -qE "^(${expected})$" <<< "$actual"
 
 # the probe document is unchanged
 
@@ -62,11 +62,11 @@ item_ntriples=$(ldh get \
   "$item")
 echo "DEBUG: probe document after the updates: $item_ntriples"
 
-if echo "$item_ntriples" | grep -q "<http://example.com/probe>"; then
+if grep -q "<http://example.com/probe>" <<< "$item_ntriples"; then
     echo "DEBUG: the probe document was changed by a SPARQL update on <sparql>"
     exit 1
 fi
-echo "$item_ntriples" | grep -q "<${item}> <http://purl.org/dc/terms/title> \"Probe\""
+grep -q "<${item}> <http://purl.org/dc/terms/title> \"Probe\"" <<< "$item_ntriples"
 
 # a query over POST still works, as a form and as a sparql-query body
 
@@ -80,7 +80,7 @@ actual=$(curl -k -w "%{http_code}" -o /dev/null -s \
 expected="$STATUS_OK"
 echo "DEBUG: form query: Expected: $expected"
 echo "DEBUG: form query: Got: $actual"
-echo "$actual" | grep -qE "^(${expected})$"
+grep -qE "^(${expected})$" <<< "$actual"
 
 actual=$(curl -k -w "%{http_code}" -o /dev/null -s \
   -E "$OWNER_CERT_FILE":"$OWNER_CERT_PWD" \
@@ -92,4 +92,4 @@ actual=$(curl -k -w "%{http_code}" -o /dev/null -s \
 expected="$STATUS_OK"
 echo "DEBUG: sparql-query body: Expected: $expected"
 echo "DEBUG: sparql-query body: Got: $actual"
-echo "$actual" | grep -qE "^(${expected})$"
+grep -qE "^(${expected})$" <<< "$actual"

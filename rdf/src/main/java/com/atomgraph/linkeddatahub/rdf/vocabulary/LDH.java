@@ -60,6 +60,8 @@ public final class LDH
     public static final Property importPackage = ResourceFactory.createProperty(NS + "import");
     /** ldh:service property */
     public static final Property service = ResourceFactory.createProperty(NS + "service");
+    /** ldh:dereferenceable property: false when a service's result resources are described by the service, not by documents */
+    public static final Property dereferenceable = ResourceFactory.createProperty(NS + "dereferenceable");
     /** ldh:graph property: the document holding the description of an object block's value */
     public static final Property graph = ResourceFactory.createProperty(NS + "graph");
     /** ldh:file property */

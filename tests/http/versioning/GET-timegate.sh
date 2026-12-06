@@ -87,7 +87,7 @@ ldh get \
   "$doc_url" \
 | tr -d '\r')
 
-echo "$response_headers" | grep -q "<${doc_url}?timegate>; rel=\"timegate\""
+grep -q "<${doc_url}?timegate>; rel=\"timegate\"" <<< "$response_headers"
 
 # without Accept-Datetime the TimeGate selects the most recent Memento
 
@@ -100,16 +100,16 @@ ldh get \
   "$doc_url" \
 | tr -d '\r')
 
-echo "$timegate_headers" | grep -q '^HTTP 302'
-echo "$timegate_headers" | grep -qi "^Location: ${doc_url}?version=${sha2}"
-echo "$timegate_headers" | grep -qi '^Vary:.*accept-datetime'
-echo "$timegate_headers" | grep -q "<${doc_url}>; rel=\"original\""
+grep -q '^HTTP 302' <<< "$timegate_headers"
+grep -qi "^Location: ${doc_url}?version=${sha2}" <<< "$timegate_headers"
+grep -qi '^Vary:.*accept-datetime' <<< "$timegate_headers"
+grep -q "<${doc_url}>; rel=\"original\"" <<< "$timegate_headers"
 # the redirect must not be cached: it would outlive the commit that made it the most recent
-echo "$timegate_headers" | grep -qi '^Cache-Control:.*no-store'
+grep -qi '^Cache-Control:.*no-store' <<< "$timegate_headers"
 
 # a 302 TimeGate response must not carry Memento-Datetime
 
-if echo "$timegate_headers" | grep -qi '^Memento-Datetime:'; then
+if grep -qi '^Memento-Datetime:' <<< "$timegate_headers"; then
     exit 1
 fi
 

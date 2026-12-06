@@ -285,8 +285,10 @@ exclude-result-prefixes="#all"
     <!-- subject resource -->
     <xsl:template match="@rdf:about" mode="xhtml:Anchor">
 <!--        <xsl:param name="graph" as="xs:anyURI?" tunnel="yes"/>-->
+        <!-- the service the data came from, when a view or a page read from a service that describes what it names -->
+        <xsl:param name="service" as="element()?" tunnel="yes"/>
         <xsl:param name="fragment" select="ac:fragment-id(.)" as="xs:string?"/>
-        <xsl:param name="href" select="ldh:href(ac:document-uri(xs:anyURI(.)), map{}, $fragment)" as="xs:anyURI"/>
+        <xsl:param name="href" select="ldh:resource-href(xs:anyURI(.), $fragment, $service)" as="xs:anyURI"/>
         <xsl:param name="id" as="xs:string?"/>
         <xsl:param name="title" select="." as="xs:string?"/>
         <xsl:param name="class" as="xs:string?"/>
@@ -304,8 +306,9 @@ exclude-result-prefixes="#all"
     </xsl:template>
 
     <xsl:template match="@rdf:about | @rdf:resource" mode="svg:Anchor">
+        <xsl:param name="service" as="element()?" tunnel="yes"/>
         <xsl:param name="fragment" select="ac:fragment-id(.)" as="xs:string?"/>
-        <xsl:param name="href" select="ldh:href(ac:document-uri(xs:anyURI(.)), map{}, $fragment)" as="xs:anyURI"/>
+        <xsl:param name="href" select="ldh:resource-href(xs:anyURI(.), $fragment, $service)" as="xs:anyURI"/>
         <xsl:param name="id" select="$fragment" as="xs:string?"/>
         <xsl:param name="label" select="if (parent::rdf:Description) then ac:svg-label(..) else ac:svg-object-label(.)" as="xs:string"/>
         <xsl:param name="title" select="$label" as="xs:string"/>
@@ -326,8 +329,9 @@ exclude-result-prefixes="#all"
 
     <!-- proxy link URIs if they are external -->
     <xsl:template match="@rdf:resource | srx:uri" priority="2">
+        <xsl:param name="service" as="element()?" tunnel="yes"/>
         <xsl:param name="fragment" select="ac:fragment-id(.)" as="xs:string?"/>
-        <xsl:param name="href" select="ldh:href(ac:document-uri(xs:anyURI(.)), map{}, $fragment)" as="xs:anyURI"/>
+        <xsl:param name="href" select="ldh:resource-href(xs:anyURI(.), $fragment, $service)" as="xs:anyURI"/>
         <xsl:param name="id" as="xs:string?"/>
         <xsl:param name="title" select="." as="xs:string?"/>
         <xsl:param name="class" as="xs:string?"/>

@@ -76,8 +76,8 @@ stored=$(curl -k -f -s -G \
   -H "Accept: application/n-triples" \
   "$document")
 echo "DEBUG: stored document: $stored"
-echo "$stored" | grep -q '"Original"' || exit 1
-if echo "$stored" | grep -q '"Changed"'; then exit 1; fi
+grep -q '"Original"' <<< "$stored" || exit 1
+if grep -q '"Changed"' <<< "$stored"; then exit 1; fi
 
 # the same update without GRAPH still applies
 

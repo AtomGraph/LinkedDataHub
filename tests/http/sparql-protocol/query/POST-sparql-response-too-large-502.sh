@@ -18,6 +18,31 @@ purge_cache "$FRONTEND_VARNISH_SERVICE"
 # The triplestore writes faster than the platform reads (this stack logs the wire at DEBUG), so either happens in CI.
 # Either way the caller gets no more than the limit and a 502 with a description, which is what is asserted
 
+# the agent reads every document: a query reads only the graphs its agent may read
+
+ldh admin add agent \
+  -c "$OWNER_CERT_KEYSTORE" \
+  -p "$OWNER_CERT_PWD" \
+  --agent "$AGENT_URI" \
+  "${ADMIN_BASE_URL}acl/groups/readers/"
+
+# a query reads only the graphs of this dataspace, and a fresh one holds the root alone: 9 triples, which cross-join to
+# 729 rows, well under either bound. One more document of 64 values brings it to about 80 triples, whose three-way cross
+# join reaches the query's limit and is far past both bounds
+
+doc_url="${END_USER_BASE_URL}$(uuidgen | tr '[:upper:]' '[:lower:]')/"
+
+{
+  echo "<${doc_url}> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://w3id.org/atomgraph/linkeddatahub/document-hierarchy#Item> ."
+  echo "<${doc_url}> <http://purl.org/dc/terms/title> \"Cross join data\" ."
+  echo "<${doc_url}> <http://xmlns.com/foaf/0.1/primaryTopic> <${doc_url}#this> ."
+  for i in $(seq 1 64); do echo "<${doc_url}#this> <https://example.org/test#value> \"${i}\" ."; done
+} | ldh put \
+  -c "$OWNER_CERT_KEYSTORE" \
+  -p "$OWNER_CERT_PWD" \
+  -t "application/n-triples" \
+  "$doc_url" > /dev/null
+
 query="SELECT * { GRAPH ?g1 { ?a ?b ?c } GRAPH ?g2 { ?d ?e ?f } GRAPH ?g3 { ?h ?i ?j } } LIMIT 100000"
 
 response=$(mktemp)
@@ -32,7 +57,7 @@ expected="$STATUS_BAD_GATEWAY"
 echo "DEBUG: Expected: $expected"
 echo "DEBUG: Got: $actual"
 echo "DEBUG: Body: $(head -c 2000 "$response")"
-echo "$actual" | grep -qE "^(${expected})$"
+grep -qE "^(${expected})$" <<< "$actual"
 grep -q "<http://www.w3.org/2011/http#statusCodeValue> \"502\"" "$response"
 if grep -q "<https://w3id.org/atomgraph/linkeddatahub#ResponseTooLarge>" "$response"; then
     echo "DEBUG: the platform refused the result at its limit"
@@ -54,4 +79,4 @@ actual=$(curl -k -w "%{http_code}" -o /dev/null -s \
 expected="$STATUS_OK"
 echo "DEBUG: Expected: $expected"
 echo "DEBUG: Got: $actual"
-echo "$actual" | grep -qE "^(${expected})$"
+grep -qE "^(${expected})$" <<< "$actual"

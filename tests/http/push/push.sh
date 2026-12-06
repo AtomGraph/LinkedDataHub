@@ -75,21 +75,21 @@ fi
 
 # root.ttl replaced the container's own description
 
-ldh get \
+served=$(ldh get \
   -c "$AGENT_CERT_KEYSTORE" \
   -p "$AGENT_CERT_PWD" \
   --accept 'application/n-triples' \
-  "$container" \
-| grep -q "<${container}> <http://purl.org/dc/terms/title> \"Pushed\" ."
+  "$container")
+grep -q "<${container}> <http://purl.org/dc/terms/title> \"Pushed\" ." <<< "$served"
 
 # a document lands where its path says, with its relative URIs resolved against the document URL
 
-ldh get \
+served=$(ldh get \
   -c "$AGENT_CERT_KEYSTORE" \
   -p "$AGENT_CERT_PWD" \
   --accept 'application/n-triples' \
-  "${container}a/b/" \
-| grep -q "<${container}a/b/> <http://purl.org/dc/terms/title> \"B\" ."
+  "${container}a/b/")
+grep -q "<${container}a/b/> <http://purl.org/dc/terms/title> \"B\" ." <<< "$served"
 
 # the file was uploaded into its directory's document; the ignored files were not
 
@@ -99,10 +99,10 @@ a_ntriples=$(ldh get \
   --accept 'application/n-triples' \
   "${container}a/")
 
-echo "$a_ntriples" | grep -q "<${END_USER_BASE_URL}uploads/${sha1sum}>"
-echo "$a_ntriples" | grep -q '"image.png"'
-if echo "$a_ntriples" | grep -q 'ignored.txt'; then exit 1; fi
-if echo "$a_ntriples" | grep -q 'notes.md'; then exit 1; fi
+grep -q "<${END_USER_BASE_URL}uploads/${sha1sum}>" <<< "$a_ntriples"
+grep -q '"image.png"' <<< "$a_ntriples"
+if grep -q 'ignored.txt' <<< "$a_ntriples"; then exit 1; fi
+if grep -q 'notes.md' <<< "$a_ntriples"; then exit 1; fi
 
 curl --head -k -w "%{http_code}\n" -o /dev/null -f -s \
   -E "$AGENT_CERT_FILE":"$AGENT_CERT_PWD" \

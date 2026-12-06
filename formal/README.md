@@ -8,19 +8,20 @@ model lives in its own directory with its own toolchain, README and mapping to t
 | [`http/`](http/) | Lean 4 | The graph store: its documents, its writes and the invariants they keep, and its answer to every request |
 | [`acl/`](acl/) | Lean 4 | The authorization decision over the graph store's data, the server's answer with the decision in front of the graph store, and the 6.0 migration of seeded authorizations |
 | [`auth/`](auth/) | Lean 4 | How the agent is established: the WebID filter, its cache and `On-Behalf-Of` delegation, the ID token filters and the first OAuth login, in front of the ACL model's answer; and the credentials the Linked Data proxy sends for a caller, hop by hop |
-| [`client/`](client/) | Lean 4 | Where the browser client sends its requests and the window: `ldh:href`, the pane's base, and every request site not built by `ldh:href` |
+| [`client/`](client/) | Lean 4 | Where the browser client sends its requests and the window: `ldh:href`, the pane's base, every request site not built by `ldh:href`, and the links to resources of a service without documents |
 | [`xslt/`](xslt/) | Lean 4 | What the stylesheets put into a page from data someone else controls: XML literals, the assistant's answer and the bootstrap script, and what a server-side `document()` reaches |
 | [`uploads/`](uploads/) | Lean 4 | The upload folder under the graph store's writes, what an upload is described and authorized by, and how it is served: ranges, preconditions and the sandbox |
+| [`dataspaces/`](dataspaces/) | Lean 4 | A deployment of dataspaces: which one answers for a URI (by origin, the platform's own paths, mounts), that no document is under a mount point, that a request changes only its own dataspace and is decided only by it, and that a mount is no way around that decision |
 
 The graph store model stands alone; the ACL model requires it, by path, since the decision reads the graph store's
 data and its theorems about writes are about the graph store's writes. The authentication model requires the ACL
 model, since the agent it establishes is the decision's input. The client and XSLT models stand alone. The uploads
-model requires the graph store model, whose writes commit an upload's files and whose graphs describe it.
+model requires the graph store model, whose writes commit an upload's files and whose graphs describe it. The dataspaces model stands alone: the decision it puts in front of every request is the ACL model's, taken as a parameter.
 
 The `Formal` workflow (`.github/workflows/formal.yml`) builds every model on each push, fails on an
 unproven theorem, and on a pull request fails when a transcribed source changes without the model
 (`http/tracks-code.sh`, `acl/tracks-code.sh`, `auth/tracks-code.sh`, `client/tracks-code.sh`, `xslt/tracks-code.sh`,
-`uploads/tracks-code.sh`). The HTTP test suite replays the models' answers against the server: the status and the
+`uploads/tracks-code.sh`, `dataspaces/tracks-code.sh`). The HTTP test suite replays the models' answers against the server: the status and the
 document's graph after each request (`tests/http/formal/`). The client model is replayed against the stylesheets
 themselves: `ldh:href` under Saxon-HE on the model's cases, and the request sites as `client/sites.py` reads them. So
 is the XSLT model: its rendering rules under Saxon-HE on the model's sanitize cases, and the editor's canonical form on

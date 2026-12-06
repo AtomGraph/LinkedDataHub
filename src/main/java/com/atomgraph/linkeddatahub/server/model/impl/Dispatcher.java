@@ -17,20 +17,26 @@
 package com.atomgraph.linkeddatahub.server.model.impl;
 
 import com.atomgraph.linkeddatahub.resource.Context;
+import com.atomgraph.linkeddatahub.resource.DatasetDescription;
 import com.atomgraph.linkeddatahub.resource.Namespace;
 import com.atomgraph.linkeddatahub.resource.admin.ClearOntology;
 import com.atomgraph.linkeddatahub.resource.Settings;
 import com.atomgraph.linkeddatahub.resource.admin.SignUp;
 import com.atomgraph.linkeddatahub.resource.acl.Access;
 import com.atomgraph.linkeddatahub.resource.acl.AccessRequest;
+import com.atomgraph.linkeddatahub.resource.Mount;
+import jakarta.inject.Inject;
+import jakarta.inject.Provider;
 import jakarta.ws.rs.Path;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
  * A catch-all JAX-RS resource that routes requests to sub-resources.
- * Proxy requests ({@code ?uri=} and {@code lds:Dataset}) are handled earlier by
- * {@link com.atomgraph.linkeddatahub.server.filter.request.ProxyRequestFilter} and never reach this class.
+ * Linked Data proxy requests ({@code ?uri=}) are handled earlier by
+ * {@link com.atomgraph.linkeddatahub.server.filter.request.ProxyRequestFilter} and never reach this class. A request for a
+ * mounted URI ({@code lds:Mount}) does, once authenticated and authorized like any other, and is served by {@link Mount}.
  *
  * @author Martynas Jusevičius {@literal <martynas@atomgraph.com>}
  */
@@ -40,6 +46,8 @@ public class Dispatcher
 
     private static final Logger log = LoggerFactory.getLogger(Dispatcher.class);
 
+    @Inject Provider<Optional<com.atomgraph.linkeddatahub.dataspaces.model.Mount>> mount;
+
     /**
      * Returns JAX-RS resource that will handle this request.
      *
@@ -48,7 +56,29 @@ public class Dispatcher
     @Path("{path: .*}")
     public Class getSubResource()
     {
+        if (getMount().isPresent()) return getMountClass();
+
         return getDocumentClass();
+    }
+
+    /**
+     * Returns the resource serving a mounted URI: the request is forwarded to the mount's target.
+     *
+     * @return mount resource
+     */
+    public Class getMountClass()
+    {
+        return Mount.class;
+    }
+
+    /**
+     * Returns the mount the request matched (optional).
+     *
+     * @return optional mount
+     */
+    public Optional<com.atomgraph.linkeddatahub.dataspaces.model.Mount> getMount()
+    {
+        return mount.get();
     }
 
     // TO-DO: move @Path annotations onto respective classes?
@@ -161,6 +191,17 @@ public class Dispatcher
     public Class getSettingsEndpoint()
     {
         return Settings.class;
+    }
+
+    /**
+     * Returns the dataspace's VoID description, at the well-known URI VoID registers.
+     *
+     * @return endpoint resource
+     */
+    @Path(".well-known/void")
+    public Class getDatasetDescription()
+    {
+        return DatasetDescription.class;
     }
 
     /**

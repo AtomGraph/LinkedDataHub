@@ -57,18 +57,18 @@ status=$(curl -k -s \
   --data-binary "$update" \
   "$ADMIN_BASE_URL")
 
-if ! echo "$status" | grep -qE "^($STATUS_UNAUTHORIZED|$STATUS_FORBIDDEN)$"; then
+if ! grep -qE "^($STATUS_UNAUTHORIZED|$STATUS_FORBIDDEN)$" <<< "$status"; then
     echo "Expected $STATUS_UNAUTHORIZED or $STATUS_FORBIDDEN for an anonymous proxied write, got $status"
     exit 1
 fi
 
 # and the delta did not land
 
-if curl -k -f -s \
+served=$(curl -k -f -s \
   -E "$OWNER_CERT_FILE":"$OWNER_CERT_PWD" \
   -H "Accept: application/n-triples" \
-  "$item" \
-| grep -q "Written by nobody"; then
+  "$item")
+if grep -q "Written by nobody" <<< "$served"; then
     echo "The anonymous proxied write was applied"
     exit 1
 fi
