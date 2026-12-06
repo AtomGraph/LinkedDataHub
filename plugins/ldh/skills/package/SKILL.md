@@ -59,7 +59,7 @@ Open modes: `ldh:TreeNode`, `ac:PropertyEditor`, `ldh:ContentColumn`, the value 
 `imports/values.xsl` (`ac:FormControl`, `ac:PropertyListValue`, `ac:ValueAnnotations`,
 `ldh:TypeControl`, `ac:property-label`, `ac:object-label`, `ac:ResultsTableHeaderCell`, the unnamed
 mode's property row and value link), and client-only `ldh:TreeChildrenLoad` and `ldh:TreeParentsLoad`.
-`ldh:RowHook` is sealed: a factory of deferred work is control flow, which a package does not get.
+`ldh:HydrationHook` is sealed: a factory of deferred work is control flow, which a package does not get.
 Read the fallback in the platform source before overriding it. A replacement must emit the same
 markup contract (element, classes, attributes) the fallback does, or the rest of the page breaks.
 
