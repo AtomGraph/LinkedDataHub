@@ -41,7 +41,7 @@ html=$(curl -k -f -s \
 
 for kept in kept-paragraph kept-svg-link kept.png kept-link
 do
-    echo "$html" | grep -q "$kept" || { echo "DEBUG: '$kept' was not rendered:"; echo "$html"; exit 1; }
+    grep -q "$kept" <<< "$html" || { echo "DEBUG: '$kept' was not rendered:"; echo "$html"; exit 1; }
 done
 
 # the literal's lexical form rides along on @content, escaped, where it is a string; what is rendered as markup is the
@@ -50,7 +50,7 @@ done
 markup=$(echo "$html" | sed -E 's/content="[^"]*"//g')
 for active in xhtml-script svg-script xlink-href handler split-scheme srcdoc
 do
-    if echo "$markup" | grep -q "$active"; then
+    if grep -q "$active" <<< "$markup"; then
         echo "DEBUG: '$active' was rendered as markup:"
         echo "$markup" | grep -o ".\{120\}$active.\{40\}" || true
         exit 1

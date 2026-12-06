@@ -312,7 +312,7 @@ exclude-result-prefixes="#all">
         <xsl:param name="saxon-js-log-level" select="10" as="xs:integer"/>
         <xsl:param name="load-yasqe" select="not(ac:mode(root()) = ('&ac;ModalMode', '&ldht;InfoWindowMode'))" as="xs:boolean"/>
         <xsl:param name="load-saxon-js" select="$ldh:ajaxRendering and not(ac:mode(root()) = ('&ac;ModalMode', '&ldht;InfoWindowMode'))" as="xs:boolean"/>
-        <xsl:param name="load-sparql-js" select="not(ac:mode(root()) = ('&ac;ModalMode', '&ldht;InfoWindowMode'))" as="xs:boolean"/>
+        <xsl:param name="load-traqula" select="not(ac:mode(root()) = ('&ac;ModalMode', '&ldht;InfoWindowMode'))" as="xs:boolean"/>
         <xsl:param name="load-sparql-map" select="not(ac:mode(root()) = ('&ac;ModalMode', '&ldht;InfoWindowMode'))" as="xs:boolean"/>
         <xsl:param name="load-google-charts" select="not(ac:mode(root()) = ('&ac;ModalMode', '&ldht;InfoWindowMode'))" as="xs:boolean"/>
         <xsl:param name="load-graph3d" select="not(ac:mode(root()) = ('&ac;ModalMode', '&ldht;InfoWindowMode'))" as="xs:boolean"/>
@@ -335,6 +335,7 @@ exclude-result-prefixes="#all">
         </script>
         <xsl:if test="$load-yasqe">
             <script src="{resolve-uri('static/js/yasqe.js', lds:origin())}" type="text/javascript"></script>
+            <script src="{resolve-uri('static/js/yasqe-textarea.js', lds:origin())}" type="text/javascript"></script>
         </xsl:if>
         <xsl:if test="$load-graph3d">
             <script type="text/javascript" src="{resolve-uri('static/com/atomgraph/linkeddatahub/js/graph3d.min.js', lds:origin())}"></script>
@@ -397,8 +398,8 @@ exclude-result-prefixes="#all">
                 </xsl:text>
             </script>
         </xsl:if>
-        <xsl:if test="$load-sparql-js">
-            <script type="text/javascript" src="{resolve-uri('static/com/atomgraph/linkeddatahub/js/SPARQL.js', lds:origin())}" defer="defer"></script>
+        <xsl:if test="$load-traqula">
+            <script type="text/javascript" src="{resolve-uri('static/com/atomgraph/linkeddatahub/js/traqula.min.js', lds:origin())}" defer="defer"></script>
         </xsl:if>
         <xsl:if test="$load-sparql-map">
             <link href="{resolve-uri('static/com/atomgraph/linkeddatahub/css/ol.css', lds:origin())}" rel="stylesheet" type="text/css"></link>

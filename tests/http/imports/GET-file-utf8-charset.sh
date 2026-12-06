@@ -72,7 +72,7 @@ content_type=$(
 | sed -En 's/^[Cc]ontent-[Tt]ype: (.*)$/\1/p')
 
 # Verify Content-Type contains charset=UTF-8
-if ! echo "$content_type" | grep -q "charset=UTF-8"; then
+if ! grep -q "charset=UTF-8" <<< "$content_type"; then
     exit 1
 fi
 
@@ -83,14 +83,14 @@ file_content=$(
   "$file")
 
 # Verify UTF-8 characters are preserved
-if ! echo "$file_content" | grep -q "—"; then
+if ! grep -q "—" <<< "$file_content"; then
     exit 1
 fi
 
-if ! echo "$file_content" | grep -q "→"; then
+if ! grep -q "→" <<< "$file_content"; then
     exit 1
 fi
 
-if ! echo "$file_content" | grep -q "🚀"; then
+if ! grep -q "🚀" <<< "$file_content"; then
     exit 1
 fi

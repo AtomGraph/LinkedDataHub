@@ -16,6 +16,7 @@
  */
 package com.atomgraph.linkeddatahub.server.util;
 
+import com.atomgraph.core.client.SPARQLClient;
 import com.atomgraph.linkeddatahub.vocabulary.LDS;
 import com.atomgraph.core.client.GraphStoreClient;
 import com.atomgraph.client.util.jena.PrefixGraphRepository;
@@ -121,8 +122,8 @@ public class OntologyRepository extends PrefixGraphRepository
         headers.putSingle("X-Xkey-Promote", uri + " " + ONTOLOGY_XKEY);
 
         Model model;
-        try (Response cr = getSystem().getServiceContext(getDataspace().getAdminDataspace().getService()).getSPARQLClient().
-                query(ontologyPss.asQuery(), Model.class, new MultivaluedHashMap<>(), headers))
+        SPARQLClient sparqlClient = getSystem().getServiceContext(getDataspace().getAdminDataspace().getService()).getSPARQLClient();
+        try (Response cr = sparqlClient.successful(sparqlClient.query(ontologyPss.asQuery(), Model.class, new MultivaluedHashMap<>(), headers)))
         {
             model = cr.readEntity(Model.class);
         }

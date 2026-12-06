@@ -36,7 +36,8 @@ echo "DEBUG: Expected: $ontology_doc  Got: $doc"
 
 # the new terms are served by the namespace, without a manual clear
 
-ns_terms | grep -q "<${namespace_doc}#Book> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2002/07/owl#Class>" || { echo "DEBUG: Book missing from $namespace_doc"; exit 1; }
+served=$(ns_terms)
+grep -q "<${namespace_doc}#Book> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2002/07/owl#Class>" <<< "$served" || { echo "DEBUG: Book missing from $namespace_doc"; exit 1; }
 
 # re-install without Shelf: the install replaces, so Shelf is gone and Book stays
 
@@ -51,8 +52,8 @@ TTL
 ldh admin import ontology -c "$OWNER_CERT_KEYSTORE" -p "$OWNER_CERT_PWD" -t text/turtle --file "$file" "$END_USER_BASE_URL" > /dev/null
 
 terms=$(ns_terms)
-echo "$terms" | grep -q "<${namespace_doc}#Book> " || { echo "DEBUG: Book missing after re-install"; exit 1; }
-if echo "$terms" | grep -q "<${namespace_doc}#Shelf> "; then
+grep -q "<${namespace_doc}#Book> " <<< "$terms" || { echo "DEBUG: Book missing after re-install"; exit 1; }
+if grep -q "<${namespace_doc}#Shelf> " <<< "$terms"; then
   echo "DEBUG: Shelf survived a re-install without it"
   exit 1
 fi

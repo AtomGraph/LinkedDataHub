@@ -142,23 +142,19 @@ public class ApplicationFilter implements ContainerRequestFilter
         else requestURI = request.getUriInfo().getRequestUri();
         request.setRequestUri(app.getBaseURI(), requestURI); // there's always a base URI
 
-        // TO-DO: move Dataset logic to a separate ContainerRequestFilter?
-        Resource datasetResource = getSystem().matchDataset(LDS.Dataset, request.getUriInfo().getAbsolutePath());
-        if (datasetResource != null)
+        // a request for a mounted URI is served by the mount resource, after authentication and authorization
+        Resource mountResource = getSystem().matchMount(request.getUriInfo().getAbsolutePath());
+        if (mountResource != null)
         {
             // instead of InfModel, do faster explicit checks for subclasses and add rdf:type
-            if (!datasetResource.canAs(com.atomgraph.linkeddatahub.dataspaces.model.Dataset.class))
-                throw new IllegalStateException("Resource <" + datasetResource + "> cannot be cast to lds:Dataset");
+            if (!mountResource.canAs(com.atomgraph.linkeddatahub.dataspaces.model.Mount.class))
+                throw new IllegalStateException("Resource <" + mountResource + "> cannot be cast to lds:Mount");
 
-            com.atomgraph.linkeddatahub.dataspaces.model.Dataset dataset = datasetResource.as(com.atomgraph.linkeddatahub.dataspaces.model.Dataset.class);
-            if (log.isDebugEnabled()) log.debug("Request URI <{}> has matched a lds:Dataset <{}>", request.getUriInfo().getRequestUri(), dataset.getURI());
-            request.setProperty(LDS.Dataset.getURI(), Optional.of(dataset));
+            com.atomgraph.linkeddatahub.dataspaces.model.Mount mount = mountResource.as(com.atomgraph.linkeddatahub.dataspaces.model.Mount.class);
+            if (log.isDebugEnabled()) log.debug("Request URI <{}> has matched lds:Mount <{}>", request.getUriInfo().getRequestUri(), mount);
+            request.setProperty(LDS.Mount.getURI(), Optional.of(mount));
         }
-        else
-        {
-            if (log.isDebugEnabled()) log.debug("Request URI <{}> has not matched any lds:Dataset", request.getUriInfo().getRequestUri());
-            request.setProperty(LDS.Dataset.getURI(), Optional.empty());
-        }
+        else request.setProperty(LDS.Mount.getURI(), Optional.empty());
     }
 
     /**

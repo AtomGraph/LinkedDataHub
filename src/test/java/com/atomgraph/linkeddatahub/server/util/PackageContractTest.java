@@ -78,7 +78,7 @@ public class PackageContractTest
         // sealed: the platform's own code acts on the page and reads, which is its business
         write("sealed.xsl",
             "<xsl:mode name=\"ldh:Sealed\"/>" +
-            "<xsl:mode name=\"ldh:RowHook\" on-no-match=\"deep-skip\"/>" +
+            "<xsl:mode name=\"ldh:HydrationHook\" on-no-match=\"deep-skip\"/>" +
             "<xsl:function name=\"ldh:href\"><xsl:param name=\"x\"/><xsl:sequence select=\"ixsl:call(ixsl:window(), 'decodeURIComponent', [ $x ])\"/></xsl:function>" +
             "<xsl:function name=\"ldh:render\" ixsl:updating=\"yes\"><xsl:param name=\"e\"/><xsl:for-each select=\"$e\"><ixsl:set-attribute name=\"class\" select=\"'x'\"/></xsl:for-each></xsl:function>" +
             "<xsl:function name=\"ldh:labels\"><xsl:sequence select=\"document('https://localhost/sparql')\"/></xsl:function>" +
@@ -100,7 +100,7 @@ public class PackageContractTest
         assertTrue(contract.getOpenModes().contains(UNNAMED_MODE), "the value tier's mode-less rules open the unnamed mode");
         assertFalse(contract.getOpenModes().contains(clark(AC_NS, "label")), "the Web-Client layer is not open");
         assertFalse(contract.getOpenModes().contains(clark(LDH_NS, "Sealed")));
-        assertFalse(contract.getOpenModes().contains(clark(LDH_NS, "RowHook")), "declared above the marker");
+        assertFalse(contract.getOpenModes().contains(clark(LDH_NS, "HydrationHook")), "declared above the marker");
         assertFalse(contract.getOpenModes().contains(clark(LDH_NS, "Included")));
     }
 
@@ -117,8 +117,8 @@ public class PackageContractTest
     {
         // calls into the platform are free: a rule with no ixsl: and no I/O can only compute with what they return
         assertEquals(List.of(), check(
-            "<xsl:template match=\"*[@about]\" mode=\"ldh:TreeNode\"><li><xsl:value-of select=\"pkg:href(@about)\"/></li><xsl:next-match/></xsl:template>" +
-            "<xsl:template match=\"@rdf:resource\" xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><a href=\"{ldh:href(.)}\"><xsl:apply-templates select=\"..\" mode=\"ac:label\"/></a></xsl:template>" +
+            "<xsl:template match=\"pkg:Thing[@about]\" mode=\"ldh:TreeNode\"><li><xsl:value-of select=\"pkg:href(@about)\"/></li><xsl:next-match/></xsl:template>" +
+            "<xsl:template match=\"pkg:link/@rdf:resource\" xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><a href=\"{ldh:href(.)}\"><xsl:apply-templates select=\"..\" mode=\"ac:label\"/></a></xsl:template>" +
             "<xsl:template match=\"div\" mode=\"ldh:DrawerSections\"><div class=\"sb-section\"/><xsl:next-match/></xsl:template>" +
             "<xsl:function name=\"pkg:href\"><xsl:param name=\"x\"/><xsl:sequence select=\"ldh:href($x), ldh:labels()\"/></xsl:function>" +
             "<xsl:template name=\"pkg:Children\"><xsl:call-template name=\"ldh:Label\"/></xsl:template>" +
@@ -131,10 +131,10 @@ public class PackageContractTest
     {
         assertRules(List.of("modes"), "<xsl:template match=\"*\" mode=\"ac:label\"/>");
         assertRules(List.of("modes"), "<xsl:template match=\"*\" mode=\"ldh:Sealed\"/>");
-        assertRules(List.of("modes"), "<xsl:template match=\"*\" mode=\"ldh:RowHook\"><xsl:next-match/></xsl:template>");
+        assertRules(List.of("modes"), "<xsl:template match=\"*\" mode=\"ldh:HydrationHook\"><xsl:next-match/></xsl:template>");
         assertRules(List.of("modes"), "<xsl:template match=\"*\" mode=\"#all\"/>");
         assertRules(List.of("modes", "ixsl"), "<xsl:template match=\"button\" mode=\"ixsl:onclick\"><ixsl:set-attribute name=\"x\" select=\"1\"/></xsl:template>");
-        assertRules(List.of(), "<xsl:template match=\"*\"/>");
+        assertRules(List.of(), "<xsl:template match=\"pkg:label\"/>"); // the unnamed mode is open
     }
 
     @Test
@@ -220,7 +220,108 @@ public class PackageContractTest
         assertRules(List.of("collecting"), "<xsl:template match=\"div\" mode=\"ldh:DrawerSections\"><xsl:sequence select=\"()\"/></xsl:template>");
         assertRules(List.of("collecting"), "<xsl:template match=\"div\" mode=\"ldh:DrawerSections\"><xsl:next-match/><xsl:sequence select=\"()\"/></xsl:template>");
         assertRules(List.of(), "<xsl:template match=\"div\" mode=\"ldh:DrawerSections\"><xsl:param name=\"p\"/><xsl:sequence select=\"()\"/><xsl:next-match/></xsl:template>");
-        assertRules(List.of(), "<xsl:template match=\"div\" mode=\"ldh:TreeNode\"><li/></xsl:template>"); // replacing, not collecting
+        assertRules(List.of(), "<xsl:template match=\"div[contains-token(@class, 'pkg-tree')]\" mode=\"ldh:TreeNode\"><li/></xsl:template>"); // replacing, not collecting
+    }
+
+    @Test
+    public void testMarkup() throws Exception
+    {
+        // what the package wrote itself
+        assertRules(List.of("markup"), "<xsl:template name=\"pkg:T\"><script>alert(1)</script></xsl:template>");
+        assertRules(List.of("markup"), "<xsl:template name=\"pkg:T\"><svg:script xmlns:svg=\"http://www.w3.org/2000/svg\"/></xsl:template>");
+        assertRules(List.of("markup"), "<xsl:template name=\"pkg:T\"><div><style>body { display: none }</style></div></xsl:template>");
+        assertRules(List.of("markup"), "<xsl:template name=\"pkg:T\"><a onclick=\"alert(1)\"/></xsl:template>");
+        assertRules(List.of("markup"), "<xsl:template name=\"pkg:T\"><a ONCLICK=\"{$pkg:x}\"/></xsl:template>");
+        assertRules(List.of("markup"), "<xsl:template name=\"pkg:T\"><iframe srcdoc=\"x\"/></xsl:template>");
+        assertRules(List.of("markup"), "<xsl:template name=\"pkg:T\"><a href=\"javascript:alert(1)\"/></xsl:template>");
+        assertRules(List.of("markup"), "<xsl:template name=\"pkg:T\"><a href=\" java&#9;script:{$pkg:x}\"/></xsl:template>");
+        assertRules(List.of("markup"), "<xsl:template name=\"pkg:T\"><a xlink:href=\"vbscript:x\" xmlns:xlink=\"http://www.w3.org/1999/xlink\"/></xsl:template>");
+        assertRules(List.of("markup"), "<xsl:template name=\"pkg:T\"><a href=\"data:text/html,x\"/></xsl:template>");
+        // what it builds by a name the check cannot read, or by a name it can
+        assertRules(List.of("markup"), "<xsl:template name=\"pkg:T\"><xsl:element name=\"{$pkg:x}\"/></xsl:template>");
+        assertRules(List.of("markup"), "<xsl:template name=\"pkg:T\"><xsl:element name=\"script\"/></xsl:template>");
+        assertRules(List.of("markup"), "<xsl:template name=\"pkg:T\"><a><xsl:attribute name=\"on{$pkg:x}\" select=\"1\"/></a></xsl:template>");
+        assertRules(List.of("markup"), "<xsl:template name=\"pkg:T\"><a><xsl:attribute name=\"onclick\" select=\"1\"/></a></xsl:template>");
+        assertRules(List.of("markup"), "<xsl:template name=\"pkg:T\"><xsl:sequence select=\"parse-xml('&lt;script/&gt;')\"/></xsl:template>");
+        assertRules(List.of("markup"), "<xsl:template name=\"pkg:T\"><xsl:sequence select=\"parse-xml-fragment($pkg:x)\"/></xsl:template>");
+        // what it carries over from the data as it is
+        assertRules(List.of("markup"), "<xsl:template name=\"pkg:T\"><xsl:copy-of select=\"*\"/></xsl:template>");
+        assertRules(List.of("markup"), "<xsl:template name=\"pkg:T\"><xsl:copy><xsl:apply-templates/></xsl:copy></xsl:template>");
+
+        // what stays
+        assertRules(List.of(), "<xsl:template name=\"pkg:T\"><a href=\"{$pkg:x}\" class=\"once\" data-online=\"1\">javascript:</a></xsl:template>");
+        assertRules(List.of(), "<xsl:template name=\"pkg:T\"><a href=\"https://example.org/?q=javascript:x\"/><img src=\"data:image/png;base64,AAAA\"/></xsl:template>");
+        assertRules(List.of(), "<xsl:template name=\"pkg:T\"><iframe src=\"https://example.org/\"/><form action=\"{$pkg:x}\"/></xsl:template>");
+        assertRules(List.of(), "<xsl:template name=\"pkg:T\"><xsl:element name=\"div\"><xsl:attribute name=\"data-tree-reveal\" select=\"1\"/></xsl:element></xsl:template>");
+        assertRules(List.of(), "<pkg:script>a data element at the top level is not markup</pkg:script>");
+    }
+
+    @Test
+    public void testFailure() throws Exception
+    {
+        assertRules(List.of("failure"), "<xsl:template name=\"pkg:T\"><xsl:message terminate=\"yes\">stop</xsl:message></xsl:template>");
+        assertRules(List.of("failure"), "<xsl:template name=\"pkg:T\"><xsl:message terminate=\"{$pkg:x}\"/></xsl:template>");
+        assertRules(List.of("failure"), "<xsl:template name=\"pkg:T\"><xsl:sequence select=\"if ($pkg:x) then 1 else error()\"/></xsl:template>");
+        assertRules(List.of(), "<xsl:template name=\"pkg:T\"><xsl:message terminate=\"no\">a note</xsl:message><xsl:message>another</xsl:message></xsl:template>");
+    }
+
+    @Test
+    public void testActiveElementsAreTheRenderingRules() throws Exception
+    {
+        // the names are a fact about browsers the platform states once, in the rule that takes them out of an XML literal
+        Path stylesheet = Path.of("src/main/webapp/static/com/atomgraph/linkeddatahub/xsl/imports/default.xsl");
+        org.junit.jupiter.api.Assumptions.assumeTrue(Files.exists(stylesheet), "run from the project directory");
+        String xsl = Files.readString(stylesheet, StandardCharsets.UTF_8);
+
+        java.util.regex.Matcher rule = java.util.regex.Pattern.compile("match=\"\\*\\[local-name\\(\\) = \\(([^)]*)\\)\\]\" mode=\"ldh:XHTMLContent ldh:SafeXHTML\"").matcher(xsl);
+        assertTrue(rule.find(), "the rule that takes active elements out of an XML literal");
+        java.util.Set<String> names = java.util.Arrays.stream(rule.group(1).split(",")).map(name -> name.trim().replace("'", "")).collect(Collectors.toSet());
+        assertEquals(names, PackageContract.ACTIVE_ELEMENTS);
+    }
+
+    @Test
+    public void testClaims() throws Exception
+    {
+        // where one rule wins, a rule that names no term claims every node
+        assertRules(List.of("claims"), "<xsl:template match=\"*\" mode=\"ldh:TreeNode\"><li/></xsl:template>");
+        assertRules(List.of("claims"), "<xsl:template match=\"*[@rdf:about][rdf:type]\" mode=\"ldh:TreeNode\" xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><li/></xsl:template>");
+        assertRules(List.of("claims"), "<xsl:template match=\"rdf:Description | button\" mode=\"ldh:TreeNode\" xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><li/></xsl:template>");
+        assertRules(List.of("claims"), "<xsl:template match=\"@rdf:resource\" xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><a/></xsl:template>");
+        assertRules(List.of("claims"), "<xsl:template match=\"*[key('resources', @pkg:x)]\" mode=\"ldh:TreeNode\"><li/></xsl:template>");
+
+        // a property, a class, a class of the package's own markup
+        assertRules(List.of(), "<xsl:template match=\"pkg:broader | pkg:narrower\" mode=\"ldh:TreeNode\"/>");
+        assertRules(List.of(), "<xsl:template match=\"*[@rdf:about][rdf:type/@rdf:resource = 'https://example.org/package#Concept']\" mode=\"ldh:TreeNode\" xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><li/></xsl:template>");
+        assertRules(List.of(), "<xsl:template match=\"*[@rdf:about]/pkg:content/text()\" xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><p/></xsl:template>");
+        assertRules(List.of(), "<xsl:template match=\"button[ancestor::ul[contains-token(@class, 'concept-tree')]]\" mode=\"ldh:TreeNode\"><li/></xsl:template>");
+        // every package contributes in a collecting mode, so there is nothing to claim
+        assertRules(List.of(), "<xsl:template match=\"div\" mode=\"ldh:DrawerSections\"><div/><xsl:next-match/></xsl:template>");
+    }
+
+    @Test
+    public void testConflicts() throws Exception
+    {
+        java.util.Map<String, java.util.Map<String, java.util.Set<String>>> claims = new java.util.LinkedHashMap<>();
+        claims.put("a", claims(
+            "<xsl:template match=\"pkg:broader | pkg:narrower\" mode=\"ldh:TreeNode\"/>" +
+            "<xsl:template match=\"*[rdf:type/@rdf:resource = 'https://example.org/package#Concept']\" mode=\"ldh:TreeNode\" xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"/>" +
+            "<xsl:template match=\"pkg:label\"/>" +
+            "<xsl:template match=\"div[pkg:x]\" mode=\"ldh:DrawerSections\"><xsl:next-match/></xsl:template>"));
+        claims.put("b", claims(
+            "<xsl:template match=\"other:broader\" mode=\"ldh:TreeNode\" xmlns:other=\"https://example.org/other#\"/>" +
+            "<xsl:template match=\"*[key('resources', 'https://example.org/package#Concept')]\" mode=\"ldh:TreeNode\"/>" +
+            "<xsl:template match=\"pkg:label\" mode=\"ldh:TreeNode\"/>" +
+            "<xsl:template match=\"div[pkg:x]\" mode=\"ldh:DrawerSections\"><xsl:next-match/></xsl:template>"));
+        claims.put("c", claims(
+            "<xsl:template match=\"pkg:*\"/>"));
+
+        List<PackageContract.Conflict> conflicts = PackageContract.conflicts(claims);
+        assertEquals(List.of(
+            // the same class, in the same mode
+            new PackageContract.Conflict(clark(LDH_NS, "TreeNode"), "https://example.org/package#Concept", "a", "b"),
+            // a namespace wildcard over a property, in the unnamed mode; pkg:label in two different modes is no conflict
+            new PackageContract.Conflict(UNNAMED_MODE, clark("https://example.org/package#", "label"), "a", "c")),
+            conflicts);
     }
 
     @Test
@@ -263,6 +364,13 @@ public class PackageContractTest
         Path file = Files.createTempFile(platform, "package", ".xsl");
         Files.writeString(file, stylesheet(declarations), StandardCharsets.UTF_8);
         return contract.check(file.toUri().toURL());
+    }
+
+    private static java.util.Map<String, java.util.Set<String>> claims(String declarations) throws Exception
+    {
+        Path file = Files.createTempFile(platform, "package", ".xsl");
+        Files.writeString(file, stylesheet(declarations), StandardCharsets.UTF_8);
+        return contract.claims(file.toUri().toURL());
     }
 
     private static void write(String name, String declarations) throws IOException

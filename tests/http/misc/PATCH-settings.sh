@@ -41,7 +41,7 @@ verify_response=$(curl -k -s \
   -H "Accept: application/n-triples" \
   "${END_USER_BASE_URL}settings")
 
-if ! echo "$verify_response" | grep -q "Updated Title"; then
+if ! grep -q "Updated Title" <<< "$verify_response"; then
   exit 1
 fi
 

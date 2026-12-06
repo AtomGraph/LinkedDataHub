@@ -32,6 +32,7 @@ import org.junit.jupiter.api.Test;
 import picocli.CommandLine;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -283,6 +284,148 @@ public class CommandOutputTest
         finally
         {
             System.setIn(in);
+        }
+    }
+
+    @Test
+    public void ifMatchNamesTheStateReadEarlierAndReadsNoneNow() throws Exception
+    {
+        InputStream in = System.in;
+        try (StubServer server = new StubServer())
+        {
+            server.responds(204, "").respondsWithHeader("ETag", "\"current\"");
+            URI target = server.baseURI().resolve("some/");
+            StringWriter out = new StringWriter(), err = new StringWriter();
+
+            System.setIn(new ByteArrayInputStream("PREFIX dct: <http://purl.org/dc/terms/> DELETE WHERE { ?s dct:title ?o }".getBytes(StandardCharsets.UTF_8)));
+            assertEquals(0, commandLine(out, err).execute("patch",
+                "-c", keyStorePath().toString(), "-p", "changeit", "--if-match", "\"reviewed\"", target.toString()));
+            assertEquals("\"reviewed\"", server.getLastHeader("If-Match"), "the state read earlier, not the current one");
+            assertEquals(1, server.getRequests().size(), "no HEAD for the current state");
+
+            assertEquals(0, commandLine(out, err).execute("delete",
+                "-c", keyStorePath().toString(), "-p", "changeit", "--if-match", "reviewed", target.toString()));
+            assertEquals("\"reviewed\"", server.getLastHeader("If-Match"), "a bare tag is quoted, as HTTP has it");
+        }
+        finally
+        {
+            System.setIn(in);
+        }
+    }
+
+    @Test
+    public void putAndPostWriteAgainstTheStateNamed() throws Exception
+    {
+        InputStream in = System.in;
+        try (StubServer server = new StubServer())
+        {
+            server.responds(204, "").respondsWithHeader("ETag", "\"current\"");
+            URI target = server.baseURI().resolve("some/");
+            StringWriter out = new StringWriter(), err = new StringWriter();
+
+            System.setIn(new ByteArrayInputStream("<> <http://purl.org/dc/terms/title> \"Replaced\" .".getBytes(StandardCharsets.UTF_8)));
+            assertEquals(0, commandLine(out, err).execute("put",
+                "-c", keyStorePath().toString(), "-p", "changeit", "-t", "text/turtle", "--if-match", "\"reviewed\"", target.toString()), err.toString());
+            assertEquals("PUT", server.getLastMethod());
+            assertEquals("\"reviewed\"", server.getLastHeader("If-Match"), "the state read earlier, not the current one");
+
+            System.setIn(new ByteArrayInputStream("<> <http://purl.org/dc/terms/description> \"Appended\" .".getBytes(StandardCharsets.UTF_8)));
+            assertEquals(0, commandLine(out, err).execute("post",
+                "-c", keyStorePath().toString(), "-p", "changeit", "-t", "text/turtle", "--if-match", "reviewed", target.toString()), err.toString());
+            assertEquals("POST", server.getLastMethod());
+            assertEquals("\"reviewed\"", server.getLastHeader("If-Match"), "a bare tag is quoted, as HTTP has it");
+
+            assertEquals(List.of("PUT", "POST"), server.getRequests().stream().map(StubServer.Request::method).toList(),
+                "no HEAD for the current state");
+        }
+        finally
+        {
+            System.setIn(in);
+        }
+    }
+
+    @Test
+    public void putCreateOnlyNeverReplaces() throws Exception
+    {
+        InputStream in = System.in;
+        try (StubServer server = new StubServer())
+        {
+            server.responds(412, "").respondsWithHeader("ETag", "\"v1\"");
+            URI target = server.baseURI().resolve("test/");
+            StringWriter out = new StringWriter(), err = new StringWriter();
+
+            System.setIn(new ByteArrayInputStream("<> <http://purl.org/dc/terms/title> \"New\" .".getBytes(StandardCharsets.UTF_8)));
+            int code = commandLine(out, err).execute("put",
+                "-c", keyStorePath().toString(), "-p", "changeit", "-t", "text/turtle", "--create-only", target.toString());
+
+            assertEquals(1, code, "a document already there fails a create");
+            assertEquals("*", server.getLastHeader("If-None-Match"));
+            assertNull(server.getLastHeader("If-Match"), "quoting the tag would let the create replace the document");
+            assertEquals(1, server.getRequests().size(), "no HEAD: a create reads no state");
+
+            System.setIn(new ByteArrayInputStream("<> <http://purl.org/dc/terms/title> \"New\" .".getBytes(StandardCharsets.UTF_8)));
+            assertNotEquals(0, commandLine(out, err).execute("put",
+                "-c", keyStorePath().toString(), "-p", "changeit", "-t", "text/turtle", "--create-only", "--if-match", "\"v1\"", target.toString()),
+                "a create and a replace of a state read exclude each other");
+        }
+        finally
+        {
+            System.setIn(in);
+        }
+    }
+
+    @Test
+    public void deleteOfADocumentAlreadyGoneSucceeds() throws Exception
+    {
+        try (StubServer server = new StubServer())
+        {
+            server.responds(404, "");
+            StringWriter out = new StringWriter(), err = new StringWriter();
+
+            int code = commandLine(out, err).execute("delete",
+                "-c", keyStorePath().toString(), "-p", "changeit", server.baseURI().resolve("gone/").toString());
+
+            assertEquals(0, code, "the document is not there either way, as a Web-Algebra DELETE takes it");
+            assertTrue(err.toString().contains("not there"), err.toString());
+        }
+    }
+
+    @Test
+    public void aFragmentNamesTheBlockInTheDocumentAndExcludesAUri() throws Exception
+    {
+        try (StubServer server = new StubServer())
+        {
+            server.responds(204, "").respondsWithHeader("ETag", "\"v1\"");
+            URI target = server.baseURI().resolve("page/");
+            StringWriter out = new StringWriter(), err = new StringWriter();
+
+            assertEquals(0, commandLine(out, err).execute("add", "xhtml-block",
+                "-c", keyStorePath().toString(), "-p", "changeit", "--fragment", "intro", "--value", "<p xmlns=\"http://www.w3.org/1999/xhtml\">Hi</p>", target.toString()), err.toString());
+            assertTrue(server.getLastBody().contains("<" + target + "#intro>"), "intro is #intro in the document: " + server.getLastBody());
+
+            assertEquals(2, commandLine(out, err).execute("add", "xhtml-block",
+                "-c", keyStorePath().toString(), "-p", "changeit", "--fragment", "intro", "--uri", "#other", "--value", "<p xmlns=\"http://www.w3.org/1999/xhtml\">Hi</p>", target.toString()),
+                "a usage error: one name or the other");
+        }
+    }
+
+    @Test
+    public void aBlockIsAppendedByOneUpdateTheServerEvaluates() throws Exception
+    {
+        try (StubServer server = new StubServer())
+        {
+            server.responds(204, "").respondsWithHeader("ETag", "\"v1\"");
+            URI target = server.baseURI().resolve("page/");
+            StringWriter out = new StringWriter(), err = new StringWriter();
+
+            int code = commandLine(out, err).execute("add", "xhtml-block",
+                "-c", keyStorePath().toString(), "-p", "changeit", "--value", "<p xmlns=\"http://www.w3.org/1999/xhtml\">Hi</p>", target.toString());
+
+            assertEquals(0, code, err.toString());
+            assertEquals("PATCH", server.getLastMethod(), "one update, not a read and a POST");
+            assertTrue(server.getRequests().stream().noneMatch(r -> r.method().equals("GET")), "the document is not read to number the block");
+            org.apache.jena.update.UpdateRequest update = org.apache.jena.update.UpdateFactory.create(server.getLastBody());
+            assertEquals(1, update.getOperations().size());
         }
     }
 

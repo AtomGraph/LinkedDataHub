@@ -21,14 +21,12 @@ import com.atomgraph.client.util.HTMLMediaTypePredicate;
 import com.atomgraph.client.vocabulary.AC;
 import com.atomgraph.core.exception.BadGatewayException;
 import com.atomgraph.core.util.ModelUtils;
-import com.atomgraph.linkeddatahub.dataspaces.model.Dataset;
 import com.atomgraph.linkeddatahub.client.GraphStoreClient;
 import com.atomgraph.linkeddatahub.client.RedirectingClient;
 import com.atomgraph.linkeddatahub.client.filter.auth.IDTokenDelegationFilter;
 import com.atomgraph.linkeddatahub.client.filter.auth.WebIDDelegationFilter;
 import com.atomgraph.linkeddatahub.io.HtmlJsonLDReaderFactory;
 import com.atomgraph.linkeddatahub.server.security.AgentContext;
-import com.atomgraph.linkeddatahub.vocabulary.LDS;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -79,14 +77,12 @@ import com.atomgraph.core.util.ResultSetUtils;
  * JAX-RS request filter that intercepts proxy requests and short-circuits the pipeline
  * via {@link ContainerRequestContext#abortWith(Response)} before {@link AuthorizationFilter} runs.
  * <p>
- * Two proxy modes are supported, resolved in order by {@link #resolveTargetURI}:
- * <ol>
- *   <li>Explicit {@code ?uri=} query parameter pointing to an external URI (not relative to the
- *       current application base). Requests relative to the app base are ignored here because
- *       {@link ApplicationFilter} already rewrote the request URI for those.</li>
- *   <li>{@code lds:Dataset} proxy: the request URI matched a URL-path pattern defined in the
- *       system dataset configuration, and the dataset provides a proxied target URI.</li>
- * </ol>
+ * The proxy target is resolved by {@link #resolveTargetURI}: an explicit {@code ?uri=} query parameter pointing to an
+ * external URI (not relative to the current application base). Requests relative to the app base are ignored here
+ * because {@link ApplicationFilter} already rewrote the request URI for those.
+ * A mounted URI ({@code lds:Mount}) is not a case of this filter, which runs ahead of access control: it is a resource
+ * behind {@link AuthorizationFilter}, served by {@link com.atomgraph.linkeddatahub.resource.Mount}.
+ * <p>
  * ACL is not checked for proxy requests: the proxy is a global transport function, not a document
  * operation. Access control is enforced by the target endpoint - which is only meaningful if the
  * target sees the caller as what it is. An authenticated caller is delegated to the target with the
@@ -312,17 +308,9 @@ public class ProxyRequestFilter implements ContainerRequestFilter
      */
     protected Optional<URI> resolveTargetURI(ContainerRequestContext requestContext)
     {
-        // Case 1: external ?uri= — ApplicationFilter strips it from UriInfo and stores it here
+        // external ?uri= — ApplicationFilter strips it from UriInfo and stores it here
         URI proxyTarget = (URI) requestContext.getProperty(AC.uri.getURI());
         if (proxyTarget != null) return Optional.of(proxyTarget);
-
-        // Case 2: lds:Dataset proxy
-        Optional<Dataset> datasetOpt = (Optional<Dataset>) requestContext.getProperty(LDS.Dataset.getURI());
-        if (datasetOpt != null && datasetOpt.isPresent())
-        {
-            URI proxied = datasetOpt.get().getProxied(requestContext.getUriInfo().getAbsolutePath());
-            if (proxied != null) return Optional.of(proxied);
-        }
 
         return Optional.empty();
     }

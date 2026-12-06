@@ -96,8 +96,8 @@ exclude-result-prefixes="#all"
              concept's. Scoping both to one GRAPH silently drops every child linked from above -
              measured against a fixture where it returned one top concept of two. -->
         <!-- Written out whole rather than a SELECT for something else to wrap, and handed to the
-             endpoint as the string it already is. It used to go through SPARQL.js twice - parsed
-             from a string here, re-serialised in the fetch - and that round-trip MERGED the two
+             endpoint as the string it already is. It used to go through the SPARQL parser twice - parsed
+             from a string here, re-serialised in the fetch - and SPARQL.js's round-trip MERGED the two
              sibling GRAPH blocks into one keeping only the last graph variable, putting the type
              requirement back inside the link's graph and silently dropping every child linked from the
              parent side. Nothing needed the parse - this query is generated, not authored or edited. -->
@@ -107,10 +107,13 @@ exclude-result-prefixes="#all"
              20.5 MB against 6.6 MB here, and over one of 65k it exceeded the platform's response limit
              outright, so the tree answered 502 on every page under it. The page bound is what makes
              that independent of container size; the children are sorted by ac:label() as they are
-             rendered, so ORDER BY only has to make the page itself deterministic. -->
+             rendered. The page itself is not ordered: ORDER BY sorts every child before the first is
+             returned, measured at 56 s over a container of 547k children against 1.2 s without it,
+             at the edge of the store's query timeout. Unordered, the endpoint stops at the page
+             size, and a store returns the same page for the same query while its data is unchanged. -->
         <xsl:sequence select="
             'CONSTRUCT { ?child a ?Type . ?child ?labelProp ?label . ?child ?treeProp ?treeValue }&#10;' ||
-            'WHERE { { SELECT DISTINCT ?child WHERE { GRAPH ?linkGraph { ' || $links || ' } } ORDER BY ?child LIMIT ' || $ldh:tree-page-size || ' }' ||
+            'WHERE { { SELECT DISTINCT ?child WHERE { GRAPH ?linkGraph { ' || $links || ' } } LIMIT ' || $ldh:tree-page-size || ' }' ||
             (if (exists($path-uri)) then ' UNION { GRAPH ?pathGraph { ' || $links || ' } FILTER (strstarts(&quot;' || $path-uri || '&quot;, str(?child))) }' else '') ||
             '&#10;GRAPH ?childGraph { ?child a ?Type' ||
             ' OPTIONAL { ?child ?labelProp ?label FILTER (?labelProp IN (' || string-join(for $property in $ldh:label-properties return '&lt;' || $property || '&gt;', ', ') || ')) }' ||
@@ -185,9 +188,9 @@ exclude-result-prefixes="#all"
 
     <!-- the reveal: a tree that carries data-tree-reveal asks for the path down to that node to be
          opened once the tree is in the DOM - on a direct load and on a client-side navigation alike,
-         since the ldh:RenderRow walk (client/block.xsl) visits every element of the rendered pane on
+         since the ldh:Hydrate walk (client/block.xsl) visits every element of the rendered pane on
          both. The attribute is the domain's whole part in it: the climb and the descent are below. -->
-    <xsl:template match="ul[contains-token(@class, 'ldh-tree')][@data-tree-reveal]" mode="ldh:RowHook" as="(function(item()?) as map(*))*">
+    <xsl:template match="ul[contains-token(@class, 'ldh-tree')][@data-tree-reveal]" mode="ldh:HydrationHook" as="(function(item()?) as map(*))*">
         <xsl:sequence select="ldh:tree-reveal#2(map{ 'tree': ., 'target': xs:anyURI(@data-tree-reveal) }, ?)"/>
     </xsl:template>
 
@@ -389,7 +392,7 @@ exclude-result-prefixes="#all"
          parents not already seen enter it - the cycle guard: A broader B with B broader A runs out of
          new nodes and terminates where a depth bound would walk the two as deep as the bound allowed. -->
 
-    <!-- the factory a tree's reveal contributes to the ldh:RenderRow walk (ldh:RowHook above). It
+    <!-- the factory a tree's reveal contributes to the ldh:Hydrate walk (ldh:HydrationHook above). It
          resolves to a promise: everything below returns a plain map and fires each continuation as an
          ixsl:promise INSTRUCTION rather than returning it, which is what lets one level fan out into
          several branches. -->

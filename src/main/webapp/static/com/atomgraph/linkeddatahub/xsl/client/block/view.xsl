@@ -15,6 +15,7 @@
     <!ENTITY foaf   "http://xmlns.com/foaf/0.1/">
     <!ENTITY sioc   "http://rdfs.org/sioc/ns#">
     <!ENTITY dct    "http://purl.org/dc/terms/">
+    <!ENTITY dh     "https://w3id.org/atomgraph/linkeddatahub/document-hierarchy#">
 ]>
 <xsl:stylesheet version="3.0"
 xmlns="http://www.w3.org/1999/xhtml"
@@ -60,18 +61,14 @@ exclude-result-prefixes="#all"
 
     <!-- render view -->
 
-    <xsl:template match="*[@typeof = '&ldh;View'][descendant::*[@property = '&spin;query'][@resource]]" mode="ldh:RowHook" as="function(item()?) as map(*)">
+    <xsl:template match="*[@typeof = '&ldh;View'][descendant::*[@property = '&spin;query'][@resource]]" mode="ldh:HydrationHook" as="function(item()?) as map(*)">
         <xsl:param name="block" select="ancestor-or-self::div[contains-token(@class, 'block')][1]" as="element()"/>
         <!-- the hosting document's URL, derived page-level: ldh:base-uri() would resolve an embed's data-base-uri stamp, which names the content's source document (the edit target), while $this anchors the query to the document the view is embedded in -->
         <xsl:param name="this" select="if (ac:uri()) then ac:document-uri(ac:uri()) else ac:absolute-path(ldh:request-uri())" as="xs:anyURI"/>
         <xsl:param name="parent-about" select="$block/ancestor::*[@about][1]/@about" as="xs:anyURI"/> <!-- outer @about context -->
         <xsl:param name="container" select="." as="element()"/>
         <xsl:param name="mode" select="descendant::*[@property = '&ac;mode']/@resource" as="xs:anyURI?"/>
-        <xsl:param name="refresh-content" as="xs:boolean?"/>
         <xsl:param name="query-uri" select="descendant::*[@property = '&spin;query']/@resource" as="xs:anyURI"/>
-        <!-- footer emitted below the results by ldh:RenderViewResults, the same slot ldh:Chart offers charts.
-             Empty for a saved view block; the query block fills it with its Create button -->
-        <xsl:param name="form-actions" as="element()?"/>
 
         <!-- ldh:showWhenEmpty false: the view stays out of the flow until its results say it has anything to
              show. Its card is already in the DOM - client/block.xsl appended it and builds these factories in
@@ -105,9 +102,7 @@ exclude-result-prefixes="#all"
             'block': $block,
             'container': $container,
             'mode': $mode,
-            'refresh-content': $refresh-content,
             'query-uri': $query-uri,
-            'form-actions': $form-actions,
             'cache': ixsl:get(ixsl:get(ixsl:window(), 'LinkedDataHub.contents'), '`' || $block/@about || '`')
           }"/>
 
@@ -120,14 +115,14 @@ exclude-result-prefixes="#all"
         "/>
     </xsl:template>
     
-    <!-- flatten a SPARQL.js predicate node to its candidate URIs: simple URI (json:string) returns one; alt-path (pathType '|') recurses through items; sequence/inverse/variable predicates return empty -->
+    <!-- flatten a Traqula predicate node to its candidate URIs: an IRI returns itself; an alternative path ('|') recurses through its items; sequence/inverse/variable predicates return empty -->
     <xsl:function name="ldh:alt-path-uris" as="xs:anyURI*">
         <xsl:param name="node" as="element()"/>
         <xsl:choose>
-            <xsl:when test="$node/self::json:string[not(starts-with(., '?'))]">
-                <xsl:sequence select="xs:anyURI($node)"/>
+            <xsl:when test="$node[json:string[@key = 'type'] = 'term'][json:string[@key = 'subType'] = 'namedNode']">
+                <xsl:sequence select="xs:anyURI($node/json:string[@key = 'value'])"/>
             </xsl:when>
-            <xsl:when test="$node/self::json:map[json:string[@key = 'type'] = 'path'][json:string[@key = 'pathType'] = '|']">
+            <xsl:when test="$node[json:string[@key = 'type'] = 'path'][json:string[@key = 'subType'] = '|']">
                 <xsl:sequence select="for $item in $node/json:array[@key = 'items']/* return ldh:alt-path-uris($item)"/>
             </xsl:when>
         </xsl:choose>
@@ -323,27 +318,113 @@ exclude-result-prefixes="#all"
                 <xsl:attribute name="class" select="$class"/>
             </xsl:if>
 
-            <button type="button" class="facet-pill" title="{@rdf:about}" aria-haspopup="true" aria-expanded="false">
-                <span class="pred">
-                    <xsl:value-of>
-                        <xsl:apply-templates select="." mode="ac:label"/>
-                    </xsl:value-of>
-                </span>
-                <!-- the summary of what is selected: 'Any' until a value is picked -->
-                <span class="val">
-                    <xsl:apply-templates select="key('resources', 'facet-any', ldh:translations())" mode="ac:label"/>
-                </span>
-
-                <span class="msi sm caret" aria-hidden="true">expand_more</span>
-                <input type="hidden" name="subject" value="{$subject-var-name}"/>
-                <input type="hidden" name="predicate" value="{@rdf:about}"/>
-                <input type="hidden" name="object" value="{$object-var-name}"/>
-            </button>
+            <xsl:apply-templates select="." mode="ldh:FacetPill">
+                <xsl:with-param name="subject-var-name" select="$subject-var-name"/>
+                <xsl:with-param name="object-var-name" select="$object-var-name"/>
+            </xsl:apply-templates>
 
             <!-- the value popover is appended here on first open -->
         </div>
     </xsl:template>
+
+    <!-- a predicate whose values are strings is faceted by the text they contain: a list of every distinct string
+         would be as long as the result set -->
+    <xsl:template match="rdf:Description[@rdf:about][rdfs:range/@rdf:resource = ('&xsd;string', '&rdf;langString', '&rdfs;Literal')]" mode="ldh:FilterIn" priority="1">
+        <xsl:param name="id" as="xs:string?"/>
+        <xsl:param name="class" select="'facet'" as="xs:string?"/>
+        <xsl:param name="subject-var-name" as="xs:string"/>
+        <xsl:param name="object-var-name" as="xs:string"/>
+
+        <xsl:apply-templates select="." mode="ldh:FilterContains">
+            <xsl:with-param name="id" select="$id"/>
+            <xsl:with-param name="class" select="$class"/>
+            <xsl:with-param name="subject-var-name" select="$subject-var-name"/>
+            <xsl:with-param name="object-var-name" select="$object-var-name"/>
+        </xsl:apply-templates>
+    </xsl:template>
+
+    <!-- text facet block: the same toolbar dropdown, its popover a text input instead of value checkboxes. There are no
+         values to load, so the popover ships with the pill, and the pill's click only opens and closes it -->
+    <xsl:template match="rdf:Description[@rdf:about]" mode="ldh:FilterContains">
+        <xsl:param name="id" as="xs:string?"/>
+        <xsl:param name="class" select="'facet'" as="xs:string?"/>
+        <xsl:param name="subject-var-name" as="xs:string"/>
+        <xsl:param name="object-var-name" as="xs:string"/>
+        <xsl:variable name="label" select="ac:label(key('resources', 'facet-contains', ldh:translations()))" as="xs:string"/>
+
+        <div>
+            <xsl:if test="$id">
+                <xsl:attribute name="id" select="$id"/>
+            </xsl:if>
+            <xsl:if test="$class">
+                <xsl:attribute name="class" select="$class"/>
+            </xsl:if>
+
+            <xsl:apply-templates select="." mode="ldh:FacetPill">
+                <xsl:with-param name="subject-var-name" select="$subject-var-name"/>
+                <xsl:with-param name="object-var-name" select="$object-var-name"/>
+            </xsl:apply-templates>
+
+            <div class="facet-pop" role="dialog">
+                <xsl:attribute name="aria-label">
+                    <xsl:apply-templates select="." mode="ac:label"/>
+                </xsl:attribute>
+
+                <div class="head">
+                    <span class="pname">
+                        <xsl:value-of select="ac:label(.)"/>
+                    </span>
+                    <button type="button" class="clear">
+                        <xsl:apply-templates select="key('resources', 'clear-facet', ldh:translations())" mode="ac:label"/>
+                    </button>
+                </div>
+                <div class="ldh-field-input">
+                    <span class="msi sm" aria-hidden="true">search</span>
+                    <!-- the filter is applied on change (Enter, or leaving the field); @value is kept equal to what was
+                         applied, which is how the facet's state reads back, as a value list's does off its options -->
+                    <input type="search" name="contains" placeholder="{$label}" aria-label="{$label}" autocomplete="off"/>
+                </div>
+            </div>
+        </div>
+    </xsl:template>
+
+    <!-- a facet's pill: the predicate, the summary of the facet's state ('Any' until it filters anything), and the
+         variables the facet filters on -->
+    <xsl:template match="rdf:Description[@rdf:about]" mode="ldh:FacetPill">
+        <xsl:param name="subject-var-name" as="xs:string"/>
+        <xsl:param name="object-var-name" as="xs:string"/>
+
+        <button type="button" class="facet-pill" title="{@rdf:about}" aria-haspopup="true" aria-expanded="false">
+            <span class="pred">
+                <xsl:value-of>
+                    <xsl:apply-templates select="." mode="ac:label"/>
+                </xsl:value-of>
+            </span>
+            <span class="val">
+                <xsl:apply-templates select="key('resources', 'facet-any', ldh:translations())" mode="ac:label"/>
+            </span>
+
+            <span class="msi sm caret" aria-hidden="true">expand_more</span>
+            <input type="hidden" name="subject" value="{$subject-var-name}"/>
+            <input type="hidden" name="predicate" value="{@rdf:about}"/>
+            <input type="hidden" name="object" value="{$object-var-name}"/>
+        </button>
+    </xsl:template>
     
+    <!-- the text a text facet matches, as last applied; none when it matches nothing -->
+    <xsl:function name="ldh:facet-text" as="xs:string?">
+        <xsl:param name="facet" as="element()"/>
+
+        <xsl:sequence select="string(($facet/div[contains-token(@class, 'facet-pop')]//input[@name = 'contains']/@value)[1])[. ne '']"/>
+    </xsl:function>
+
+    <!-- whether a facet filters the view: a value picked, or text to match -->
+    <xsl:function name="ldh:facet-filters" as="xs:boolean">
+        <xsl:param name="facet" as="element()"/>
+
+        <xsl:sequence select="exists($facet//button[contains-token(@class, 'opt')][contains-token(@class, 'is-on')]) or exists(ldh:facet-text($facet))"/>
+    </xsl:function>
+
     <!-- result counts -->
     
     <xsl:template name="ldh:ResultCount">
@@ -380,7 +461,7 @@ exclude-result-prefixes="#all"
         </xsl:variable>
         <xsl:variable name="select-json-string" select="xml-to-json($select-xml)" as="xs:string"/>
         <xsl:variable name="select-json" select="ixsl:call(ixsl:get(ixsl:window(), 'JSON'), 'parse', [ $select-json-string ])"/>
-        <xsl:variable name="query-string" select="ixsl:call($ldh:sparql-generator, 'stringify', [ $select-json ])" as="xs:string"/>
+        <xsl:variable name="query-string" select="ixsl:call($ldh:sparql-generator, 'generate', [ $select-json ])" as="xs:string"/>
         <xsl:variable name="request-uri" select="ldh:href($endpoint, map{})" as="xs:anyURI"/>
         <xsl:variable name="request" select="map{ 'method': 'POST', 'href': $request-uri, 'media-type': 'application/sparql-query', 'body': $query-string, 'headers': map{ 'Accept': 'application/sparql-results+xml' } }" as="map(*)"/>
         <xsl:variable name="context" as="map(*)" select="
@@ -436,7 +517,7 @@ exclude-result-prefixes="#all"
         </xsl:variable>
         <xsl:variable name="select-json-string" select="xml-to-json($select-xml)" as="xs:string"/>
         <xsl:variable name="select-json" select="ixsl:call(ixsl:get(ixsl:window(), 'JSON'), 'parse', [ $select-json-string ])"/>
-        <xsl:variable name="query-string" select="ixsl:call($ldh:sparql-generator, 'stringify', [ $select-json ])" as="xs:string"/>
+        <xsl:variable name="query-string" select="ixsl:call($ldh:sparql-generator, 'generate', [ $select-json ])" as="xs:string"/>
         <xsl:variable name="request-uri" select="ldh:href($endpoint, map{})" as="xs:anyURI"/>
         <xsl:variable name="request" select="map{ 'method': 'POST', 'href': $request-uri, 'media-type': 'application/sparql-query', 'body': $query-string, 'headers': map{ 'Accept': 'application/sparql-results+xml' } }" as="map(*)"/>
         <xsl:variable name="context" as="map(*)" select="
@@ -454,11 +535,12 @@ exclude-result-prefixes="#all"
             on-failure="ldh:promise-failure($create-slot[ancestor::div[contains-token(@class, 'block')][1]/@data-for-class], 'create-unavailable', ?)"/>
     </xsl:template>
 
-    <!-- Exactly one row means the destination is determined. None means the projection is empty - there is
-         nothing to generalise from, which is the bootstrap case - and two mean the solutions span containers,
-         so nothing here can say where a new one belongs. Both non-answers leave the slot empty rather than
-         guessing: a majority would let placement be decided by counting, and picking the host's own container
-         would key it on where the view happens to be rendered rather than on what is being created. -->
+    <!-- Exactly one row means the destination is determined, and the modal opens with it filled in. None means the
+         projection is empty - there is nothing to generalise from, which is the bootstrap case - and two mean the
+         solutions span containers, so nothing here can say where a new one belongs. Neither non-answer is guessed
+         at: a majority would let placement be decided by counting, and the host's own container would key it on
+         where the view happens to be rendered rather than on what is being created. The button is offered all the
+         same, and the modal's container field, empty, is the reader's to fill. -->
     <xsl:function name="ldh:view-container-response" as="map(*)" ixsl:updating="no">
         <xsl:param name="context" as="map(*)"/>
         <xsl:variable name="response" select="$context('response')" as="map(*)"/>
@@ -491,18 +573,24 @@ exclude-result-prefixes="#all"
     <xsl:function name="ldh:view-container-acl-thunk" as="item()*" ixsl:updating="yes">
         <xsl:param name="context" as="map(*)"/>
 
-        <xsl:if test="map:contains($context, 'create-container')">
-            <xsl:variable name="container-request" select="map{ 'method': 'HEAD', 'href': ldh:href($context('create-container'), map{}), 'headers': map{ 'Accept': 'application/rdf+xml' } }" as="map(*)"/>
-            <xsl:variable name="container-context" select="map:merge(($context, map{ 'container-request': $container-request }))" as="map(*)"/>
+        <xsl:choose>
+            <xsl:when test="map:contains($context, 'create-container')">
+                <xsl:variable name="container-request" select="map{ 'method': 'HEAD', 'href': ldh:href($context('create-container'), map{}), 'headers': map{ 'Accept': 'application/rdf+xml' } }" as="map(*)"/>
+                <xsl:variable name="container-context" select="map:merge(($context, map{ 'container-request': $container-request }))" as="map(*)"/>
 
-            <xsl:sequence select="
-                ixsl:resolve($container-context) =>
-                    ixsl:then(ldh:http-request-threaded(?, 'container-request', 'container-response')) =>
-                    ixsl:then(ldh:handle-response(?, 'container-response')) =>
-                    ixsl:then(ldh:set-container-acl-modes#1) =>
-                    ixsl:then(ldh:view-create-insert#1)
-                "/>
-        </xsl:if>
+                <xsl:sequence select="
+                    ixsl:resolve($container-context) =>
+                        ixsl:then(ldh:http-request-threaded(?, 'container-request', 'container-response')) =>
+                        ixsl:then(ldh:handle-response(?, 'container-response')) =>
+                        ixsl:then(ldh:set-container-acl-modes#1) =>
+                        ixsl:then(ldh:view-create-insert#1)
+                    "/>
+            </xsl:when>
+            <!-- no container to probe: the one the reader picks answers for itself, with a 403 on the PUT at worst -->
+            <xsl:otherwise>
+                <xsl:sequence select="ldh:view-create-insert($context)"/>
+            </xsl:otherwise>
+        </xsl:choose>
     </xsl:function>
 
     <!-- Fills the card header's create slot. The class to construct is still read off the view card, where
@@ -517,14 +605,18 @@ exclude-result-prefixes="#all"
              linking triple into this document, so it needs acl:Write here too -->
         <xsl:variable name="document-acl-modes" select="$context('acl-modes')" as="xs:anyURI*"/>
 
-        <xsl:if test="$acl-modes = '&acl;Write'">
+        <xsl:if test="not(map:contains($context, 'create-container')) or $acl-modes = '&acl;Write'">
             <xsl:for-each select="$context('create-slot')">
                 <xsl:variable name="view-block" select="ancestor::div[contains-token(@class, 'block')][1]" as="element()?"/>
                 <xsl:variable name="create-for-class" select="$view-block/@data-for-class" as="xs:string?"/>
 
                 <xsl:if test="exists($create-for-class) and (exists($view-block/@data-inverse) or $document-acl-modes = '&acl;Write')">
                     <xsl:result-document href="?." method="ixsl:replace-content">
-                        <button type="button" class="ac-btn in-primary ap-solid sz-sm add-instance" data-for-class="{$create-for-class}" data-container="{$context('create-container')}" title="{ac:label(key('resources', 'create-instance-title', ldh:translations()))}">
+                        <button type="button" class="ac-btn in-primary ap-solid sz-sm add-instance" data-for-class="{$create-for-class}" title="{ac:label(key('resources', 'create-instance-title', ldh:translations()))}">
+                            <!-- the container the rows determined, when they did; the modal prefills its container field from it -->
+                            <xsl:if test="map:contains($context, 'create-container')">
+                                <xsl:attribute name="data-container" select="$context('create-container')"/>
+                            </xsl:if>
                             <xsl:value-of>
                                 <xsl:apply-templates select="key('resources', 'create', ldh:translations())" mode="ac:label"/>
                             </xsl:value-of>
@@ -549,8 +641,8 @@ exclude-result-prefixes="#all"
         <!-- the row-shaped modes are the ones that page: the map unsets LIMIT/OFFSET to plot every member,
              and the chart and graph draw a whole result set rather than a page of rows -->
         <xsl:param name="active-mode" as="xs:anyURI"/>
-        <xsl:variable name="offset" select="if ($select-xml/json:map/json:number[@key = 'offset']) then xs:integer($select-xml/json:map/json:number[@key = 'offset']) else 0" as="xs:integer"/>
-        <xsl:variable name="limit" select="if ($select-xml/json:map/json:number[@key = 'limit']) then xs:integer($select-xml/json:map/json:number[@key = 'limit']) else 0" as="xs:integer"/>
+        <xsl:variable name="offset" select="(ldh:query-offset($select-xml/json:map), 0)[1]" as="xs:integer"/>
+        <xsl:variable name="limit" select="(ldh:query-limit($select-xml/json:map), 0)[1]" as="xs:integer"/>
         <xsl:variable name="show" select="$active-mode = ('&ac;ListMode', '&ac;TableMode', '&ac;GridMode') and $limit gt 0 and (($offset - $limit) ge 0 or $result-count ge $limit)" as="xs:boolean"/>
 
         <xsl:for-each select="id($container-id || '-pager', ixsl:page())">
@@ -574,8 +666,8 @@ exclude-result-prefixes="#all"
         <xsl:param name="result-count" as="xs:integer?"/>
         <xsl:param name="select-xml" as="document-node()"/>
         <xsl:param name="total-count" as="xs:integer?"/>
-        <xsl:variable name="offset" select="if ($select-xml/json:map/json:number[@key = 'offset']) then xs:integer($select-xml/json:map/json:number[@key = 'offset']) else 0" as="xs:integer"/>
-        <xsl:variable name="limit" select="if ($select-xml/json:map/json:number[@key = 'limit']) then xs:integer($select-xml/json:map/json:number[@key = 'limit']) else 0" as="xs:integer"/>
+        <xsl:variable name="offset" select="(ldh:query-offset($select-xml/json:map), 0)[1]" as="xs:integer"/>
+        <xsl:variable name="limit" select="(ldh:query-limit($select-xml/json:map), 0)[1]" as="xs:integer"/>
         <xsl:variable name="select-id" select="$container-id ! (. || '-pager-size')" as="xs:string?"/>
 
         <div class="ldh-pager-size">
@@ -810,9 +902,6 @@ exclude-result-prefixes="#all"
         <xsl:param name="active-mode" as="xs:anyURI"/>
         <xsl:param name="refresh-content" as="xs:boolean?"/>
         <xsl:param name="cache" as="item()"/>
-        <!-- carried into the returned context so it survives to ldh:RenderViewResults. Only the initial load
-             emits it, so the re-render call sites (paging, sort, facets) leave it empty and lose nothing -->
-        <xsl:param name="form-actions" as="element()?"/>
 
         <!-- a re-query leaves the rendered results standing and marks them busy until the response lands.
              A class and an attribute, so this is legal here: every RenderView call site evaluates inside
@@ -840,7 +929,7 @@ exclude-result-prefixes="#all"
         </xsl:variable>
         <xsl:variable name="query-json-string" select="xml-to-json($query-xml)" as="xs:string"/>
         <xsl:variable name="query-json" select="ixsl:call(ixsl:get(ixsl:window(), 'JSON'), 'parse', [ $query-json-string ])"/>
-        <xsl:variable name="query-string" select="ixsl:call($ldh:sparql-generator, 'stringify', [ $query-json ])" as="xs:string"/>
+        <xsl:variable name="query-string" select="ixsl:call($ldh:sparql-generator, 'generate', [ $query-json ])" as="xs:string"/>
         <xsl:variable name="request-uri" select="ldh:href($endpoint, map{})" as="xs:anyURI"/>
         <xsl:variable name="headers" as="map(xs:string, xs:string)">
             <xsl:map>
@@ -872,7 +961,6 @@ exclude-result-prefixes="#all"
             'initial-var-name': $initial-var-name,
             'focus-var-name': $focus-var-name,
             'endpoint': $endpoint,
-            'form-actions': $form-actions,
             'cache': $cache
           }"/>
     </xsl:template>
@@ -882,8 +970,8 @@ exclude-result-prefixes="#all"
         <xsl:param name="direction" as="xs:string"/> <!-- 'previous' or 'next' -->
 
         <!-- step by the query's own LIMIT so paging stays aligned after the page size is changed -->
-        <xsl:variable name="limit" select="if ($select-xml/json:map/json:number[@key = 'limit']) then xs:integer($select-xml/json:map/json:number[@key = 'limit']) else $ldh:page-size" as="xs:integer"/>
-        <xsl:variable name="offset" select="if ($select-xml/json:map/json:number[@key = 'offset']) then xs:integer($select-xml/json:map/json:number[@key = 'offset']) else 0" as="xs:integer"/>
+        <xsl:variable name="limit" select="(ldh:query-limit($select-xml/json:map), $ldh:page-size)[1]" as="xs:integer"/>
+        <xsl:variable name="offset" select="(ldh:query-offset($select-xml/json:map), 0)[1]" as="xs:integer"/>
         <xsl:variable name="offset" select="if ($direction = 'previous') then $offset - $limit else $offset + $limit" as="xs:integer"/>
 
         <xsl:document>
@@ -951,6 +1039,25 @@ exclude-result-prefixes="#all"
         </xsl:document>
     </xsl:template>
 
+    <xsl:template name="ldh:ViewFilterText">
+        <xsl:param name="select-xml" as="document-node()"/>
+        <xsl:param name="var-name" as="xs:string"/>
+        <xsl:param name="text" as="xs:string?"/> <!-- none removes the variable's text filter -->
+
+        <xsl:variable name="select-xml" as="document-node()">
+            <xsl:document>
+                <xsl:apply-templates select="$select-xml" mode="ldh:filter-contains">
+                    <xsl:with-param name="var-name" select="$var-name" tunnel="yes"/>
+                    <xsl:with-param name="text" select="$text" tunnel="yes"/>
+                </xsl:apply-templates>
+            </xsl:document>
+        </xsl:variable>
+        <!-- a changed filter changes the result set, so paging restarts from the first page (no tunneled $offset removes OFFSET) -->
+        <xsl:document>
+            <xsl:apply-templates select="$select-xml" mode="ldh:replace-offset"/>
+        </xsl:document>
+    </xsl:template>
+
     <xsl:template name="ldh:ViewParallax">
         <xsl:param name="select-xml" as="document-node()"/>
         <xsl:param name="predicate" as="xs:anyURI"/>
@@ -983,12 +1090,15 @@ exclude-result-prefixes="#all"
         <xsl:param name="active-mode" as="xs:anyURI"/>
         <xsl:param name="select-xml" as="document-node()"/>
         <xsl:param name="var-predicates" as="map(xs:string, xs:anyURI*)?"/>
-        <xsl:param name="order-by-var-name" select="$select-xml/json:map/json:array[@key = 'order']/json:map[1]/json:string[@key = 'expression']/substring-after(., '?')" as="xs:string?"/>
-        <xsl:param name="order-by-desc" select="$select-xml/json:map/json:array[@key = 'order']/json:map[1]/json:boolean[@key = 'descending']" as="xs:boolean?"/>
+        <xsl:param name="order-by-var-name" select="ldh:order-var-name($select-xml/json:map, 1)" as="xs:string?"/>
+        <xsl:param name="order-by-desc" select="ldh:order-desc($select-xml/json:map, 1)" as="xs:boolean?"/>
         <xsl:param name="cache" as="item()"/>
 
         <!-- total cached by ldh:result-count-response (or the exact-count short-circuit); empty until the first COUNT response arrives -->
         <xsl:variable name="total-count" select="if (ixsl:contains($cache, 'result-count')) then xs:integer(ixsl:get($cache, 'result-count')) else ()" as="xs:integer?"/>
+        <!-- the service the view's query names (ldh:service), cached with its endpoint: when it describes what its results
+             name (ldh:dereferenceable false), every link the results draw is a DESCRIBE on it (ldh:resource-href) -->
+        <xsl:variable name="service" select="if (ixsl:contains($cache, 'service')) then ixsl:get($cache, 'service') else ()" as="element()?"/>
 
         <!-- Skip ViewModeChoice replace-content for GraphMode: its canvas lives in the persistent graph-host (sibling of $container), not in container-results, so re-rendering this area would only churn unused DOM. -->
         <xsl:if test="not($active-mode = '&ac;GraphMode')">
@@ -1007,6 +1117,7 @@ exclude-result-prefixes="#all"
                         <xsl:with-param name="var-predicates" select="$var-predicates"/>
                         <xsl:with-param name="order-by-var-name" select="$order-by-var-name"/>
                         <xsl:with-param name="order-by-desc" select="$order-by-desc"/>
+                        <xsl:with-param name="service" select="$service" tunnel="yes"/>
                     </xsl:call-template>
                 </xsl:result-document>
             </xsl:for-each>
@@ -1070,6 +1181,7 @@ exclude-result-prefixes="#all"
             <xsl:with-param name="object-metadata" select="$object-metadata" tunnel="yes"/>
             <xsl:with-param name="select-xml" select="$unpaged-select-xml" tunnel="yes"/>
             <xsl:with-param name="endpoint" select="$endpoint" tunnel="yes"/>
+            <xsl:with-param name="service" select="$service" tunnel="yes"/>
             <xsl:with-param name="container" select="$container" tunnel="yes"/>
             <xsl:with-param name="container-id" select="$container-id" tunnel="yes"/>
         </xsl:apply-templates>
@@ -1093,8 +1205,8 @@ exclude-result-prefixes="#all"
         <xsl:param name="active-mode" as="xs:anyURI"/>
         <xsl:param name="total-count" as="xs:integer?"/>
         <xsl:param name="var-predicates" as="map(xs:string, xs:anyURI*)?"/>
-        <xsl:param name="order-by-var-name" select="$select-xml/json:map/json:array[@key = 'order']/json:map[1]/json:string[@key = 'expression']/substring-after(., '?')" as="xs:string?"/>
-        <xsl:param name="order-by-desc" select="$select-xml/json:map/json:array[@key = 'order']/json:map[1]/json:boolean[@key = 'descending']" as="xs:boolean?"/>
+        <xsl:param name="order-by-var-name" select="ldh:order-var-name($select-xml/json:map, 1)" as="xs:string?"/>
+        <xsl:param name="order-by-desc" select="ldh:order-desc($select-xml/json:map, 1)" as="xs:boolean?"/>
 
         <!-- a view reading its results from somewhere else carries that endpoint into the rendering, so its
              links and lookups follow the results; one drawn from this pane's own endpoint carries nothing -->
@@ -1188,7 +1300,6 @@ exclude-result-prefixes="#all"
         <xsl:param name="object-metadata" as="document-node()?"/>
         <xsl:param name="property-metadata" as="document-node()?"/>
         <xsl:param name="cache" as="item()"/>
-        <xsl:param name="form-actions" as="element()?"/>
         <!-- if  the container is full-width row (.row-fluid), render results in the middle column (.main) -->
         <xsl:variable name="order-by-container-id" select="$container-id || '-container-order'" as="xs:string"/>
         <xsl:variable name="container-results-id" select="$container-id || '-container-results'" as="xs:string"/>
@@ -1346,8 +1457,6 @@ exclude-result-prefixes="#all"
                      block collapsed to the placeholder's height and back. It is the results region's sibling,
                      which is also the design system's anatomy for a paged view -->
                 <div id="{$container-id}-pager" class="ldh-pager" role="navigation" aria-label="{ac:label(key('resources', 'pagination', ldh:translations()))}"></div>
-
-                <xsl:sequence select="$form-actions"/>
             </xsl:result-document>
 
             <!-- the status line proper: the count element the toolbar gave up, and a sibling the applied
@@ -1384,8 +1493,8 @@ exclude-result-prefixes="#all"
         </xsl:if>
 
         <!-- result count: stays in sync with re-queried results (e.g. modal search keyword changes). Short-circuit the COUNT HTTP request when the entire result set fits in one page — typical for narrowed search queries. -->
-        <xsl:variable name="limit" select="if ($select-xml/json:map/json:number[@key = 'limit']) then xs:integer($select-xml/json:map/json:number[@key = 'limit']) else 0" as="xs:integer"/>
-        <xsl:variable name="offset" select="if ($select-xml/json:map/json:number[@key = 'offset']) then xs:integer($select-xml/json:map/json:number[@key = 'offset']) else 0" as="xs:integer"/>
+        <xsl:variable name="limit" select="(ldh:query-limit($select-xml/json:map), 0)[1]" as="xs:integer"/>
+        <xsl:variable name="offset" select="(ldh:query-offset($select-xml/json:map), 0)[1]" as="xs:integer"/>
         <xsl:variable name="exact-count" select="count($results/rdf:RDF/rdf:Description)" as="xs:integer"/>
 
         <!-- ldh:showWhenEmpty (default true): when false, hide the whole injected view block while the query returns no results and un-hide it when results appear on a later refresh. Only evaluated on the first page: at offset 0 an empty page means an empty result set, while a non-zero offset implies interaction with a visible block -->
@@ -1457,7 +1566,7 @@ exclude-result-prefixes="#all"
         <xsl:variable name="initial-var-name" select="ldh:first-var-name($select-xml/json:map)" as="xs:string"/>
         
         <!-- use the BGPs where the predicate is a URI value and the subject and object are variables -->
-        <xsl:variable name="bgp-triples-map" select="$select-xml//json:map[json:string[@key = 'type'] = 'bgp']/json:array[@key = 'triples']/json:map[json:string[@key = 'subject'] = '?' || $initial-var-name][not(starts-with(json:string[@key = 'predicate'], '?'))][starts-with(json:string[@key = 'object'], '?')]" as="element()*"/>
+        <xsl:variable name="bgp-triples-map" select="ldh:subject-var-triples($select-xml/json:map, $initial-var-name)[json:map[@key = 'predicate'][json:string[@key = 'subType'] = 'namedNode']][json:map[@key = 'object'][json:string[@key = 'subType'] = 'variable']]" as="element()*"/>
 
         <!-- only append facets if they are not already present and there are BGP triples to facet on -->
         <xsl:if test="not(child::div[contains-token(@class, 'facet')]) and exists($bgp-triples-map)">
@@ -1465,11 +1574,11 @@ exclude-result-prefixes="#all"
 
             <xsl:for-each select="$bgp-triples-map">
                 <!-- only simple properties in the BGP are supported, not property paths etc. -->
-                <xsl:if test="json:string[@key = 'predicate']">
+                <xsl:if test="json:map[@key = 'predicate'][json:string[@key = 'subType'] = 'namedNode']">
                     <xsl:variable name="id" select="generate-id()" as="xs:string"/>
-                    <xsl:variable name="subject-var-name" select="json:string[@key = 'subject']/substring-after(., '?')" as="xs:string"/>
-                    <xsl:variable name="predicate" select="json:string[@key = 'predicate']" as="xs:anyURI"/>
-                    <xsl:variable name="object-var-name" select="json:string[@key = 'object']/substring-after(., '?')" as="xs:string"/>
+                    <xsl:variable name="subject-var-name" select="json:map[@key = 'subject']/json:string[@key = 'value']" as="xs:string"/>
+                    <xsl:variable name="predicate" select="json:map[@key = 'predicate']/json:string[@key = 'value']" as="xs:anyURI"/>
+                    <xsl:variable name="object-var-name" select="json:map[@key = 'object']/json:string[@key = 'value']" as="xs:string"/>
                     <!-- render the facet header synchronously from the /ns property-metadata; fall back to the predicate's local name when it is not in the closure -->
                     <xsl:variable name="predicate-desc" as="element()">
                         <xsl:sequence select="$property-metadata!key('resources', $predicate, .)"/>
@@ -1506,7 +1615,7 @@ exclude-result-prefixes="#all"
         <xsl:apply-templates select="." mode="ldh:BlockBlank">
             <xsl:with-param name="action" as="item()*">
                 <!-- with filters active the empty state is recoverable: the same control the toolbar's Clear-all carries -->
-                <xsl:if test="$container//button[contains-token(@class, 'opt')][contains-token(@class, 'is-on')]">
+                <xsl:if test="$container//div[contains-token(@class, 'facet')][ldh:facet-filters(.)]">
                     <button type="button" class="ac-btn in-neutral ap-outline sz-sm facet-clear-all">
                         <span class="msi outline sm" aria-hidden="true">filter_alt_off</span>
                         <span>
@@ -1548,11 +1657,13 @@ exclude-result-prefixes="#all"
          document, not the thing it is about, which its own page shows. URI-named rows are the link to
          their document; blank-node rows render the same anatomy inert -->
     <xsl:template match="*[*][@rdf:about or @rdf:nodeID]" mode="ac:List" priority="0.8">
+        <xsl:param name="service" as="element()?" tunnel="yes"/>
+
         <li>
             <xsl:element name="{if (@rdf:about) then 'a' else 'div'}" namespace="http://www.w3.org/1999/xhtml">
                 <xsl:attribute name="class" select="'row'"/>
                 <xsl:if test="@rdf:about">
-                    <xsl:attribute name="href" select="ldh:href(ac:document-uri(xs:anyURI(@rdf:about)), map{})"/>
+                    <xsl:attribute name="href" select="ldh:resource-href(xs:anyURI(@rdf:about), (), $service)"/>
                     <xsl:attribute name="title" select="@rdf:about"/>
                 </xsl:if>
 
@@ -1622,13 +1733,14 @@ exclude-result-prefixes="#all"
     <!-- a result renders as one card carrying its own image, label and description. URI-named cards are the
          link to their document; blank-node cards render the same anatomy inert -->
     <xsl:template match="*[*][@rdf:about or @rdf:nodeID]" mode="ac:Grid" priority="0.8">
+        <xsl:param name="service" as="element()?" tunnel="yes"/>
         <xsl:variable name="pos" select="position()" as="xs:integer"/>
 
         <li>
             <xsl:element name="{if (@rdf:about) then 'a' else 'div'}" namespace="http://www.w3.org/1999/xhtml">
                 <xsl:attribute name="class" select="'card'"/>
                 <xsl:if test="@rdf:about">
-                    <xsl:attribute name="href" select="ldh:href(ac:document-uri(xs:anyURI(@rdf:about)), map{})"/>
+                    <xsl:attribute name="href" select="ldh:resource-href(xs:anyURI(@rdf:about), (), $service)"/>
                     <xsl:attribute name="title" select="@rdf:about"/>
                 </xsl:if>
 
@@ -1799,7 +1911,7 @@ exclude-result-prefixes="#all"
                 <!-- deduplicate the focus resources before the property fan-out, unless the query aggregates (re-projecting a GROUP BY query onto a non-grouping variable is invalid SPARQL) -->
                 <xsl:variable name="select-xml" as="document-node()">
                     <xsl:choose>
-                        <xsl:when test="$select-xml/json:map/json:array[@key = 'group'] or $select-xml/json:map/json:array[@key = 'variables']/json:map">
+                        <xsl:when test="$select-xml/json:map/json:map[@key = 'solutionModifiers']/json:map[@key = 'group'] or $select-xml/json:map/json:array[@key = 'variables']/*[json:string[@key = 'subType'] = 'bind']">
                             <xsl:sequence select="$select-xml"/>
                         </xsl:when>
                         <xsl:otherwise>
@@ -1835,7 +1947,7 @@ exclude-result-prefixes="#all"
                     </xsl:variable>
                     <xsl:variable name="query-json-string" select="xml-to-json($query-xml)" as="xs:string"/>
                     <xsl:variable name="query-json" select="ixsl:call(ixsl:get(ixsl:window(), 'JSON'), 'parse', [ $query-json-string ])"/>
-                    <xsl:variable name="query-string" select="ixsl:call($ldh:sparql-generator, 'stringify', [ $query-json ])" as="xs:string"/>
+                    <xsl:variable name="query-string" select="ixsl:call($ldh:sparql-generator, 'generate', [ $query-json ])" as="xs:string"/>
                     <xsl:variable name="request-uri" select="ldh:href($endpoint, map{})" as="xs:anyURI"/>
                     <xsl:variable name="request" select="map{ 'method': 'POST', 'href': $request-uri, 'media-type': 'application/sparql-query', 'body': $query-string, 'headers': map{ 'Accept': 'application/sparql-results+xml' } }" as="map(*)"/>
                     <xsl:variable name="context" as="map(*)" select="
@@ -1906,11 +2018,11 @@ exclude-result-prefixes="#all"
 
     <xsl:template match="div[contains-token(@class, 'block')][@about]//button[contains-token(@class, 'btn-create-view')]" mode="ixsl:onclick">
         <xsl:variable name="block" select="ancestor::div[contains-token(@class, 'block')][@about][1]" as="element()"/>
-        <xsl:variable name="forClass" select="xs:anyURI('&ldh;View')" as="xs:anyURI"/>
+        <xsl:variable name="for-class" select="xs:anyURI('&ldh;View')" as="xs:anyURI"/>
 
         <xsl:call-template name="ldh:CreateBlock">
             <xsl:with-param name="block" select="$block"/>
-            <xsl:with-param name="forClass" select="$forClass"/>
+            <xsl:with-param name="for-class" select="$for-class"/>
             <xsl:with-param name="properties" as="element()*">
                 <spin:query rdf:resource="{$block/@about}"/>
             </xsl:with-param>
@@ -2140,7 +2252,7 @@ exclude-result-prefixes="#all"
 
         <xsl:apply-templates select="$container" mode="ldh:SortControlsState">
             <xsl:with-param name="var-name" select="$var-name"/>
-            <xsl:with-param name="desc" select="boolean($select-xml/json:map/json:array[@key = 'order']/json:map[1]/json:boolean[@key = 'descending'][. = 'true'])"/>
+            <xsl:with-param name="desc" select="boolean(ldh:order-desc($select-xml/json:map, 1))"/>
         </xsl:apply-templates>
 
         <xsl:variable name="view-context" as="map(*)">
@@ -2187,7 +2299,7 @@ exclude-result-prefixes="#all"
         <ixsl:set-property name="select-xml" select="$select-xml" object="$cache"/>
 
         <xsl:apply-templates select="$container" mode="ldh:SortControlsState">
-            <xsl:with-param name="var-name" select="$select-xml/json:map/json:array[@key = 'order']/json:map[1]/json:string[@key = 'expression']/substring-after(., '?')"/>
+            <xsl:with-param name="var-name" select="ldh:order-var-name($select-xml/json:map, 1)"/>
             <xsl:with-param name="desc" select="not($desc)"/>
         </xsl:apply-templates>
 
@@ -2225,8 +2337,8 @@ exclude-result-prefixes="#all"
         <xsl:variable name="endpoint" select="ixsl:get($cache, 'endpoint')" as="xs:anyURI"/>
         <xsl:variable name="active-class" select="tokenize($container//*[contains-token(@class, 'view-mode-list')]/*[contains-token(@class, 'mi')][contains-token(@class, 'is-active')]/@class, ' ')[. = map:keys($ldh:class-modes)]" as="xs:string"/>
         <xsl:variable name="active-mode" select="map:get($ldh:class-modes, $active-class)" as="xs:anyURI"/>
-        <xsl:variable name="order-by-var-name" select="$select-xml/json:map/json:array[@key = 'order']/json:map[1]/json:string[@key = 'expression']/substring-after(., '?')" as="xs:string?"/>
-        <xsl:variable name="desc" select="boolean($select-xml/json:map/json:array[@key = 'order']/json:map[1]/json:boolean[@key = 'descending'][. = 'true'])" as="xs:boolean"/>
+        <xsl:variable name="order-by-var-name" select="ldh:order-var-name($select-xml/json:map, 1)" as="xs:string?"/>
+        <xsl:variable name="desc" select="boolean(ldh:order-desc($select-xml/json:map, 1))" as="xs:boolean"/>
 
         <xsl:sequence select="ldh:busy-cursor()"/>
 
@@ -2250,7 +2362,7 @@ exclude-result-prefixes="#all"
         <ixsl:set-property name="select-xml" select="$select-xml" object="$cache"/>
 
         <!-- keep the toolbar sort controls in agreement with the column-driven state -->
-        <xsl:variable name="new-desc" select="boolean($select-xml/json:map/json:array[@key = 'order']/json:map[1]/json:boolean[@key = 'descending'][. = 'true'])" as="xs:boolean"/>
+        <xsl:variable name="new-desc" select="boolean(ldh:order-desc($select-xml/json:map, 1))" as="xs:boolean"/>
         <xsl:apply-templates select="$container" mode="ldh:SortControlsState">
             <xsl:with-param name="var-name" select="$var-name"/>
             <xsl:with-param name="desc" select="$new-desc"/>
@@ -2339,7 +2451,7 @@ exclude-result-prefixes="#all"
         <xsl:variable name="select-json-string" select="ixsl:call(ixsl:get(ixsl:window(), 'JSON'), 'stringify', [ ixsl:call($ldh:sparql-parser, 'parse', [ $select-string ]) ])" as="xs:string"/>
         <xsl:variable name="select-xml" select="json-to-xml($select-json-string)" as="document-node()"/>
         <!-- TO-DO: can we get multiple BGPs here with the same ?s/p/?o ? -->
-        <xsl:variable name="bgp-triples-map" select="$select-xml//json:map[json:string[@key = 'type'] = 'bgp']/json:array[@key = 'triples']/json:map[json:string[@key = 'subject'] = '?' || $subject-var-name][json:string[@key = 'predicate'] = $predicate][json:string[@key = 'object'] = '?' || $object-var-name]" as="element()"/>
+        <xsl:variable name="bgp-triples-map" select="ldh:subject-var-triples($select-xml/json:map, $subject-var-name)[json:map[@key = 'predicate']/json:string[@key = 'value'] = $predicate][json:map[@key = 'object'][json:string[@key = 'subType'] = 'variable']/json:string[@key = 'value'] = $object-var-name]" as="element()"/>
 
         <!-- opening one facet closes the others in the same toolbar -->
         <xsl:apply-templates select="$facet-container/../div[contains-token(@class, 'facet')][contains-token(@class, 'is-open')][not(. is $facet-container)]/div[contains-token(@class, 'facet-pop')]" mode="ldh:CloseFacetPopover"/>
@@ -2360,7 +2472,7 @@ exclude-result-prefixes="#all"
                         <div class="facet-pop" role="menu" aria-label="{string(button[contains-token(@class, 'facet-pill')]/span[contains-token(@class, 'pred')])}">
                             <div class="head">
                                 <span class="pname">
-                                    <xsl:value-of select="$predicate"/>
+                                    <xsl:value-of select="button[contains-token(@class, 'facet-pill')]/span[contains-token(@class, 'pred')]"/>
                                 </span>
                                 <button type="button" class="clear">
                                     <xsl:apply-templates select="key('resources', 'clear-facet', ldh:translations())" mode="ac:label"/>
@@ -2382,11 +2494,11 @@ exclude-result-prefixes="#all"
                     <xsl:sequence select="ldh:busy-cursor()"/>
 
                     <!-- the subject is a variable - trim the leading question mark -->
-                    <xsl:variable name="subject-var-name" select="substring-after($bgp-triples-map/json:string[@key = 'subject'], '?')" as="xs:string"/>
+                    <xsl:variable name="subject-var-name" select="$bgp-triples-map/json:map[@key = 'subject']/json:string[@key = 'value']" as="xs:string"/>
                     <!-- predicate is a URI -->
-                    <xsl:variable name="predicate" select="$bgp-triples-map/json:string[@key = 'predicate']" as="xs:anyURI"/>
+                    <xsl:variable name="predicate" select="$bgp-triples-map/json:map[@key = 'predicate']/json:string[@key = 'value']" as="xs:anyURI"/>
                     <!-- the object is a variable - trim the leading question mark -->
-                    <xsl:variable name="object-var-name" select="substring-after($bgp-triples-map/json:string[@key = 'object'], '?')" as="xs:string"/>
+                    <xsl:variable name="object-var-name" select="$bgp-triples-map/json:map[@key = 'object']/json:string[@key = 'value']" as="xs:string"/>
                     <!-- generate unique variable name for COUNT(?subject) -->
                     <xsl:variable name="count-var-name" select="'count' || $subject-var-name || generate-id()" as="xs:string"/>
                     <!-- generate unique variable name for ?label -->
@@ -2421,7 +2533,7 @@ exclude-result-prefixes="#all"
                     </xsl:variable>
                     <xsl:variable name="select-json-string" select="xml-to-json($select-xml)" as="xs:string"/>
                     <xsl:variable name="select-json" select="ixsl:call(ixsl:get(ixsl:window(), 'JSON'), 'parse', [ $select-json-string ])"/>
-                    <xsl:variable name="query-string" select="ixsl:call($ldh:sparql-generator, 'stringify', [ $select-json ])" as="xs:string"/>
+                    <xsl:variable name="query-string" select="ixsl:call($ldh:sparql-generator, 'generate', [ $select-json ])" as="xs:string"/>
                     <xsl:variable name="request-uri" select="ldh:href($endpoint, map{})" as="xs:anyURI"/>
                     <xsl:variable name="request" select="map{ 'method': 'POST', 'href': $request-uri, 'media-type': 'application/sparql-query', 'body': $query-string, 'headers': map{ 'Accept': 'application/sparql-results+xml' } }" as="map(*)"/>
                     <xsl:variable name="context" as="map(*)" select="
@@ -2480,14 +2592,20 @@ exclude-result-prefixes="#all"
          for a single pick, a count otherwise. The pill also carries the selection as 'is-active' -->
 
     <xsl:template match="div[contains-token(@class, 'facet')]" mode="ldh:UpdateFacetPill">
-        <xsl:variable name="selected" select="child::div[contains-token(@class, 'facet-pop')]/div[contains-token(@class, 'facet-values')]/button[contains-token(@class, 'opt')][contains-token(@class, 'is-on')]" as="element()*"/>
+        <xsl:param name="selected" select="child::div[contains-token(@class, 'facet-pop')]/div[contains-token(@class, 'facet-values')]/button[contains-token(@class, 'opt')][contains-token(@class, 'is-on')]" as="element()*"/>
+        <!-- what the pill says the facet holds, when that is not a pick of its values (a text facet's text) -->
+        <xsl:param name="summary" as="xs:string?"/>
+        <xsl:variable name="active" select="exists($selected) or exists($summary)" as="xs:boolean"/>
 
         <xsl:for-each select="button[contains-token(@class, 'facet-pill')]">
-            <ixsl:set-attribute name="class" select="ldh:set-token(@class, 'is-active', exists($selected))"/>
+            <ixsl:set-attribute name="class" select="ldh:set-token(@class, 'is-active', $active)"/>
 
             <xsl:for-each select="span[contains-token(@class, 'val')]">
                 <xsl:result-document href="?." method="ixsl:replace-content">
                     <xsl:choose>
+                        <xsl:when test="exists($summary)">
+                            <xsl:value-of select="$summary"/>
+                        </xsl:when>
                         <xsl:when test="empty($selected)">
                             <xsl:apply-templates select="key('resources', 'facet-any', ldh:translations())" mode="ac:label"/>
                         </xsl:when>
@@ -2508,7 +2626,7 @@ exclude-result-prefixes="#all"
             <xsl:for-each select="(span[contains-token(@class, 'caret')], span[contains-token(@class, 'x')])[1]">
                 <xsl:result-document href="?." method="ixsl:replace-element">
                     <xsl:choose>
-                        <xsl:when test="exists($selected)">
+                        <xsl:when test="$active">
                             <span class="x" role="button" tabindex="0" aria-label="{ac:label(key('resources', 'clear-facet', ldh:translations()))} {string(../span[contains-token(@class, 'pred')])}">
                                 <span class="msi sm" aria-hidden="true">close</span>
                             </span>
@@ -2522,16 +2640,32 @@ exclude-result-prefixes="#all"
         </xsl:for-each>
     </xsl:template>
 
+    <!-- a text facet's pill says the text it matches -->
+    <xsl:template match="div[contains-token(@class, 'facet')][div[contains-token(@class, 'facet-pop')]//input[@name = 'contains']]" mode="ldh:UpdateFacetPill" priority="1">
+        <xsl:next-match>
+            <xsl:with-param name="selected" select="()"/>
+            <xsl:with-param name="summary" select="ldh:facet-text(.)"/>
+        </xsl:next-match>
+    </xsl:template>
+
+    <!-- a facet set back to filtering nothing: its options off, its text gone -->
+    <xsl:template match="div[contains-token(@class, 'facet')]" mode="ldh:ResetFacet">
+        <xsl:for-each select=".//button[contains-token(@class, 'opt')][contains-token(@class, 'is-on')]">
+            <ixsl:set-attribute name="class" select="ldh:set-token(@class, 'is-on', false())"/>
+            <ixsl:set-property name="ariaChecked" select="'false'" object="."/>
+        </xsl:for-each>
+        <xsl:for-each select=".//input[@name = 'contains']">
+            <ixsl:set-property name="value" select="''" object="."/>
+            <ixsl:set-attribute name="value" select="''"/>
+        </xsl:for-each>
+    </xsl:template>
+
     <!-- clearing a facet is the same rebuild as unchecking its last value, so both reach ldh:FilterFacet -->
 
     <xsl:template match="div[@typeof = '&ldh;View']//div[contains-token(@class, 'facet-pop')]/div[contains-token(@class, 'head')]/button[contains-token(@class, 'clear')]" mode="ixsl:onclick">
         <xsl:variable name="facet" select="ancestor::div[contains-token(@class, 'facet')][1]" as="element()"/>
 
-        <xsl:for-each select="$facet//button[contains-token(@class, 'opt')][contains-token(@class, 'is-on')]">
-            <ixsl:set-attribute name="class" select="ldh:set-token(@class, 'is-on', false())"/>
-            <ixsl:set-property name="ariaChecked" select="'false'" object="."/>
-        </xsl:for-each>
-
+        <xsl:apply-templates select="$facet" mode="ldh:ResetFacet"/>
         <xsl:apply-templates select="$facet" mode="ldh:FilterFacet"/>
     </xsl:template>
 
@@ -2540,11 +2674,7 @@ exclude-result-prefixes="#all"
     <xsl:template match="div[@typeof = '&ldh;View']//button[contains-token(@class, 'facet-pill')]/span[contains-token(@class, 'x')]" mode="ixsl:onclick" priority="1">
         <xsl:variable name="facet" select="ancestor::div[contains-token(@class, 'facet')][1]" as="element()"/>
 
-        <xsl:for-each select="$facet//button[contains-token(@class, 'opt')][contains-token(@class, 'is-on')]">
-            <ixsl:set-attribute name="class" select="ldh:set-token(@class, 'is-on', false())"/>
-            <ixsl:set-property name="ariaChecked" select="'false'" object="."/>
-        </xsl:for-each>
-
+        <xsl:apply-templates select="$facet" mode="ldh:ResetFacet"/>
         <xsl:apply-templates select="$facet" mode="ldh:FilterFacet"/>
     </xsl:template>
 
@@ -2552,13 +2682,9 @@ exclude-result-prefixes="#all"
          Also reached from the blank state's recovery action, which carries the same class -->
     <xsl:template match="div[@typeof = '&ldh;View']//button[contains-token(@class, 'facet-clear-all')]" mode="ixsl:onclick">
         <xsl:variable name="container" select="ancestor::div[@typeof = '&ldh;View'][1]" as="element()"/>
-        <xsl:variable name="facets" select="$container//div[contains-token(@class, 'facet')][.//button[contains-token(@class, 'opt')][contains-token(@class, 'is-on')]]" as="element()*"/>
+        <xsl:variable name="facets" select="$container//div[contains-token(@class, 'facet')][ldh:facet-filters(.)]" as="element()*"/>
 
-        <xsl:for-each select="$facets//button[contains-token(@class, 'opt')][contains-token(@class, 'is-on')]">
-            <ixsl:set-attribute name="class" select="ldh:set-token(@class, 'is-on', false())"/>
-            <ixsl:set-property name="ariaChecked" select="'false'" object="."/>
-        </xsl:for-each>
-
+        <xsl:apply-templates select="$facets" mode="ldh:ResetFacet"/>
         <xsl:apply-templates select="$facets" mode="ldh:UpdateFacetPill"/>
         <xsl:apply-templates select="$facets[1]" mode="ldh:FilterFacet"/>
     </xsl:template>
@@ -2579,28 +2705,30 @@ exclude-result-prefixes="#all"
     <xsl:template match="div[contains-token(@class, 'facet')]" mode="ldh:FilterFacet">
         <xsl:param name="container" select="ancestor::div[@typeof = '&ldh;View'][1]" as="element()"/>
         <xsl:param name="cache" select="ldh:view-cache($container)" as="item()"/>
+        <xsl:param name="var-name" select="button[contains-token(@class, 'facet-pill')]/input[@name = 'object']/@value" as="xs:string"/>
+        <!-- the view's query with this facet's filter put in its place: the values of the options that are on, unless the
+             facet filters some other way -->
+        <xsl:param name="select-xml" as="document-node()">
+            <!-- collect the values/types/datatypes/languages of the options that are on and build an array of maps -->
+            <xsl:variable name="options" select="child::div[contains-token(@class, 'facet-pop')]/div[contains-token(@class, 'facet-values')]/button[contains-token(@class, 'opt')][contains-token(@class, 'is-on')]" as="element()*"/>
+            <xsl:variable name="values" select="array { for $option in $options return map { 'value' : string($option/@data-value), 'type': string($option/@data-type), 'datatype': string($option/@data-datatype), 'lang': string($option/@data-lang) } }" as="array(map(xs:string, xs:string))"/>
+
+            <xsl:call-template name="ldh:ViewFilter">
+                <xsl:with-param name="select-xml" select="ixsl:get($cache, 'select-xml')"/>
+                <xsl:with-param name="var-name" select="$var-name"/>
+                <xsl:with-param name="values" select="$values"/>
+            </xsl:call-template>
+        </xsl:param>
         <xsl:variable name="active-class" select="tokenize($container//*[contains-token(@class, 'view-mode-list')]/*[contains-token(@class, 'mi')][contains-token(@class, 'is-active')]/@class, ' ')[. = map:keys($ldh:class-modes)]" as="xs:string"/>
         <xsl:variable name="active-mode" select="map:get($ldh:class-modes, $active-class)" as="xs:anyURI"/>
-        <xsl:variable name="var-name" select="button[contains-token(@class, 'facet-pill')]/input[@name = 'object']/@value" as="xs:string"/>
-        <!-- collect the values/types/datatypes/languages of the options that are on and build an array of maps -->
-        <xsl:variable name="options" select="child::div[contains-token(@class, 'facet-pop')]/div[contains-token(@class, 'facet-values')]/button[contains-token(@class, 'opt')][contains-token(@class, 'is-on')]" as="element()*"/>
-        <xsl:variable name="values" select="array { for $option in $options return map { 'value' : string($option/@data-value), 'type': string($option/@data-type), 'datatype': string($option/@data-datatype), 'lang': string($option/@data-lang) } }" as="array(map(xs:string, xs:string))"/>
 
         <xsl:apply-templates select="." mode="ldh:UpdateFacetPill"/>
         <xsl:variable name="select-string" select="ixsl:get($cache, 'select-string')" as="xs:string"/>
-        <xsl:variable name="select-xml" select="ixsl:get($cache, 'select-xml')" as="document-node()"/>
         <xsl:variable name="initial-var-name" select="ixsl:get($cache, 'initial-var-name')" as="xs:string"/>
         <xsl:variable name="endpoint" select="ixsl:get($cache, 'endpoint')" as="xs:anyURI"/>
 
         <xsl:sequence select="ldh:busy-cursor()"/>
 
-        <xsl:variable name="select-xml" as="document-node()">
-            <xsl:call-template name="ldh:ViewFilter">
-                <xsl:with-param name="select-xml" select="$select-xml"/>
-                <xsl:with-param name="var-name" select="$var-name"/>
-                <xsl:with-param name="values" select="$values"/>
-            </xsl:call-template>
-        </xsl:variable>
         <!-- store the transformed query XML -->
         <ixsl:set-property name="select-xml" select="$select-xml" object="$cache"/>
 
@@ -2622,6 +2750,38 @@ exclude-result-prefixes="#all"
                 ixsl:then(ldh:view-results-thunk#1) =>
                 ixsl:finally(ldh:reset-cursor#0)"
             on-failure="ldh:promise-failure($container, 'results-not-loaded', ?)"/>
+    </xsl:template>
+
+    <!-- a text facet filters by the text it holds -->
+    <xsl:template match="div[contains-token(@class, 'facet')][div[contains-token(@class, 'facet-pop')]//input[@name = 'contains']]" mode="ldh:FilterFacet" priority="1">
+        <xsl:param name="container" select="ancestor::div[@typeof = '&ldh;View'][1]" as="element()"/>
+        <xsl:param name="cache" select="ldh:view-cache($container)" as="item()"/>
+        <xsl:variable name="var-name" select="button[contains-token(@class, 'facet-pill')]/input[@name = 'object']/@value" as="xs:string"/>
+
+        <xsl:next-match>
+            <xsl:with-param name="container" select="$container"/>
+            <xsl:with-param name="cache" select="$cache"/>
+            <xsl:with-param name="var-name" select="$var-name"/>
+            <xsl:with-param name="select-xml" as="document-node()">
+                <xsl:call-template name="ldh:ViewFilterText">
+                    <xsl:with-param name="select-xml" select="ixsl:get($cache, 'select-xml')"/>
+                    <xsl:with-param name="var-name" select="$var-name"/>
+                    <xsl:with-param name="text" select="ldh:facet-text(.)"/>
+                </xsl:call-template>
+            </xsl:with-param>
+        </xsl:next-match>
+    </xsl:template>
+
+    <!-- facet text entered (Enter, or leaving the field): kept on @value, where the facet's state is read back from, and
+         the view re-filtered. Text the facet already holds asks for nothing -->
+    <xsl:template match="div[@typeof = '&ldh;View']//div[contains-token(@class, 'facet')]/div[contains-token(@class, 'facet-pop')]//input[@name = 'contains']" mode="ixsl:onchange">
+        <xsl:variable name="text" select="replace(ixsl:get(., 'value'), '^\s+|\s+$', '')" as="xs:string"/>
+
+        <xsl:if test="$text ne string(@value)">
+            <ixsl:set-attribute name="value" select="$text"/>
+
+            <xsl:apply-templates select="ancestor::div[contains-token(@class, 'facet')][1]" mode="ldh:FilterFacet"/>
+        </xsl:if>
     </xsl:template>
 
     <!-- parallax onclick -->
@@ -2855,7 +3015,6 @@ exclude-result-prefixes="#all"
         <xsl:variable name="block" select="$context('block')" as="element()"/>
         <xsl:variable name="container" select="$context('container')" as="element()"/>
         <xsl:variable name="mode" select="$context('mode')" as="xs:anyURI?"/>
-        <xsl:variable name="refresh-content" select="$context('refresh-content')" as="xs:boolean?"/>
         <xsl:variable name="query-uri" select="$context('query-uri')" as="xs:anyURI"/>
         <xsl:variable name="block-uri" select="$block/@about" as="xs:anyURI"/>
         <xsl:variable name="cache" select="ixsl:get(ixsl:get(ixsl:window(), 'LinkedDataHub.contents'), '`' || $block-uri || '`')" as="item()"/>
@@ -2899,6 +3058,10 @@ exclude-result-prefixes="#all"
                                 <ixsl:set-property name="initial-var-name" select="$initial-var-name" object="$cache"/>
                                 <!-- store the endpoint -->
                                 <ixsl:set-property name="endpoint" select="$endpoint" object="$cache"/>
+                                <!-- and the service it belongs to, whose description says how the results' resources are linked -->
+                                <xsl:if test="exists($service)">
+                                    <ixsl:set-property name="service" select="$service" object="$cache"/>
+                                </xsl:if>
 
                                 <xsl:variable name="select-xml" as="document-node()">
                                     <xsl:document>
@@ -2927,9 +3090,7 @@ exclude-result-prefixes="#all"
                                         <xsl:with-param name="initial-var-name" select="$initial-var-name"/>
                                         <xsl:with-param name="focus-var-name" select="$focus-var-name"/>
                                         <xsl:with-param name="active-mode" select="if ($mode) then $mode else xs:anyURI('&ac;ListMode')"/>
-                                        <xsl:with-param name="refresh-content" select="$refresh-content"/>
                                         <xsl:with-param name="cache" select="$cache"/>
-                                        <xsl:with-param name="form-actions" select="$context('form-actions')"/>
                                     </xsl:call-template>
                                 </xsl:variable>
                                 <!-- Mark query response as complete -->
@@ -3050,7 +3211,6 @@ exclude-result-prefixes="#all"
         <xsl:variable name="object-metadata" select="$context('object-metadata')" as="document-node()?"/>
         <xsl:variable name="property-metadata" select="$context('property-metadata')" as="document-node()?"/>
         <xsl:variable name="cache" select="$context('cache')" as="item()"/>
-        <xsl:variable name="form-actions" select="$context('form-actions')" as="element()?"/>
         <xsl:variable name="result-count-container-id" select="$container-id || '-result-count'" as="xs:string"/>
 
         <xsl:message>ldh:render-view</xsl:message>
@@ -3059,10 +3219,10 @@ exclude-result-prefixes="#all"
             <!-- map { object-var-name -> candidate predicate URIs } from BGP triples whose subject is the focus variable; deduped per var. SPARQL ORDER BY uses variables, but the wrapped DESCRIBE returns an unordered RDF graph, so the view sorts by predicates client-side - this map bridges the two. -->
             <xsl:variable name="var-predicates" as="map(xs:string, xs:anyURI*)">
                 <xsl:map>
-                    <xsl:for-each-group select="$select-xml//json:map[json:string[@key = 'type'] = 'bgp']/json:array[@key = 'triples']/json:map[json:string[@key = 'subject'] = '?' || $initial-var-name][starts-with(json:string[@key = 'object'], '?')]" group-by="substring-after(json:string[@key = 'object'], '?')">
+                    <xsl:for-each-group select="ldh:subject-var-triples($select-xml/json:map, $initial-var-name)[json:map[@key = 'object'][json:string[@key = 'subType'] = 'variable']]" group-by="string(json:map[@key = 'object']/json:string[@key = 'value'])">
                         <xsl:variable name="predicates" as="xs:anyURI*">
                             <xsl:for-each select="current-group()">
-                                <xsl:sequence select="ldh:alt-path-uris((json:string[@key = 'predicate'], json:map[@key = 'predicate'])[1])"/>
+                                <xsl:sequence select="ldh:alt-path-uris(json:map[@key = 'predicate'])"/>
                             </xsl:for-each>
                         </xsl:variable>
                         <xsl:if test="exists($predicates)">
@@ -3072,13 +3232,13 @@ exclude-result-prefixes="#all"
                 </xsl:map>
             </xsl:variable>
 
-            <xsl:variable name="order-by-var-name" select="$select-xml/json:map/json:array[@key = 'order']/json:map[1]/json:string[@key = 'expression']/substring-after(., '?')" as="xs:string?"/>
+            <xsl:variable name="order-by-var-name" select="ldh:order-var-name($select-xml/json:map, 1)" as="xs:string?"/>
             <xsl:variable name="order-by-predicates" select="if ($order-by-var-name and map:contains($var-predicates, $order-by-var-name)) then $var-predicates($order-by-var-name) else ()" as="xs:anyURI*"/>
-            <xsl:variable name="desc" select="$select-xml/json:map/json:array[@key = 'order']/json:map[1]/json:boolean[@key = 'descending']" as="xs:boolean?"/>
-            <xsl:variable name="default-order-by-var-name" select="$select-xml/json:map/json:array[@key = 'order']/json:map[2]/json:string[@key = 'expression']/substring-after(., '?')" as="xs:string?"/>
+            <xsl:variable name="desc" select="ldh:order-desc($select-xml/json:map, 1)" as="xs:boolean?"/>
+            <xsl:variable name="default-order-by-var-name" select="ldh:order-var-name($select-xml/json:map, 2)" as="xs:string?"/>
             <!-- empty unless distinct from the primary, so the secondary keys below collapse to () when both ORDER BY conditions resolve to the same predicates -->
             <xsl:variable name="default-order-by-predicates" select="if ($default-order-by-var-name and map:contains($var-predicates, $default-order-by-var-name) and not(deep-equal($order-by-predicates, $var-predicates($default-order-by-var-name)))) then $var-predicates($default-order-by-var-name) else ()" as="xs:anyURI*"/>
-            <xsl:variable name="default-desc" select="$select-xml/json:map/json:array[@key = 'order']/json:map[2]/json:boolean[@key = 'descending']" as="xs:boolean?"/>
+            <xsl:variable name="default-desc" select="ldh:order-desc($select-xml/json:map, 2)" as="xs:boolean?"/>
             <!-- each column's datatype is resolved once over the whole result set, not per row: xsl:sort requires every key to be mutually comparable, so the type has to be a property of the column rather than of the value -->
             <xsl:variable name="order-by-datatype" select="ldh:sort-datatype(/rdf:RDF/*, $order-by-predicates)" as="xs:anyURI?"/>
             <xsl:variable name="default-order-by-datatype" select="ldh:sort-datatype(/rdf:RDF/*, $default-order-by-predicates)" as="xs:anyURI?"/>
@@ -3116,7 +3276,6 @@ exclude-result-prefixes="#all"
                     <xsl:with-param name="object-metadata" select="$object-metadata"/>
                     <xsl:with-param name="property-metadata" select="$property-metadata"/>
                     <xsl:with-param name="cache" select="$cache"/>
-                    <xsl:with-param name="form-actions" select="$form-actions"/>
                 </xsl:call-template>
             </xsl:for-each>
 
@@ -3486,7 +3645,7 @@ exclude-result-prefixes="#all"
                                  values - a literal, a computed (YEAR(NOW()) AS ?year) - and a view shows resources. Said in the
                                  results region, where the empty state would have claimed that nothing matched -->
                             <xsl:variable name="described" select="if (ixsl:contains($context('cache'), 'results')) then ixsl:get($context('cache'), 'results')/rdf:RDF/rdf:Description else ()" as="element()*"/>
-                            <xsl:variable name="offset" select="xs:integer((ixsl:get($context('cache'), 'select-xml')/json:map/json:number[@key = 'offset'], 0)[1])" as="xs:integer"/>
+                            <xsl:variable name="offset" select="(ldh:query-offset(ixsl:get($context('cache'), 'select-xml')/json:map), 0)[1]" as="xs:integer"/>
                             <xsl:if test="$container-id and $total-count gt 0 and empty($described) and $offset = 0">
                                 <xsl:sequence select="ldh:render-block-error(id($container-id || '-container-results', ixsl:page()), 'view-no-resources', 'view-no-resources-explanation', (), ())"/>
                             </xsl:if>
@@ -3539,91 +3698,210 @@ exclude-result-prefixes="#all"
         ]]>
     </xsl:variable>
 
-    <!-- open the instance creation modal form. @data-container was written by ldh:view-create-insert from the
-         container determination, @data-for-class by ldh:ontology-view-insert from the ontology query -->
-    <xsl:template match="div[contains-token(@class, 'block')]//button[contains-token(@class, 'add-instance')][@data-for-class][@data-container]" mode="ixsl:onclick">
+    <!-- The two constructors a creation from a view instantiates, as one pair list the first render and the violation
+         re-render load alike: the entity's, of the class the view constructs, and the document's, a dh:Item's, with
+         the entity's shapes. The loaders are the shared ones called under another key: the context's own for-class and
+         types are the entity's on the first path and both resources' on the second, so each wrapper names what it
+         loads for and keeps the rest of the context as it was -->
+    <xsl:variable name="ldh:view-instance-constructor-pairs" as="array(*)" select="[
+        [ ldh:load-view-entity-constructed-doc#1,   'entity-constructed-doc-request',   'entity-constructed-doc-response',   ldh:set-view-entity-constructed-doc#1 ],
+        [ ldh:load-view-document-constructed-doc#1, 'document-constructed-doc-request', 'document-constructed-doc-response', ldh:set-view-document-constructed-doc#1 ],
+        [ ldh:load-view-entity-shapes#1,            'entity-shapes-request',            'entity-shapes-response',            ldh:set-view-entity-shapes#1 ]
+    ]"/>
+
+    <xsl:function name="ldh:load-view-entity-constructed-doc" as="map(*)" ixsl:updating="yes">
+        <xsl:param name="context" as="map(*)"/>
+        <xsl:sequence select="map:put($context, 'entity-constructed-doc-request', ldh:load-constructed-doc(map:put($context, 'for-class', $context('entity-class')))('constructed-doc-request'))"/>
+    </xsl:function>
+
+    <xsl:function name="ldh:set-view-entity-constructed-doc" as="map(*)" ixsl:updating="yes">
+        <xsl:param name="context" as="map(*)"/>
+        <xsl:sequence select="map:put($context, 'constructed-doc', ldh:set-constructed-doc(map:merge(($context, map{ 'for-class': $context('entity-class'), 'constructed-doc-response': $context('entity-constructed-doc-response') }), map{ 'duplicates': 'use-last' }))('constructed-doc'))"/>
+    </xsl:function>
+
+    <xsl:function name="ldh:load-view-document-constructed-doc" as="map(*)" ixsl:updating="yes">
+        <xsl:param name="context" as="map(*)"/>
+        <xsl:sequence select="map:put($context, 'document-constructed-doc-request', ldh:load-constructed-doc(map:put($context, 'for-class', xs:anyURI('&dh;Item')))('constructed-doc-request'))"/>
+    </xsl:function>
+
+    <!-- the constructors' markers are labelled by position within each constructed document, so the document's are
+         prefixed as soon as it is built: a marker of the one must not answer for the other's once the two share one
+         form, and the form resolves a value's class by looking a constructor's marker up under the same label -->
+    <xsl:function name="ldh:set-view-document-constructed-doc" as="map(*)" ixsl:updating="yes">
+        <xsl:param name="context" as="map(*)"/>
+        <xsl:variable name="constructed-doc" select="ldh:set-constructed-doc(map:merge(($context, map{ 'for-class': xs:anyURI('&dh;Item'), 'constructed-doc-response': $context('document-constructed-doc-response') }), map{ 'duplicates': 'use-last' }))('constructed-doc')" as="document-node()"/>
+        <xsl:variable name="prefixed" as="document-node()">
+            <xsl:document>
+                <xsl:apply-templates select="$constructed-doc" mode="ldh:PrefixBnodes">
+                    <xsl:with-param name="prefix" select="'document-'" tunnel="yes"/>
+                </xsl:apply-templates>
+            </xsl:document>
+        </xsl:variable>
+
+        <xsl:sequence select="map:put($context, 'document-constructed-doc', $prefixed)"/>
+    </xsl:function>
+
+    <xsl:function name="ldh:load-view-entity-shapes" as="map(*)" ixsl:updating="yes">
+        <xsl:param name="context" as="map(*)"/>
+        <xsl:sequence select="map:put($context, 'entity-shapes-request', ldh:load-shapes(map:put($context, 'types', $context('entity-class')))('shapes-request'))"/>
+    </xsl:function>
+
+    <xsl:function name="ldh:set-view-entity-shapes" as="map(*)" ixsl:updating="yes">
+        <xsl:param name="context" as="map(*)"/>
+        <xsl:sequence select="map:put($context, 'shapes', ldh:set-shapes(map:put($context, 'shapes-response', $context('entity-shapes-response')))('shapes'))"/>
+    </xsl:function>
+
+    <xsl:mode name="ldh:PrefixBnodes" on-no-match="shallow-copy"/>
+
+    <xsl:template match="@rdf:nodeID" mode="ldh:PrefixBnodes">
+        <xsl:param name="prefix" as="xs:string" tunnel="yes"/>
+
+        <xsl:attribute name="rdf:nodeID" select="$prefix || ."/>
+    </xsl:template>
+
+    <!-- The document the entity is written into, instantiated at its URI from dh:Item's constructors with what the flow
+         already knows written in: the entity as its topic, and the container the view's rows determined, when they
+         did. Both resources' types and properties go on to the metadata loads -->
+    <xsl:function name="ldh:set-view-instance-document" as="map(*)" ixsl:updating="yes">
+        <xsl:param name="context" as="map(*)"/>
+        <xsl:variable name="doc-uri" select="$context('doc-uri')" as="xs:anyURI"/>
+        <xsl:variable name="instantiated" select="ldh:instantiate-constructor($context('document-constructed-doc'), xs:anyURI('&dh;Item'), $doc-uri, ())" as="document-node()"/>
+        <xsl:variable name="with-topic" select="ldh:set-object($instantiated, $doc-uri, xs:anyURI('&foaf;primaryTopic'), $context('this'))" as="document-node()"/>
+        <xsl:variable name="document-doc" select="if (map:contains($context, 'container-uri')) then ldh:set-object($with-topic, $doc-uri, xs:anyURI('&sioc;has_container'), $context('container-uri')) else $with-topic" as="document-node()"/>
+        <xsl:variable name="document" select="key('resources', $doc-uri, $document-doc)" as="element()"/>
+
+        <xsl:sequence select="map:merge(($context, map{
+            'document-doc': $document-doc,
+            'types': distinct-values(($context('types'), $document/rdf:type/@rdf:resource)),
+            'property-uris': distinct-values(($context('property-uris'), $document/*/concat(namespace-uri(), local-name()))),
+            'object-uris': (if (map:contains($context, 'container-uri')) then $context('container-uri') else ())
+        }), map{ 'duplicates': 'use-last' })"/>
+    </xsl:function>
+
+    <!-- open the instance creation modal form. @data-container was written by ldh:view-create-insert from the container
+         determination, when there was one, @data-for-class by ldh:ontology-view-insert from the ontology query -->
+    <xsl:template match="div[contains-token(@class, 'block')]//button[contains-token(@class, 'add-instance')][@data-for-class]" mode="ixsl:onclick">
         <xsl:sequence select="ixsl:call(ixsl:event(), 'preventDefault', [])[current-date() lt xs:date('2000-01-01')]"/>
         <xsl:variable name="view-block" select="ancestor::div[contains-token(@class, 'block')][@data-property][1]" as="element()"/>
         <xsl:variable name="content-body" select="ancestor::div[contains-token(@class, 'document-body')]/div[contains-token(@class, 'content-body')]" as="element()"/>
-        <xsl:variable name="forClass" select="xs:anyURI(@data-for-class)" as="xs:anyURI"/>
-        <xsl:variable name="container-uri" select="xs:anyURI(@data-container)" as="xs:anyURI"/>
-        <xsl:variable name="doc-uri" select="resolve-uri(ac:uuid() || '/', $container-uri)" as="xs:anyURI"/> <!-- build a relative URI for the container's child document -->
+        <xsl:variable name="for-class" select="xs:anyURI(@data-for-class)" as="xs:anyURI"/>
+        <xsl:variable name="container-uri" select="@data-container/xs:anyURI(.)" as="xs:anyURI?"/>
+        <!-- the container's child document; under the page, as a placeholder the container field replaces, when no container is known -->
+        <xsl:variable name="doc-uri" select="resolve-uri(ac:uuid() || '/', ($container-uri, ac:absolute-path(ldh:base-uri(.)))[1])" as="xs:anyURI"/>
         <xsl:variable name="this" select="xs:anyURI($doc-uri || '#id' || ac:uuid())" as="xs:anyURI"/> <!-- the instance is a fragment resource within the new document, same minting as the type-combobox flow -->
 
         <xsl:sequence select="ldh:busy-cursor()"/>
 
-        <!-- 'types' is initially set to ($forClass) so the shape fetch targets the right class, same as the type-combobox flow; 'view-*' keys carry the linkage metadata through the chain -->
-        <xsl:variable name="context" as="map(*)" select="map{
+        <!-- 'types' is initially set to ($for-class) so the shape fetch targets the right class, same as the type-combobox flow; 'view-*' keys carry the linkage metadata through the chain -->
+        <xsl:variable name="context" as="map(*)" select="map:merge((map{
             'content-body': $content-body,
-            'forClass': $forClass,
-            'types': ($forClass),
+            'for-class': $for-class,
+            'entity-class': $for-class,
+            'types': ($for-class),
+            'endpoint': sd:endpoint(),
             'doc-uri': $doc-uri,
             'this': $this,
             'view-property': xs:anyURI($view-block/@data-property),
             'view-inverse': exists($view-block/@data-inverse),
             'view-about': xs:anyURI($view-block/ancestor::*[@about][1]/@about),
             'view-block-id': string($view-block/@id)
-        }"/>
+        }, if (exists($container-uri)) then map{ 'container-uri': $container-uri } else map{}))"/>
 
         <ixsl:promise select="ixsl:resolve($context) =>
-            ixsl:then(ldh:fire-load-set-parallel(?, [
-              [ ldh:load-constructed-doc#1, 'constructed-doc-request', 'constructed-doc-response', ldh:set-constructed-doc#1 ],
-              [ ldh:load-shapes#1,          'shapes-request',          'shapes-response',          ldh:set-shapes#1 ]
-            ])) =>
+            ixsl:then(ldh:fire-load-set-parallel(?, $ldh:view-instance-constructor-pairs)) =>
             ixsl:then(ldh:set-combobox-form-resource#1) =>
+            ixsl:then(ldh:set-view-instance-document#1) =>
             ixsl:then(ldh:fire-load-set-parallel(?, [
               [ ldh:load-constructors#1,      'constructors-request',      'constructors-response',      ldh:set-constructors#1 ],
               [ ldh:load-type-metadata#1,     'type-metadata-request',     'type-metadata-response',     ldh:set-type-metadata#1 ],
               [ ldh:load-property-metadata#1, 'property-metadata-request', 'property-metadata-response', ldh:set-property-metadata#1 ],
-              [ ldh:load-constraints#1,       'constraints-request',       'constraints-response',       ldh:set-constraints#1 ]
+              [ ldh:load-constraints#1,       'constraints-request',       'constraints-response',       ldh:set-constraints#1 ],
+              [ ldh:load-object-metadata#1,   'metadata-request',          'metadata-response',          ldh:set-object-metadata#1 ],
+              [ ldh:load-object-metadata#1,   'ns-metadata-request',       'ns-metadata-response',       ldh:set-object-metadata-ns#1 ]
             ])) =>
+            ixsl:then(ldh:merge-object-metadata#1) =>
             ixsl:then(ldh:render-view-instance-modal-form#1) =>
             ixsl:finally(ldh:reset-cursor#0)"
             on-failure="ldh:promise-failure(($view-block//div[contains-token(@class, 'main')])[1], 'form-not-loaded', ?)"/>
     </xsl:template>
 
-    <!-- Terminal callback for the add-instance onclick chain. Renders the instantiated resource with the same ac:ResourceForm pipeline as the type-combobox row form (ldh:render-combobox-row-form), but with method='put' targeting the new document — the RDF/POST body then describes the fragment instance and the PUT auto-creates the containing Item document around it. Stamps the linkage metadata on the modal element so the submit and response handlers (separate events) can read it. -->
+    <!-- The one form of both resources, for the first render and the violation re-render alike: the document's fieldset
+         first, with its containment as a field, the entity's below it, each with its own constructor so each shows the
+         fields its class declares. $doc holds the two resources and whatever stands beside them - the constructors'
+         markers on the first render, the response's violations on the second; $context the URIs, the constructors and
+         the metadata. The shell's own body is replaced, as it would order the two by label. -->
+    <xsl:function name="ldh:view-instance-form" as="element()*">
+        <xsl:param name="doc" as="document-node()"/>
+        <xsl:param name="context" as="map(*)"/>
+        <xsl:variable name="doc-uri" select="$context('doc-uri')" as="xs:anyURI"/>
+        <xsl:variable name="this" select="$context('this')" as="xs:anyURI"/>
+        <xsl:variable name="object-metadata" select="if (map:contains($context, 'object-metadata')) then $context('object-metadata') else ()" as="document-node()?"/>
+
+        <xsl:apply-templates select="$doc" mode="ac:ResourceForm">
+            <xsl:with-param name="method" select="'put'"/>
+            <xsl:with-param name="action" select="ldh:href($doc-uri)" as="xs:anyURI" tunnel="yes"/>
+            <xsl:with-param name="form-actions-class" select="'ldh-form-bar'" as="xs:string?"/>
+            <xsl:with-param name="show-close-button" select="true()"/>
+            <xsl:with-param name="classes" select="()"/>
+            <xsl:with-param name="type-metadata" select="$context('type-metadata')" tunnel="yes"/>
+            <xsl:with-param name="property-metadata" select="$context('property-metadata')" tunnel="yes"/>
+            <xsl:with-param name="constructors" select="$context('constructors')" tunnel="yes"/>
+            <xsl:with-param name="constraints" select="$context('constraints')" tunnel="yes"/>
+            <xsl:with-param name="shapes" select="$context('shapes')" tunnel="yes"/>
+            <xsl:with-param name="base-uri" select="$doc-uri" tunnel="yes"/>
+            <xsl:with-param name="body" as="node()*">
+                <xsl:apply-templates select="$doc/rdf:RDF/*" mode="ldh:Exception"/>
+
+                <xsl:for-each select="($doc/rdf:RDF/*[@rdf:about = $doc-uri], $doc/rdf:RDF/*[@rdf:about = $this])">
+                    <xsl:apply-templates select="." mode="ac:ResourceForm">
+                        <!-- the shell's tunnel parameters do not reach a body given to it, so the ones the fieldsets read are passed here too -->
+                        <xsl:with-param name="action" select="ldh:href($doc-uri)" as="xs:anyURI" tunnel="yes"/>
+                        <xsl:with-param name="base-uri" select="$doc-uri" tunnel="yes"/>
+                        <xsl:with-param name="inline" select="false()" tunnel="yes"/>
+                        <xsl:with-param name="constructor" select="if (@rdf:about = $doc-uri) then $context('document-constructed-doc') else $context('constructed-doc')" tunnel="yes"/>
+                        <xsl:with-param name="constructors" select="$context('constructors')" tunnel="yes"/>
+                        <xsl:with-param name="constraints" select="$context('constraints')" tunnel="yes"/>
+                        <xsl:with-param name="shapes" select="$context('shapes')" tunnel="yes"/>
+                        <xsl:with-param name="type-metadata" select="$context('type-metadata')" tunnel="yes"/>
+                        <xsl:with-param name="property-metadata" select="$context('property-metadata')" tunnel="yes"/>
+                        <xsl:with-param name="object-metadata" select="$object-metadata" tunnel="yes"/>
+                        <xsl:with-param name="required" select="true()" tunnel="yes"/>
+                        <xsl:with-param name="containment-editable" select="boolean(@rdf:about = $doc-uri)" tunnel="yes"/>
+                    </xsl:apply-templates>
+                </xsl:for-each>
+            </xsl:with-param>
+        </xsl:apply-templates>
+    </xsl:function>
+
+    <!-- Terminal callback for the add-instance onclick chain. Renders the document and the entity as one form, method='put' targeting the new document: the RDF/POST body then describes both, and the PUT creates the document around the entity. Stamps the linkage metadata on the modal element so the submit and response handlers (separate events) can read it. -->
     <xsl:function name="ldh:render-view-instance-modal-form" as="item()*" ixsl:updating="yes">
         <xsl:param name="context" as="map(*)"/>
         <xsl:variable name="content-body" select="$context('content-body')" as="element()"/>
         <xsl:variable name="doc-uri" select="$context('doc-uri')" as="xs:anyURI"/>
         <xsl:variable name="this" select="$context('this')" as="xs:anyURI"/>
-        <xsl:variable name="forClass" select="$context('forClass')" as="xs:anyURI"/>
+        <xsl:variable name="for-class" select="$context('for-class')" as="xs:anyURI"/>
         <xsl:variable name="instance-doc" select="$context('instance-doc')" as="document-node()"/>
-        <xsl:variable name="constructed-doc" select="$context('constructed-doc')" as="document-node()"/>
-        <xsl:variable name="type-metadata" select="$context('type-metadata')" as="document-node()?"/>
-        <xsl:variable name="property-metadata" select="$context('property-metadata')" as="document-node()?"/>
-        <xsl:variable name="constraints" select="$context('constraints')" as="document-node()?"/>
-        <xsl:variable name="constructors" select="$context('constructors')" as="document-node()?"/>
-        <xsl:variable name="shapes" select="$context('shapes')" as="document-node()?"/>
-        <xsl:variable name="classes" select="()" as="element()*"/>
+        <xsl:variable name="document-doc" select="$context('document-doc')" as="document-node()"/>
 
         <xsl:message>ldh:render-view-instance-modal-form</xsl:message>
 
         <xsl:for-each select="$content-body">
-            <!-- the document-level ac:ResourceForm template renders the form shell (hidden rdf input, form actions); prototype-only object bnodes are suppressed by resource.xsl -->
-            <xsl:variable name="form" as="element()*">
-                <xsl:apply-templates select="$instance-doc" mode="ac:ResourceForm">
-                    <xsl:with-param name="method" select="'put'"/>
-                    <xsl:with-param name="action" select="ldh:href($doc-uri)" as="xs:anyURI" tunnel="yes"/>
-                    <xsl:with-param name="form-actions-class" select="'ldh-form-bar'" as="xs:string?"/>
-                    <xsl:with-param name="show-close-button" select="true()"/>
-                    <xsl:with-param name="classes" select="$classes"/>
-                    <xsl:with-param name="type-metadata" select="$type-metadata" tunnel="yes"/>
-                    <xsl:with-param name="property-metadata" select="$property-metadata" tunnel="yes"/>
-                    <xsl:with-param name="constructor" select="$constructed-doc" tunnel="yes"/>
-                    <xsl:with-param name="constructors" select="$constructors" tunnel="yes"/>
-                    <xsl:with-param name="constraints" select="$constraints" tunnel="yes"/>
-                    <xsl:with-param name="shapes" select="$shapes" tunnel="yes"/>
-                    <xsl:with-param name="base-uri" select="$doc-uri" tunnel="yes"/>
-                </xsl:apply-templates>
+            <!-- the two instances and their constructors' markers in one document; prototype-only object bnodes are suppressed by resource.xsl -->
+            <xsl:variable name="form-doc" as="document-node()">
+                <xsl:document>
+                    <rdf:RDF>
+                        <xsl:copy-of select="$document-doc/rdf:RDF/*"/>
+                        <xsl:copy-of select="$instance-doc/rdf:RDF/*"/>
+                    </rdf:RDF>
+                </xsl:document>
             </xsl:variable>
+            <xsl:variable name="form" select="ldh:view-instance-form($form-doc, $context)" as="element()*"/>
 
 
             <!-- a modal takes over from the chrome that opened it: a drop-down the pick came from is dismissed here, once its own handler has run -->
             <xsl:apply-templates select="ixsl:page()//*[contains-token(@class, 'ac-menu-anchor')][contains-token(@class, 'is-open')] | ixsl:page()//*[contains-token(@class, 'ldh-form-actions-wrap')][contains-token(@class, 'is-open')]" mode="ldh:CloseMenu"/>
             <xsl:result-document href="?." method="ixsl:append-content">
-                <div class="ac-backdrop pos-top modal modal-constructor" about="{$doc-uri}" typeof="{$forClass}"> <!-- @about identifies the new document URL (uniform with the other modals so submit handlers can read $block/@about); the instance URI travels on @data-instance -->
+                <div class="ac-backdrop pos-top modal modal-constructor" about="{$doc-uri}" typeof="{$for-class}"> <!-- @about identifies the new document URL (uniform with the other modals so submit handlers can read $block/@about); the instance URI travels on @data-instance -->
                     <xsl:apply-templates select="." mode="ldh:Modal">
                         <xsl:with-param name="body" as="item()*">
 
@@ -3651,11 +3929,11 @@ exclude-result-prefixes="#all"
         </xsl:for-each>
     </xsl:function>
 
-    <!-- Submit the inline creation modal form. The PUT creates the new document around the fragment
-         instance, so the document's own metadata ships inside the body: the graph store asserts dh:Item,
-         sioc:has_container and the created/creator/owner provenance itself, but the topic link and the
-         title are the client's to supply - without them the new document renders an empty body and the
-         list/table/grid renderers have no topic to pair it with.
+    <!-- Submit the creation modal form. The PUT creates the document around the entity, and the form describes both:
+         the document's type, title, description, topic and containment are its fields (the graph store strips the
+         containment and asserts it from the URI, with the created/creator/owner provenance). What the form does not
+         supply is the title, when left empty: it is derived from the entity's label, so the common case stays one
+         field. A document with no container named has nowhere to go and is not sent: the containment field is marked.
 
          An inverse view additionally ships its linking triple <new> <property> <about> here, because that
          triple belongs in the new document's graph; a forward view's <about> <property> <new> belongs in
@@ -3666,64 +3944,65 @@ exclude-result-prefixes="#all"
         <xsl:variable name="modal" select="ancestor::div[contains-token(@class, 'modal-constructor')][1]" as="element()"/>
         <xsl:variable name="doc-uri" select="xs:anyURI($modal/@about)" as="xs:anyURI"/>
         <xsl:variable name="instance" select="xs:anyURI($modal/@data-instance)" as="xs:anyURI"/>
-        <!-- pre-process form before submitting it: syncs input values, so it must precede ldh:parse-rdf-post -->
-        <xsl:apply-templates select="." mode="ldh:FormPreSubmit"/>
-        <xsl:variable name="triples" select="ldh:parse-rdf-post($elements)" as="element()*"/>
-        <xsl:variable name="link-triple" as="element()?">
-            <xsl:if test="$modal/@data-inverse">
-                <json:map>
-                    <json:string key="subject"><xsl:sequence select="string($instance)"/></json:string>
-                    <json:string key="predicate"><xsl:sequence select="string($modal/@data-property)"/></json:string>
-                    <json:string key="object"><xsl:sequence select="string($modal/@data-about)"/></json:string>
-                </json:map>
-            </xsl:if>
-        </xsl:variable>
+        <!-- the document's containment field, and whether a container is committed in it (a chip, not text in the lookup) -->
+        <xsl:variable name="containment" select="(.//div[contains-token(@class, 'ldh-prop-group')][input[@name = 'pu'][@value = '&sioc;has_container']])[1]" as="element()?"/>
 
-        <!-- The document is titled after its topic, read with the same ac:label chain that renders the
-             instance everywhere else. That chain answers for any URI resource, falling back to the '#id…'
-             fragment when no label property is there to read, so it is applied to the properties alone:
-             the vocabulary templates are then the only ones that can match and an unlabelled topic
-             yields no title rather than a minted one. Untagged, as document titles are throughout the
-             platform, even where the topic's own label carries a language. -->
-        <xsl:variable name="topic" as="document-node()">
-            <xsl:document>
-                <xsl:for-each select="ldh:triples-to-descriptions($triples)[@rdf:about = $instance]">
-                    <xsl:copy>
-                        <xsl:copy-of select="*"/>
-                    </xsl:copy>
+        <xsl:choose>
+            <xsl:when test="exists($containment) and not($containment//span[contains-token(@class, 'ac-cb-committed')]//input[@name = 'ou'])">
+                <ixsl:set-attribute name="class" select="ldh:set-token($containment/@class, 'is-violation', true())" object="$containment"/>
+                <xsl:for-each select="($containment//input[contains-token(@class, 'resource-combobox')])[1]">
+                    <xsl:sequence select="ixsl:call(., 'focus', [])[current-date() lt xs:date('2000-01-01')]"/>
                 </xsl:for-each>
-            </xsl:document>
-        </xsl:variable>
-        <xsl:variable name="title" as="xs:string*">
-            <xsl:apply-templates select="$topic/*" mode="ac:label"/>
-        </xsl:variable>
+            </xsl:when>
+            <xsl:otherwise>
+                <!-- pre-process form before submitting it: syncs input values, so it must precede ldh:parse-rdf-post -->
+                <xsl:apply-templates select="." mode="ldh:FormPreSubmit"/>
+                <xsl:variable name="triples" select="ldh:parse-rdf-post($elements)" as="element()*"/>
+                <xsl:variable name="descriptions" select="ldh:triples-to-descriptions($triples)" as="element()*"/>
+                <xsl:variable name="link-triple" as="element()?">
+                    <xsl:if test="$modal/@data-inverse">
+                        <xsl:sequence select="ldh:triple-node(ldh:typed-term-node('namedNode', string($instance), ()), ldh:typed-term-node('namedNode', string($modal/@data-property), ()), ldh:typed-term-node('namedNode', string($modal/@data-about), ()))"/>
+                    </xsl:if>
+                </xsl:variable>
 
-        <xsl:variable name="doc-triples" as="element()*">
-            <json:map>
-                <json:string key="subject"><xsl:sequence select="string($doc-uri)"/></json:string>
-                <json:string key="predicate">&foaf;primaryTopic</json:string>
-                <json:string key="object"><xsl:sequence select="string($instance)"/></json:string>
-            </json:map>
-            <xsl:if test="exists($title)">
-                <json:map>
-                    <json:string key="subject"><xsl:sequence select="string($doc-uri)"/></json:string>
-                    <json:string key="predicate">&dct;title</json:string>
-                    <json:string key="object">"<xsl:value-of select="$title[1]"/>"</json:string>
-                </json:map>
-            </xsl:if>
-        </xsl:variable>
+                <!-- The title left empty is derived from the topic, read with the same ac:label chain that renders the
+                     entity everywhere else. That chain answers for any URI resource, falling back to the '#id…'
+                     fragment when no label property is there to read, so it is applied to the properties alone:
+                     the vocabulary templates are then the only ones that can match and an unlabelled topic
+                     yields no title rather than a minted one. Untagged, as document titles are throughout the
+                     platform, even where the topic's own label carries a language. -->
+                <xsl:variable name="topic" as="document-node()">
+                    <xsl:document>
+                        <xsl:for-each select="$descriptions[@rdf:about = $instance]">
+                            <xsl:copy>
+                                <xsl:copy-of select="*"/>
+                            </xsl:copy>
+                        </xsl:for-each>
+                    </xsl:document>
+                </xsl:variable>
+                <xsl:variable name="title" as="xs:string*">
+                    <xsl:apply-templates select="$topic/*" mode="ac:label"/>
+                </xsl:variable>
 
-        <xsl:next-match>
-            <xsl:with-param name="callback" select="ldh:view-instance-form-response#1"/>
-            <!-- append the document metadata and the inverse linking triple to the $request-body sent with the request, but not to the $resources rendered afterwards -->
-            <xsl:with-param name="request-body" as="document-node()">
-                <xsl:document>
-                    <rdf:RDF>
-                        <xsl:sequence select="ldh:triples-to-descriptions(($triples, $link-triple, $doc-triples))"/>
-                    </rdf:RDF>
-                </xsl:document>
-            </xsl:with-param>
-        </xsl:next-match>
+                <xsl:variable name="doc-triples" as="element()*">
+                    <xsl:if test="not($descriptions[@rdf:about = $doc-uri]/dct:title) and exists($title)">
+                        <xsl:sequence select="ldh:triple-node(ldh:typed-term-node('namedNode', string($doc-uri), ()), ldh:typed-term-node('namedNode', '&dct;title', ()), ldh:typed-term-node('literal', string($title[1]), ()))"/>
+                    </xsl:if>
+                </xsl:variable>
+
+                <xsl:next-match>
+                    <xsl:with-param name="callback" select="ldh:view-instance-form-response#1"/>
+                    <!-- append the derived title and the inverse linking triple to the $request-body sent with the request, but not to the $resources rendered afterwards -->
+                    <xsl:with-param name="request-body" as="document-node()">
+                        <xsl:document>
+                            <rdf:RDF>
+                                <xsl:sequence select="ldh:triples-to-descriptions(($triples, $link-triple, $doc-triples))"/>
+                            </rdf:RDF>
+                        </xsl:document>
+                    </xsl:with-param>
+                </xsl:next-match>
+            </xsl:otherwise>
+        </xsl:choose>
     </xsl:template>
 
     <!-- Per-flow callback for the inline creation PUT response. On 201 Created: close the modal, establish the forward linking triple (inverse ones shipped in the PUT body), refresh the view. Everything else delegates to the plain constructor modal flow (violation re-render, error alert). -->
@@ -3743,7 +4022,15 @@ exclude-result-prefixes="#all"
                 <xsl:variable name="instance" select="$modal/@data-instance" as="xs:string"/>
                 <xsl:variable name="block-id" select="$modal/@data-block-id" as="xs:string"/>
                 <xsl:variable name="doc-uri" select="$context('doc-uri')" as="xs:anyURI"/>
+                <!-- the container the new document went in: the view's next Create prefills it, where the rows had not
+                     determined one when the button was rendered (the first concept of an empty scheme). The container
+                     chain runs on the initial load alone and a refresh re-queries the rows only, so without this the
+                     second form opened on an empty lookup again -->
+                <xsl:variable name="created-container" select="xs:anyURI(replace($modal/@about, '[^/]+/$', ''))" as="xs:anyURI"/>
                 <xsl:sequence select="ixsl:call($modal, 'remove', [])[current-date() lt xs:date('2000-01-01')]"/>
+                <xsl:for-each select="id($block-id, ixsl:page())//button[contains-token(@class, 'add-instance')][not(@data-container)]">
+                    <ixsl:set-attribute name="data-container" select="$created-container"/>
+                </xsl:for-each>
 
                 <xsl:choose>
                     <!-- inverse linking triple already shipped inside the PUT body: refresh straight away. The cursor stays 'progress' (set on form submit) until ldh:render-view restores it -->
@@ -3770,11 +4057,83 @@ exclude-result-prefixes="#all"
                     </xsl:otherwise>
                 </xsl:choose>
             </xsl:when>
-            <!-- 200/204, constraint violations and errors take the same path as the plain constructor modal flow -->
+            <!-- a refused save: the whole form again, both resources, which the plain modal flow would not keep -->
+            <xsl:when test="$response?status = (400, 422) and starts-with($response?media-type, 'application/rdf+xml') and not(ldh:is-uri-syntax-violation($response))">
+                <xsl:sequence select="ldh:view-instance-form-violation($context)"/>
+            </xsl:when>
+            <!-- 200/204 and errors take the same path as the plain constructor modal flow -->
             <xsl:otherwise>
                 <xsl:sequence select="ldh:constructor-form-response($context)"/>
             </xsl:otherwise>
         </xsl:choose>
+    </xsl:function>
+
+    <!-- The refused save's re-render, from what was submitted and what the response says about it. The shared
+         ldh:modal-form-submit-violation reads the types off the response body, which describes the violating resources
+         alone, so a violation of the entity would come back as a form of the entity alone, the document's half and
+         its typed-in title gone. This one asks the metadata for both resources, reloads both constructors, and renders
+         the submitted form again with the violations beside it. -->
+    <xsl:function name="ldh:view-instance-form-violation" ixsl:updating="yes">
+        <xsl:param name="context" as="map(*)"/>
+        <xsl:variable name="modal" select="$context('block')" as="element()"/>
+        <xsl:variable name="body" select="$context('response')?body" as="document-node()"/>
+        <xsl:variable name="resources" select="$context('resources')" as="document-node()"/>
+        <xsl:variable name="doc-uri" select="xs:anyURI($modal/@about)" as="xs:anyURI"/>
+        <xsl:variable name="this" select="xs:anyURI($modal/@data-instance)" as="xs:anyURI"/>
+        <xsl:variable name="entity-class" select="xs:anyURI($modal/@typeof)" as="xs:anyURI"/>
+        <xsl:variable name="submitted" select="$resources/rdf:RDF/*[@rdf:about = ($doc-uri, $this)]" as="element()*"/>
+
+        <xsl:message>ldh:view-instance-form-violation</xsl:message>
+
+        <xsl:variable name="new-context" as="map(*)" select="map:merge((
+            $context,
+            map{
+                'doc-uri': $doc-uri,
+                'this': $this,
+                'entity-class': $entity-class,
+                'for-class': $entity-class,
+                'body': $body,
+                'types': distinct-values($submitted/rdf:type/@rdf:resource),
+                'endpoint': sd:endpoint(),
+                'property-uris': distinct-values($submitted/*/concat(namespace-uri(), local-name())),
+                'object-uris': distinct-values($submitted/*/@rdf:resource[not(key('resources', ., $resources))]),
+                'render-fn': ldh:render-view-instance-form-violation#2
+            }
+        ), map{ 'duplicates': 'use-last' })"/>
+        <xsl:variable name="pairs" as="array(*)" select="array:join(($ldh:view-instance-constructor-pairs, [
+              [ ldh:load-type-metadata#1,     'type-metadata-request',     'type-metadata-response',     ldh:set-type-metadata#1 ],
+              [ ldh:load-property-metadata#1, 'property-metadata-request', 'property-metadata-response', ldh:set-property-metadata#1 ],
+              [ ldh:load-constraints#1,       'constraints-request',       'constraints-response',       ldh:set-constraints#1 ],
+              [ ldh:load-constructors#1,      'constructors-request',      'constructors-response',      ldh:set-constructors#1 ],
+              [ ldh:load-object-metadata#1,   'metadata-request',          'metadata-response',          ldh:set-object-metadata#1 ],
+              [ ldh:load-object-metadata#1,   'ns-metadata-request',       'ns-metadata-response',       ldh:set-object-metadata-ns#1 ]
+            ]))"/>
+
+        <ixsl:promise select="ixsl:resolve($new-context) =>
+            ixsl:then(ldh:fire-load-set-parallel(?, $pairs)) =>
+            ixsl:then(ldh:merge-object-metadata#1) =>
+            ixsl:then(ldh:render-modal-form-violation#1) =>
+            ixsl:finally(ldh:reset-cursor#0)"
+            on-failure="ldh:promise-failure($context('form'), 'form-not-loaded', ?)"/>
+    </xsl:function>
+
+    <!-- the render ldh:render-modal-form-violation calls: the submitted resources, with what the response says beside
+         them - its violations and their sources, never its copy of the resources, which the form as submitted describes better -->
+    <xsl:function name="ldh:render-view-instance-form-violation" as="element()*">
+        <xsl:param name="body" as="document-node()"/>
+        <xsl:param name="context" as="map(*)"/>
+        <xsl:variable name="doc-uri" select="$context('doc-uri')" as="xs:anyURI"/>
+        <xsl:variable name="this" select="$context('this')" as="xs:anyURI"/>
+        <xsl:variable name="form-doc" as="document-node()">
+            <xsl:document>
+                <rdf:RDF>
+                    <xsl:copy-of select="$context('resources')/rdf:RDF/*[@rdf:about = ($doc-uri, $this)]"/>
+                    <xsl:copy-of select="$body/rdf:RDF/*[not(@rdf:about = ($doc-uri, $this))]"/>
+                </rdf:RDF>
+            </xsl:document>
+        </xsl:variable>
+
+        <xsl:sequence select="ldh:view-instance-form($form-doc, $context)"/>
     </xsl:function>
 
     <!-- callback for the forward linking triple PATCH -->
@@ -3803,7 +4162,7 @@ exclude-result-prefixes="#all"
         </xsl:choose>
     </xsl:function>
 
-    <!-- Re-query the view block's results with fresh data (Cache-Control: no-cache). Rebuilds the request context from the contents cache like the pager/order/mode listeners do: the view's RDFa (spin:query) is replaced by the toolbar on the initial render, so re-entering ldh:RenderRow would no longer match the view template -->
+    <!-- Re-query the view block's results with fresh data (Cache-Control: no-cache). Rebuilds the request context from the contents cache like the pager/order/mode listeners do: the view's RDFa (spin:query) is replaced by the toolbar on the initial render, so re-entering ldh:Hydrate would no longer match the view template -->
     <xsl:function name="ldh:refresh-view" as="item()*" ixsl:updating="yes">
         <xsl:param name="block-id" as="xs:string"/>
 

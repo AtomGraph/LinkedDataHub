@@ -36,15 +36,6 @@ function localQueries(page) {
 const isServiceQuery = query => /\?thing\b/.test(query);
 
 test.describe('blocks over a query that names a service', { tag: '@owner' }, () => {
-    test.beforeEach(({ allowNoise }) => {
-        // The page carries a query block, and the query block's editor brings the noise with it.
-        allowNoise.push({
-            pattern: /prefix\.cc/,
-            reason: 'YASQE 2 fetches http://prefix.cc for prefix completion, which the browser blocks as '
-                + 'mixed content - a platform defect in the editor initialisation, not this spec\'s doing',
-        });
-    });
-
     test('the query block runs its query against the service and tables the result', async ({ page }) => {
         const remote = await mockService(page);
         const local = localQueries(page);

@@ -26,10 +26,10 @@ https://docs.linkeddatahub.com/reference/configuration/
   `foaf:primaryTopic`.
 - Setup: start every Bash command that runs `ldh` with
   `export LDH_BASE='${user_config.ldh_base}' LDH_CERT_FILE='${user_config.cert_file}';`, the plugin's
-  settings (`/plugin` → ldh → configure); a variable set in one Bash command is gone by the next. `ldh` reads
-  the certificate's password from `LDH_CERT_PASSWORD`, which the user sets in their own environment, such as
-  the `env` block of `~/.claude/settings.json`. If a setting or the password is missing, ask the user for it:
-  never read `secrets/`, search the disk for a certificate or a password, or guess one.
+  settings (`/plugin` → ldh → configure); a variable set in one Bash command is gone by the next. The
+  certificate's password is the plugin's password setting, which `ldh` already has. If a setting is missing
+  or `ldh` reports a missing password, ask the user to set it in the plugin's settings: never read `secrets/`,
+  search the disk for a certificate or a password, or guess one.
   `LDH_PROXY` comes from the environment.
   Commands that create a document print its URL as the only stdout line.
 - **Use an `ldh` that matches the instance.** Build it from the same LinkedDataHub checkout or release
@@ -95,11 +95,28 @@ Add a `fuseki:Service` and a `tdb2:DatasetTDB2` per role, copying an existing pa
     fuseki:endpoint [ fuseki:operation fuseki:gsp-rw ] ;
     fuseki:dataset <#inventory.end-user-dataset> .
 
-<#inventory.end-user-dataset> a tdb2:DatasetTDB2 ;
+<#inventory.end-user-dataset> a text:TextDataset ;
+    text:dataset <#inventory.end-user-tdb> ;
+    text:index <#inventory.end-user-index> .
+
+<#inventory.end-user-tdb> a tdb2:DatasetTDB2 ;
     tdb2:location "/fuseki/databases/inventory.end-user/DB2" .
+
+<#inventory.end-user-index> a text:TextIndexLucene ;
+    text:directory <file:/fuseki/databases/inventory.end-user/lucene> ;
+    text:storeValues false ;
+    text:entityMap <#inventory.end-user-entity-map> .
+
+<#inventory.end-user-entity-map> a text:EntityMap ;
+    ...   # copy the root end-user dataset's entity map as it is: the labels the search reads
 ```
 
-and the same for `inventory.admin`.
+and the same for `inventory.admin`, whose dataset stays a plain `tdb2:DatasetTDB2`: the admin app searches by
+regex. The end-user dataset's text index is what the search box asks once the dataspace's service declares it
+(step 3); without the index and the declaration the search runs a regex over every label, which takes 30 s on a
+large dataspace. Name the parts as the root `<#end-user-dataset>` names its own (`-tdb`, `-index`,
+`-entity-map`): jena-text's assemblers read a part's URI, and a blank node stops Fuseki from starting.
+`make reindex DATASET=inventory.end-user` rebuilds the index from the data after a bulk load.
 
 ### 3. `config/system.trig` — internal wiring
 
@@ -125,6 +142,10 @@ publish it.
 ```
 
 and the same pair for the admin app with `lds:AdminDataspace` and `inventory.admin`.
+
+`a:quadStore` is optional: only the bootstrap reads it, to load the seed datasets as N-Quads in one
+request. Leave it out for a store that accepts neither TriG nor N-Quads (QLever), and the bootstrap
+loads graph by graph into `a:graphStore`.
 
 Several dataspaces may share one service, but then they share one dataset and see each other's
 documents. Give each dataspace its own pair unless that is the point.

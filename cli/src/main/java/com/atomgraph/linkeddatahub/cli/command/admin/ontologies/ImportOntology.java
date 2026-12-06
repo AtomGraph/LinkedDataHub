@@ -118,10 +118,12 @@ public class ImportOntology extends BaseCommand
         Model vocabulary = getVocabulary(adminBase, input.source);
         String query = getConstructorQuery(adminBase);
 
-        // the vocabulary goes into the target first, so the CONSTRUCT has it to read and it stays afterwards
-        post(getClient(), graph, vocabulary);
-        post(getClient(), graph, construct(adminBase, query, graph));
-        post(getClient(), graph, Ontologies.annotation(graph, input.source));
+        // the vocabulary, the constructors the CONSTRUCT derives from it and the annotation of its source, as one write:
+        // a failure leaves none of them, where three writes could leave a vocabulary without its constructors
+        Model ontology = ModelFactory.createDefaultModel().add(vocabulary);
+        ontology.add(construct(query, vocabulary));
+        ontology.add(Ontologies.annotation(graph, input.source));
+        post(getClient(), graph, ontology);
 
         print(graph);
 
@@ -150,13 +152,19 @@ public class ImportOntology extends BaseCommand
         // parsed against the ontology IRI, so that <#> in the file is the ontology itself (RFC 3986 drops the base's fragment)
         Model file = path != null ? readModel(mediaType, ontology, path) : readModel(mediaType, ontology, System.in);
 
+        // the header kept is the one read, and the document is replaced only if it is still that one: an edit made in
+        // between fails the import (412) rather than being overwritten without anyone seeing it
         Model current;
+        String tag;
         try (Response response = HttpException.check(doc, getClient().get(doc, ACCEPT_TURTLE)))
         {
+            tag = response.getEntityTag() != null ? response.getEntityTag().toString() : null;
             current = response.readEntity(Model.class);
         }
 
-        put(getClient(), doc, file.add(header(current, current.createResource(doc.toString()))));
+        jakarta.ws.rs.core.MultivaluedMap<String, Object> precondition = new jakarta.ws.rs.core.MultivaluedHashMap<>();
+        if (tag != null) precondition.putSingle(jakarta.ws.rs.core.HttpHeaders.IF_MATCH, tag);
+        HttpException.checkWrite(doc, getClient().put(doc, jakarta.ws.rs.client.Entity.entity(file.add(header(current, current.createResource(doc.toString()))), TEXT_TURTLE_TYPE), ACCEPT_TURTLE, precondition)).close();
         clear(adminBase, ontology);
 
         print(doc);
@@ -250,22 +258,19 @@ public class ImportOntology extends BaseCommand
     }
 
     /**
-     * Runs the CONSTRUCT over the target graph, which now holds the vocabulary, scoping it via the
-     * SPARQL Protocol dataset specification.
+     * Derives the class constructors from the vocabulary with the platform's query, evaluated here over the vocabulary
+     * itself - what the query reads of the target document (it reads nothing else: no SERVICE, no GRAPH) - so that the
+     * vocabulary and what is derived from it are written together, in one request.
      *
-     * @param base admin application base URI
-     * @param query SPARQL CONSTRUCT query string
-     * @param graph target document URI
-     * @return derived constructor model
+     * @param query the constructor-deriving CONSTRUCT
+     * @param vocabulary the vocabulary
+     * @return the constructors
      */
-    protected Model construct(URI base, String query, URI graph)
+    protected Model construct(String query, Model vocabulary)
     {
-        URI endpoint = URI.create(base + "sparql");
-        Form form = new Form("query", query).param("default-graph-uri", graph.toString());
-
-        try (Response response = HttpException.check(endpoint, getClient().postForm(endpoint, form, ACCEPT_RDF_XML)))
+        try (org.apache.jena.query.QueryExecution qe = org.apache.jena.query.QueryExecution.create(query, vocabulary))
         {
-            return response.readEntity(Model.class);
+            return qe.execConstruct();
         }
     }
 

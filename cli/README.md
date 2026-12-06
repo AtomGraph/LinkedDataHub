@@ -189,7 +189,9 @@ ldh add object-block --value "${container}#children" "$container"
 - `create container` and `create item` only create: the `PUT` carries `If-None-Match: *`, so a
   document already at the URI is refused `412` and left as it is, and the command exits `1` with
   nothing on stdout. `--if-absent` accepts that document instead, as `mkdir -p` does a directory:
-  the command exits `0` and prints its URL. To replace a document, `put` it.
+  the command exits `0` and prints its URL. To replace a document, `put` it. `put --create-only`
+  creates a whole document from RDF the same way, and `admin acl create group|authorization` and
+  `admin ontologies create ontology` only create too.
 - An import runs in the background on the server. `import csv|rdf --wait` waits until it has ended
   (`prov:endedAtTime`), prints its triple count to stderr, and exits `1` with the error message if it
   failed, or after `--timeout` seconds (default 1200).
@@ -206,6 +208,25 @@ ldh add object-block --value "${container}#children" "$container"
   path and `Host` header, so the platform still routes the dataspace (an admin request through the
   end-user proxy reaches the admin application) and answers with logical URIs, which are the ones
   printed. No admin proxy is derived.
+- A write is made against a state of the document. By default it is the current one: the command
+  reads the document's entity tag (`HEAD`) just before writing and sends it as `If-Match`, so
+  another write landing in between is refused `412`, not overwritten. `put`, `post`, `patch` and
+  `delete` take `--if-match ETAG` to name a state read earlier instead, such as the tag `get --head`
+  printed when a person reviewed the document: a change made since fails the write. The tag names a
+  representation, so read it with the type the write accepts (`--accept text/turtle`). This is what a
+  Web-Algebra plan's write does: it is conditional on the state the plan read.
+- A command that derives its write from the document sends one update the server evaluates against
+  the document as it is then, instead of reading it first: `add xhtml-block` and `add object-block`
+  are one `PATCH` that appends the block at the next free position (`rdf:_N` after the highest the
+  document has), so two blocks added at once never take one position. `import csv|rdf` uploads the
+  file, then writes the query and the import together, and `admin ontologies import --source` writes
+  the vocabulary and the constructors derived from it together; `--file` replaces the namespace
+  document only if it is still the one read.
+- A resource added to a document is named with `--uri`, a reference resolved against the document (`#rows`, or an
+  absolute URI), or `--fragment`, a name in it (`rows` is `#rows`, never a sibling of the document); not both. With
+  neither it is a blank node. Web-Algebra's operations take the same, as `<uri>` and `<fragment>`.
+- `post` appends to a document that exists; it never creates one (`404`). `delete` of a document
+  that is already gone succeeds, saying so on stderr, so a re-run converges.
 - `post`/`put` read RDF from an optional `FILE` argument, recognizing the syntax from its
   extension (`ldh put "$LDH_BASE" root.ttl`), or from stdin, where `-t/--content-type` is
   required since a stream carries no name; either way relative URIs resolve against the target

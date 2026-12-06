@@ -57,7 +57,7 @@ echo "$ntriples"
 
 expected="<http://spinrdf.org/spin#violationRoot> <${END_USER_BASE_URL}#select-children>"
 echo "DEBUG: Expected present: $expected"
-if ! echo "$ntriples" | grep -qF "$expected"; then
+if ! grep -qF "$expected" <<< "$ntriples"; then
     echo "DEBUG: Violation root missing!"
     exit 1
 fi
@@ -66,7 +66,7 @@ fi
 
 expected="<${END_USER_BASE_URL}#select-children> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://w3id.org/atomgraph/linkeddatahub#Object>"
 echo "DEBUG: Expected present: $expected"
-if ! echo "$ntriples" | grep -qF "$expected"; then
+if ! grep -qF "$expected" <<< "$ntriples"; then
     echo "DEBUG: Violating resource description missing!"
     exit 1
 fi
@@ -75,7 +75,7 @@ fi
 
 expected="<https://w3id.org/atomgraph/linkeddatahub#MissingValue> <http://www.w3.org/2000/01/rdf-schema#label>"
 echo "DEBUG: Expected present: $expected"
-if ! echo "$ntriples" | grep -qF "$expected"; then
+if ! grep -qF "$expected" <<< "$ntriples"; then
     echo "DEBUG: Violation source label missing!"
     exit 1
 fi
@@ -84,14 +84,14 @@ fi
 
 unexpected="<${END_USER_BASE_URL}> <http://purl.org/dc/terms/title> \"Root\""
 echo "DEBUG: Expected absent: $unexpected"
-if echo "$ntriples" | grep -qF "$unexpected"; then
+if grep -qF "$unexpected" <<< "$ntriples"; then
     echo "DEBUG: Document description leaked into the 422 body!"
     exit 1
 fi
 
 unexpected="<http://www.w3.org/1999/02/22-rdf-syntax-ns#_1>"
 echo "DEBUG: Expected absent: $unexpected"
-if echo "$ntriples" | grep -qF "$unexpected"; then
+if grep -qF "$unexpected" <<< "$ntriples"; then
     echo "DEBUG: Document membership triple leaked into the 422 body!"
     exit 1
 fi

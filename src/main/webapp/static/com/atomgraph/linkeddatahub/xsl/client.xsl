@@ -17,6 +17,7 @@
     <!ENTITY acl        "http://www.w3.org/ns/auth/acl#">
     <!ENTITY dh         "https://w3id.org/atomgraph/linkeddatahub/document-hierarchy#">
     <!ENTITY sd         "http://www.w3.org/ns/sparql-service-description#">
+    <!ENTITY void       "http://rdfs.org/ns/void#">
     <!ENTITY sh         "http://www.w3.org/ns/shacl#">
     <!ENTITY sp         "http://spinrdf.org/sp#">
     <!ENTITY dct        "http://purl.org/dc/terms/">
@@ -104,8 +105,8 @@ extension-element-prefixes="ixsl"
     <xsl:param name="ac:contextUri" as="xs:anyURI"/>
     <xsl:param name="lds:origin" select="lds:origin(ldh:request-uri())" as="xs:anyURI"/> <!-- emulates the server-side writer-set param: the shell origin serving static assets, as opposed to the pane-scoped lds:origin() -->
     <xsl:param name="ac:query" select="ldh:query-params()?query" as="xs:string?"/>
-    <xsl:param name="ldh:sparql-parser" select="ixsl:call(ixsl:window(), 'Reflect.construct', [ ixsl:get(ixsl:get(ixsl:window(), '`' || 'SPARQL.js' || '`'), 'Parser'), [] ] )"/>
-    <xsl:param name="ldh:sparql-generator" select="ixsl:call(ixsl:window(), 'Reflect.construct', [ ixsl:get(ixsl:get(ixsl:window(), '`' || 'SPARQL.js' || '`'), 'Generator'), [] ] )"/>
+    <xsl:param name="ldh:sparql-parser" select="ixsl:call(ixsl:window(), 'Reflect.construct', [ ixsl:get(ixsl:get(ixsl:window(), 'LDH_SPARQL'), 'Parser'), [] ] )"/>
+    <xsl:param name="ldh:sparql-generator" select="ixsl:call(ixsl:window(), 'Reflect.construct', [ ixsl:get(ixsl:get(ixsl:window(), 'LDH_SPARQL'), 'Generator'), [] ] )"/>
     <xsl:param name="ldh:page-size" select="20" as="xs:integer"/>
     <!-- RDF triple syntaxes a dropped file may carry, keyed by file extension. Top-level because two
          things read it: the drop handler, which infers the request's Content-Type, and the drop
@@ -254,7 +255,8 @@ WHERE
                 <xsl:call-template name="ldh:DocumentNavigate">
                     <xsl:with-param name="doc-uri" select="if (ac:uri()) then ac:document-uri(ac:uri()) else ac:absolute-path(ldh:request-uri())"/>
                     <xsl:with-param name="fragment" select="ac:fragment-id(ldh:request-uri())"/>
-                    <xsl:with-param name="query-params" select="if (ac:uri()) then map{} else ldh:query-params()"/>
+                    <!-- a proxied page keeps one display parameter of the outer URL: the service whose DESCRIBE it is -->
+                    <xsl:with-param name="query-params" select="if (ac:uri()) then (if (exists(ldh:query-params()?service)) then map{ 'service': ldh:query-params()?service } else map{}) else ldh:query-params()"/>
                     <xsl:with-param name="push-state" select="false()"/>
                     <!-- this is the only flow where a server-rendered document body is already in the DOM, so stamp it here rather than have the shared response handler infer it from page state. Not for proxied URIs: ProxyRequestFilter bypasses rendering and returns the local shell, so no body for the external resource was rendered -->
                     <xsl:with-param name="server-rendered" select="not(ac:uri())"/>
@@ -290,7 +292,6 @@ WHERE
         <xsl:variable name="doc-uri" select="$context('doc-uri')" as="xs:anyURI"/>
         <xsl:variable name="fragment" select="$context('fragment')" as="xs:string?"/>
         <xsl:variable name="query-params" select="if (map:contains($context, 'query-params')) then $context('query-params') else map{}" as="map(xs:string, xs:string*)"/>
-        <xsl:variable name="refresh-content" select="$context('refresh-content')" as="xs:boolean?"/>
         <xsl:variable name="server-rendered" select="$context('server-rendered')" as="xs:boolean?"/>
 
         <xsl:for-each select="$response">
@@ -320,6 +321,12 @@ WHERE
                     <xsl:if test="$endpoint">
                         <ixsl:set-property name="endpoint" select="$endpoint" object="ixsl:get(ixsl:window(), 'LinkedDataHub')"/>
                     </xsl:if>
+                    <!-- the property functions that endpoint supports, one Link each beside it: the search asks a text index where
+                         they name one. Read here, with the endpoint, and stamped on the pane the same way -->
+                    <xsl:variable name="property-features" select="ldh:link-targets(?headers?link, '&sd;propertyFeature')" as="xs:anyURI*"/>
+                    <!-- the dataset that endpoint serves, whose VoID description counts its instances per class: the class list
+                         ranks by it, and counts live where a store links none. Stamped on the pane with the property functions -->
+                    <xsl:variable name="void-dataset" select="ldh:link-targets(?headers?link, '&void;inDataset')[1]" as="xs:anyURI?"/>
                     <!-- store application URI from Link header -->
                     <xsl:variable name="application" select="ldh:link-targets(?headers?link, '&lds;dataspace')[1]" as="xs:anyURI?"/>
                     <xsl:if test="$application">
@@ -357,7 +364,9 @@ WHERE
 
                         <!-- set document title from RDF; look up by the resource URI (with fragment) since SKOS Concepts etc. live at doc/#frag -->
                         <xsl:variable name="resource-uri" select="xs:anyURI($doc-uri || (if ($fragment) then '#' || $fragment else ''))" as="xs:anyURI"/>
-                        <xsl:variable name="label" select="if (exists(key('resources', $resource-uri, $results))) then ac:label(key('resources', $resource-uri, $results)) else string($resource-uri)" as="xs:string"/>
+                        <!-- an answer that names no resource by its address (a DESCRIBE on a service's endpoint) is labelled by the one resource it describes, if it describes one -->
+                        <xsl:variable name="described" select="$results/rdf:RDF/rdf:Description[@rdf:about][not(@rdf:about = preceding-sibling::rdf:Description/@rdf:about)]" as="element()*"/>
+                        <xsl:variable name="label" select="if (exists(key('resources', $resource-uri, $results))) then ac:label(key('resources', $resource-uri, $results)) else if (count($described) = 1) then ac:label($described) else string($resource-uri)" as="xs:string"/>
 
                         <!-- align title and URL with the mode detected from the RDF document -->
                         <xsl:call-template name="ldh:SetDocumentState">
@@ -393,12 +402,15 @@ WHERE
                                 <xsl:variable name="old-about" select="string($reuse-pane/div[contains-token(@class, 'document-body')]/@about)" as="xs:string"/>
 
                                 <!-- on the initial load the server already rendered this body: keep it instead of re-rendering over it. The client SEF carries no package stylesheet imports (SEF is generated at build time), so re-rendering silently drops every rule a package stylesheet contributed to the server's rendering. ldh:RenderTab below still runs, so the content-block factories populate the pane as usual -->
-                                <xsl:if test="not($server-rendered and $old-about = string($doc-uri))">
+                                <!-- unless the page was opened from a service that describes what it names (the service display parameter): the
+                                     server knows no service, so its links go to documents, and the client draws them again -->
+                                <xsl:if test="not($server-rendered and $old-about = string($doc-uri) and empty($context('service')))">
                                     <xsl:for-each select="$reuse-pane/div[contains-token(@class, 'document-body')]">
                                         <xsl:result-document href="?." method="ixsl:replace-element">
                                             <xsl:apply-templates select="$render-results/*" mode="ldh:DocumentBody">
                                                 <xsl:with-param name="mode" select="$mode"/>
                                                 <xsl:with-param name="about" select="$doc-uri"/>
+                                                <xsl:with-param name="service" select="$context('service')" tunnel="yes"/>
                                                 <xsl:with-param name="object-metadata" select="$context('object-metadata')" tunnel="yes"/>
                                                 <xsl:with-param name="property-metadata" select="$context('property-metadata')" tunnel="yes"/>
                                                 <xsl:with-param name="diff-added-keys" select="$diff-added-keys" tunnel="yes"/>
@@ -413,6 +425,17 @@ WHERE
                                 <xsl:for-each select="$reuse-pane">
                                     <ixsl:set-attribute name="data-acl-modes" select="string-join($acl-modes, ' ')" object="."/>
                                     <ixsl:set-attribute name="data-mode" select="string($mode)" object="."/>
+                                    <!-- the server-rendered pane learns its endpoint's property functions here, from the response that
+                                         the client fetched for it: the server stamps the endpoint alone -->
+                                    <ixsl:set-attribute name="data-property-features" select="string-join($property-features, ' ')" object="."/>
+                                    <xsl:choose>
+                                        <xsl:when test="$void-dataset">
+                                            <ixsl:set-attribute name="data-void-dataset" select="string($void-dataset)" object="."/>
+                                        </xsl:when>
+                                        <xsl:otherwise>
+                                            <ixsl:remove-attribute name="data-void-dataset" object="."/>
+                                        </xsl:otherwise>
+                                    </xsl:choose>
                                 </xsl:for-each>
 
                                 <!-- sync the corresponding tab <li> to the new doc URI; data-uri keys downstream lookups -->
@@ -439,9 +462,12 @@ WHERE
                                         <xsl:with-param name="mode" select="$mode"/>
                                         <xsl:with-param name="base" select="$tab-base"/>
                                         <xsl:with-param name="endpoint" select="$endpoint"/>
+                                        <xsl:with-param name="property-features" select="$property-features"/>
+                                        <xsl:with-param name="void-dataset" select="$void-dataset"/>
                                         <xsl:with-param name="application" select="$application"/>
                                         <xsl:with-param name="acl-modes" select="$acl-modes"/>
                                         <xsl:with-param name="about" select="$doc-uri"/>
+                                        <xsl:with-param name="service" select="$context('service')" tunnel="yes"/>
                                         <xsl:with-param name="object-metadata" select="$context('object-metadata')" tunnel="yes"/>
                                         <xsl:with-param name="property-metadata" select="$context('property-metadata')" tunnel="yes"/>
                                         <xsl:with-param name="diff-added-keys" select="$diff-added-keys" tunnel="yes"/>
@@ -493,7 +519,6 @@ WHERE
                             <xsl:with-param name="fragment" select="($fragment, $new-block[starts-with(., $doc-uri || '#')]!substring-after(., '#'))[1]"/>
                             <xsl:with-param name="mode" select="$mode"/>
                             <xsl:with-param name="response" select="$response"/>
-                            <xsl:with-param name="refresh-content" select="$refresh-content"/>
                         </xsl:call-template>
 
                         <!-- a ?diff= whose compared version could not be read renders this version alone, which would read as nothing having changed -->
@@ -643,7 +668,6 @@ WHERE
                         <xsl:with-param name="fragment" select="$fragment"/>
                         <xsl:with-param name="mode" select="$mode"/>
                         <xsl:with-param name="response" select="$response"/>
-                        <xsl:with-param name="refresh-content" select="$refresh-content"/>
                     </xsl:call-template>
                 </xsl:otherwise>
             </xsl:choose>
@@ -745,7 +769,6 @@ WHERE
         <xsl:param name="tab-list-item" select="id('tab-bar-list', ixsl:page())/li[ixsl:get(., 'dataset.uri') = $doc-uri]" as="element()?"/>
         <xsl:param name="mode" as="xs:anyURI"/>
         <xsl:param name="response" as="map(*)"/>
-        <xsl:param name="refresh-content" select="()" as="xs:boolean?"/>
 
         <!-- activate tab list item, or show pane directly for local docs (no tab bar item) -->
         <xsl:choose>
@@ -768,15 +791,10 @@ WHERE
             <xsl:with-param name="href" select="ldh:href($doc-uri, ldh:build-query($mode), $fragment)"/>
         </xsl:call-template>
 
-        <!-- fire factories for top-level content blocks in the rendered pane -->
+        <!-- fire factories for top-level content blocks in the rendered pane; taken one by one rather than joined
+             (ldh:hydrate), since the fragment scroll below counts each down -->
         <xsl:variable name="content-body" select="id($pane-id, ixsl:page())/div[contains-token(@class, 'document-body')]/div[contains-token(@class, 'content-body')]" as="element()?"/>
-        <xsl:variable name="factories" as="(function(item()?) as item()*)*">
-            <xsl:for-each select="$content-body/div">
-                <xsl:apply-templates select="." mode="ldh:RenderRow">
-                    <xsl:with-param name="refresh-content" select="$refresh-content"/>
-                </xsl:apply-templates>
-            </xsl:for-each>
-        </xsl:variable>
+        <xsl:variable name="factories" select="ldh:hydration-jobs($content-body/div)" as="(function(item()?) as item()*)*"/>
         <xsl:choose>
             <!-- a fragment scroll cannot run until the blocks hydrate (their async loads shift the layout under it): chain each factory so ldh:block-hydrated counts them down and scrolls on the last one -->
             <xsl:when test="$fragment and exists($factories)">
@@ -1047,7 +1065,6 @@ WHERE
         <xsl:param name="doc-uri" as="xs:anyURI"/>
         <xsl:param name="fragment" as="xs:string?"/>
         <xsl:param name="query-params" select="map{}" as="map(xs:string, xs:string*)"/>
-        <xsl:param name="refresh-content" as="xs:boolean?"/>
         <xsl:param name="server-rendered" select="false()" as="xs:boolean"/>
         <xsl:param name="controller" select="ixsl:get(ixsl:get(ixsl:window(), 'LinkedDataHub'), 'saxonController')"/>
         <!-- see ldh:DocumentNavigate -->
@@ -1056,6 +1073,9 @@ WHERE
         <xsl:variable name="representation-params" select="ldh:representation-params($query-params)" as="map(xs:string, xs:string*)"/>
         <!-- ?diff= is display state (like ?mode=): the compared version is fetched client-side, the param never reaches the server but must survive into ldh:PushState -->
         <xsl:variable name="diff-version" select="if (map:contains($query-params, 'diff')) then $query-params('diff')[1] else ()" as="xs:string?"/>
+        <!-- ?service= is display state too: the service whose DESCRIBE this page is (ldh:resource-href). Its description is
+             loaded with the document, and the page links what it names the way that service says -->
+        <xsl:variable name="service-uri" select="if (map:contains($query-params, 'service')) then xs:anyURI($query-params('service')[1]) else ()" as="xs:anyURI?"/>
         <!-- if the URI is external, dereference it through the proxy -->
         <!-- HTTP requests carry no fragment (protocol-level) -->
         <xsl:variable name="request-uri" select="ldh:href($doc-uri, $representation-params, ())" as="xs:anyURI"/>
@@ -1070,8 +1090,7 @@ WHERE
               'request': $request,
               'doc-uri': $doc-uri,
               'fragment': $fragment,
-              'query-params': map:merge(($representation-params, if (exists($diff-version)) then map{ 'diff': $diff-version } else map{})),
-              'refresh-content': $refresh-content,
+              'query-params': map:merge(($representation-params, if (exists($diff-version)) then map{ 'diff': $diff-version } else map{}, if (exists($service-uri)) then map{ 'service': string($service-uri) } else map{})),
               'server-rendered': $server-rendered,
               'endpoint': sd:endpoint()
             },
@@ -1081,6 +1100,7 @@ WHERE
         <ixsl:promise select="ixsl:http-request($context('request'), $controller) =>
             ixsl:then(ldh:rethread-response($context, ?)) =>
             ixsl:then(ldh:handle-response#1) =>
+            ixsl:then(ldh:load-service(?, $service-uri)) =>
             ixsl:then(ldh:load-diff-version#1) =>
             ixsl:then(ldh:fire-load-set-parallel(?, [
               [ ldh:load-object-metadata#1,   'metadata-request',          'metadata-response',          ldh:set-object-metadata#1 ],

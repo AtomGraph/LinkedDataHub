@@ -71,7 +71,7 @@ the model.
 | `Records`, `recordOne`, `record`, `respondR` | `UploadRecords.record`, as `commitFiles` calls it with the request's document |
 | `describe` | web.xml `fileQuery` (`DESCRIBE $this`), as `Item.describe()` runs it |
 | `uploadContext` | web.xml `documentContextQuery`: the `acl:accessTo` branch and the `nfo:FileDataObject` one |
-| `uploadReadable` | `AuthorizationFilter.authorize`, then `authorizeUpload` for a read that the upload's own context does not grant |
+| `uploadReadable` | `Authorizer.authorize`, as `AuthorizationFilter` calls it, then `authorizeUpload` for a read that the upload's own context does not grant |
 | `serve`, `addressTag`, `recordedFormat` | `Item.getResponseBuilder`, `Item.getEntityTag`, `Item.getMediaType` |
 | `describedTag`, `describedFormat` | `Item.getEntityTag` and `Item.getMediaType` before this model: `getRequiredProperty(FOAF.sha1)`, `getPropertyResourceValue(DCTerms.format)` |
 | `select`, `Spec` | `ByteRange.parse` |
@@ -79,6 +79,10 @@ the model.
 Of `DocumentHierarchyGraphStoreImpl` the model takes the staging and commit of files alone. What `patch()` checks of
 a document's graph (its types, containment and ownership) is `formal/http`'s, and a change there leaves this model as
 it stands: the document-only type rule of `patch()` is one such change.
+
+The decision `uploadReadable` transcribes moved from `AuthorizationFilter` into `Authorizer` when the SPARQL endpoint
+started answering from the graphs an agent may read (#570), unchanged: the ACL query never read the `$this` binding
+`AuthorizationParams` dropped then, and what the same change added to `documentContextQuery` is a comment.
 
 ## Results
 
@@ -144,6 +148,8 @@ workflow diffs that copy against the model's output.
 
 ## Not modelled
 
+- The store's failures: the model's store always answers. When it answers the authorization filter's or the graph
+  store's lookups with an error instead, the request answers `502`, or `504` on a read timeout.
 - The bytes' media type as a browser would sniff it, and `Content-Disposition`.
 - Staging itself: the multipart parsing, the request size limit, and the renaming of the file's resource to its
   digest's URI, which `stageFiles` does before the write is checked.
@@ -152,3 +158,8 @@ workflow diffs that copy against the model's output.
 - `HEAD`, which answers as the 200 a GET without `Range` would, and the front servers' caching.
 - The authorization decision itself, which `formal/acl` models over documents; `uploadReadable` takes its answer for
   the upload's own context and for each recorded document as given.
+- Mounts: `AuthorizationFilter` decides a request for a mounted URI as any other, and the graph store refuses to create
+  a document under a mount point; neither reads nor writes an upload.
+- Class statistics: `AuthorizationFilter` decides a request for the dataset description (`.well-known/void`) as one
+  for the SPARQL endpoint, and the graph store updates the class counts after a write; neither reads nor writes an
+  upload.

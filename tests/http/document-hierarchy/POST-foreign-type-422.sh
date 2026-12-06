@@ -50,7 +50,7 @@ types=$(echo "$item_ntriples" | grep -E "^<${item}> <http://www.w3.org/1999/02/2
 echo "DEBUG: Expected types: <${item}> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://w3id.org/atomgraph/linkeddatahub/document-hierarchy#Item> ."
 echo "DEBUG: Got types: $types"
 [ "$types" = "<${item}> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://w3id.org/atomgraph/linkeddatahub/document-hierarchy#Item> ." ] || exit 1
-if echo "$item_ntriples" | grep -q "refused payload"; then
+if grep -q "refused payload" <<< "$item_ntriples"; then
     echo "DEBUG: the refused payload was appended"
     exit 1
 fi

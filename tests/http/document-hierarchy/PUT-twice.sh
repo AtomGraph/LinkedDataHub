@@ -62,6 +62,6 @@ response=$(curl -k -f -s -G \
   "$END_USER_BASE_URL" \
 | tr -d '\n')
 
-if echo "$response" | grep -q '"old object"'; then
+if grep -q '"old object"' <<< "$response"; then
   exit 1
 fi

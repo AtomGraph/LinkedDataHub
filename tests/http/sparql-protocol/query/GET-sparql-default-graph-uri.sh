@@ -39,10 +39,10 @@ result=$(curl -k -f -s -G \
 
 # the scoped graph's title is visible
 
-echo "$result" | grep -q "Graph scope one"
+grep -q "Graph scope one" <<< "$result"
 
 # the other document's graph is invisible
 
-if echo "$result" | grep -q "Graph scope two"; then
+if grep -q "Graph scope two" <<< "$result"; then
     exit 1
 fi

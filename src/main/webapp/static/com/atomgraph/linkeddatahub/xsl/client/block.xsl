@@ -130,11 +130,16 @@ exclude-result-prefixes="#all"
     <!-- combined forward + inverse view-block lookup; substitutes VALUES ?type { ... } from the resource's rdf:types.
          Besides ?block, binds the attachment ?property, the ?inverse direction flag, the ?forClass to construct
          (property range for forward views, domain for inverse ones) and the view's ldh:showWhenEmpty.
+         A domain or range that is a class expression of owl:unionOf names each of its member classes: a property that
+         points at "a source or a service" gets its views on the pages of both. ?forClass is a named class or nothing,
+         as a blank node class cannot be constructed.
          No container: where a view creates into is a property of its results rather than of its declaration,
          so it is determined per view by ldh:ViewContainer in block/view.xsl. -->
     <xsl:variable name="ldh:ontology-view-query" as="xs:string">
         <![CDATA[
             PREFIX  rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+            PREFIX  rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+            PREFIX  owl:  <http://www.w3.org/2002/07/owl#>
             PREFIX  ldh:  <https://w3id.org/atomgraph/linkeddatahub#>
 
             SELECT DISTINCT ?block ?property ?inverse ?forClass ?showWhenEmpty
@@ -144,11 +149,16 @@ exclude-result-prefixes="#all"
                   { ?property  rdfs:domain  ?type }
                 UNION
                   { ?property  rdfs:subPropertyOf+/rdfs:domain  ?type }
+                UNION
+                  { ?property  rdfs:subPropertyOf*/rdfs:domain/owl:unionOf/rdf:rest*/rdf:first  ?type }
                 BIND(false AS ?inverse)
                 OPTIONAL {
                     { ?property  rdfs:range  ?forClass }
                   UNION
                     { ?property  rdfs:subPropertyOf+/rdfs:range  ?forClass }
+                  UNION
+                    { ?property  rdfs:subPropertyOf*/rdfs:range/owl:unionOf/rdf:rest*/rdf:first  ?forClass }
+                  FILTER isIRI(?forClass)
                 }
               }
               UNION
@@ -157,11 +167,16 @@ exclude-result-prefixes="#all"
                   { ?property  rdfs:range  ?type }
                 UNION
                   { ?property  rdfs:subPropertyOf+/rdfs:range  ?type }
+                UNION
+                  { ?property  rdfs:subPropertyOf*/rdfs:range/owl:unionOf/rdf:rest*/rdf:first  ?type }
                 BIND(true AS ?inverse)
                 OPTIONAL {
                     { ?property  rdfs:domain  ?forClass }
                   UNION
                     { ?property  rdfs:subPropertyOf+/rdfs:domain  ?forClass }
+                  UNION
+                    { ?property  rdfs:subPropertyOf*/rdfs:domain/owl:unionOf/rdf:rest*/rdf:first  ?forClass }
+                  FILTER isIRI(?forClass)
                 }
               }
               OPTIONAL { ?block  ldh:showWhenEmpty  ?showWhenEmpty }
@@ -186,14 +201,37 @@ exclude-result-prefixes="#all"
         <xsl:sequence select="($element/ancestor::div[contains-token(@class, 'ldh-obj-value')][1], $element)[1]/ancestor::div[contains-token(@class, 'block')][@about][1]"/>
     </xsl:function>
 
+    <!-- the jobs rendered elements bring once they are on the page, as factories: the ldh:Hydrate walk asks every element
+         what its ldh:HydrationHook rules schedule, and an element may bring none, one or several (a typed resource's row
+         brings its views and, where the dataspace has an executor, its actions). The only place the walk is applied, so
+         that no caller assumes how many jobs come back. A rule reads what it needs off the element and the page, never
+         from the caller: what a caller knows and the page does not yet say, it renders first (the query block's view
+         tab writes the view's RDFa and its footer into the results container, then hydrates that) -->
+    <xsl:function name="ldh:hydration-jobs" as="(function(item()?) as item()*)*">
+        <xsl:param name="elements" as="element()*"/>
+
+        <xsl:apply-templates select="$elements" mode="ldh:Hydrate"/>
+    </xsl:function>
+
+    <!-- starts every job the elements bring, joined into one promise; called inside a promise chain or ixsl:promise, which
+         gives ixsl:http-request the active promise it requires. The jobs are independent, each writing its own part of
+         the page, so the join is ixsl:all: it rejects with the first failing job's own error for the caller to report, and
+         the other jobs run on regardless. No jobs resolves at once -->
+    <xsl:function name="ldh:hydrate" as="item()" ixsl:updating="yes">
+        <xsl:param name="elements" as="element()*"/>
+
+        <xsl:sequence select="ixsl:all(array { for $job in ldh:hydration-jobs($elements) return $job(()) })"/>
+    </xsl:function>
+
     <!-- TEMPLATES -->
 
-    <!-- render row -->
+    <!-- hydrate -->
 
-    <!-- work to schedule for one rendered row, as FACTORIES rather than work: the ldh:RenderRow walk
-         below applies this mode to every element it visits, collects what comes back inside a
-         non-updating binding and invokes the factories later inside ixsl:promise, which is also what
-         gives ixsl:http-request the active promise it requires.
+    <!-- work to schedule for one rendered element, as FACTORIES rather than work: the ldh:Hydrate walk
+         below applies this mode to every element it visits, and ldh:hydrate (above) invokes the factories
+         it collects inside the caller's promise, which is also what gives ixsl:http-request the active
+         promise it requires. A rule takes no parameters from its caller: it reads what it needs off the
+         element and the page, and a caller renders what a rule needs before it hydrates.
 
          The walk only ever descends; this mode is what it asks at each node. So a rule here can add
          work for a node and can never take the node's subtree out of the walk, which is exactly the
@@ -202,20 +240,20 @@ exclude-result-prefixes="#all"
          Sealed: a factory is control flow, and a package has none (it has no ixsl: at all, see
          hooks.xsl). A package's tree asks for its reveal with data instead (data-tree-reveal,
          client/tree.xsl), and the platform contributes the factory. -->
-    <xsl:mode name="ldh:RowHook" on-no-match="deep-skip"/>
+    <xsl:mode name="ldh:HydrationHook" on-no-match="deep-skip"/>
 
-    <!-- the walk over rendered rows: it descends through every element and asks ldh:RowHook what to
+    <!-- the walk over rendered elements: it descends through every element and asks ldh:HydrationHook what to
          schedule for each one, contributing nothing itself - the platform's own view injection is a
          hook rule like the others. Splitting the two is what makes a hook safe: a rule that wins in
-         ldh:RowHook adds work for its node and cannot take the node's subtree out of the walk, which
-         a rule winning HERE would. -->
-    <xsl:template match="*" mode="ldh:RenderRow" as="(function(item()?) as map(*))*">
-        <xsl:apply-templates select="." mode="ldh:RowHook"/>
+         ldh:HydrationHook adds work for its node and cannot take the node's subtree out of the walk, which
+         a rule winning HERE would -->
+    <xsl:template match="*" mode="ldh:Hydrate" as="(function(item()?) as map(*))*">
+        <xsl:apply-templates select="." mode="ldh:HydrationHook"/>
 
         <xsl:apply-templates mode="#current"/>
     </xsl:template>
 
-    <xsl:template match="text()" mode="ldh:RenderRow" as="(function(item()?) as map(*))*"/>
+    <xsl:template match="text()" mode="ldh:Hydrate" as="(function(item()?) as map(*))*"/>
 
     <!-- ontology-driven view blocks for any row wrapper produced by resource.xsl - outer
          div.ldh-block-row[@about] whose div.row-main child contains the inner typed resource block
@@ -224,7 +262,7 @@ exclude-result-prefixes="#all"
          Typed-block rows (Object/View/Query/Chart) are excluded automatically: their card carries no
          @typeof (the typeof rides the inner .block-row container), so the inner [@typeof] predicate
          excludes them. -->
-    <xsl:template match="child::div[contains-token(@class, 'ldh-block-row')][@about][child::div[contains-token(@class, 'row-main')]/div[contains-token(@class, 'block')][@typeof]]" mode="ldh:RowHook" as="(function(item()?) as map(*))*">
+    <xsl:template match="child::div[contains-token(@class, 'ldh-block-row')][@about][child::div[contains-token(@class, 'row-main')]/div[contains-token(@class, 'block')][@typeof]]" mode="ldh:HydrationHook" as="(function(item()?) as map(*))*">
         <xsl:variable name="block" select="child::div[contains-token(@class, 'row-main')]/div[contains-token(@class, 'block')][@typeof]" as="element()"/>
         <xsl:variable name="typeof-uris" select="tokenize($block/@typeof, ' ') ! xs:anyURI(.)" as="xs:anyURI*"/>
         <xsl:variable name="values-clause" select="' VALUES ?type { ' || string-join(for $t in $typeof-uris return '&lt;' || $t || '&gt;', ' ') || ' }'" as="xs:string"/>
@@ -520,11 +558,7 @@ exclude-result-prefixes="#all"
         <xsl:variable name="sequence-number" select="count($block/preceding-sibling::div[@about]) + 1" as="xs:integer"/>
         <xsl:variable name="sequence-property" select="xs:anyURI('&rdf;_' || $sequence-number)" as="xs:anyURI"/>
         <xsl:variable name="sequence-triple" as="element()">
-            <json:map>
-                <json:string key="subject"><xsl:sequence select="ac:absolute-path(ldh:base-uri(.))"/></json:string>
-                <json:string key="predicate"><xsl:sequence select="$sequence-property"/></json:string>
-                <json:string key="object"><xsl:sequence select="$block-uri"/></json:string>
-            </json:map>
+            <xsl:sequence select="ldh:triple-node(ldh:typed-term-node('namedNode', string(ac:absolute-path(ldh:base-uri(.))), ()), ldh:typed-term-node('namedNode', string($sequence-property), ()), ldh:typed-term-node('namedNode', string($block-uri), ()))"/>
         </xsl:variable>
         
         <xsl:next-match>
@@ -793,7 +827,7 @@ exclude-result-prefixes="#all"
 
     <!-- BLOCK CREATION -->
 
-    <!-- Creates a block of $forClass after $block, reusing the document-level create-instance chain from
+    <!-- Creates a block of $for-class after $block, reusing the document-level create-instance chain from
          form.xsl wholesale: the class's SPIN constructor is fetched and instantiated exactly as it is for
          the action-bar Create button, so a chart or view picks up ldh:TitleConstructor and
          ldh:DescriptionConstructor (def.ttl) rather than hand-rolling a dct:title slot. The only thing this
@@ -804,7 +838,7 @@ exclude-result-prefixes="#all"
     <xsl:template name="ldh:CreateBlock">
         <xsl:context-item as="element()" use="required"/>
         <xsl:param name="block" as="element()"/> <!-- the block the new one is inserted after -->
-        <xsl:param name="forClass" as="xs:anyURI"/>
+        <xsl:param name="for-class" as="xs:anyURI"/>
         <xsl:param name="properties" as="element()*"/> <!-- RDF/XML property elements for the new instance -->
 
         <xsl:sequence select="ldh:busy-cursor()"/>
@@ -819,7 +853,7 @@ exclude-result-prefixes="#all"
 
         <xsl:variable name="context" as="map(*)" select="map{
             'method': 'post',
-            'forClass': $forClass,
+            'for-class': $for-class,
             'doc-uri': $doc-uri,
             'base-uri': $doc-uri,
             'this': xs:anyURI($doc-uri || '#' || $id),
@@ -853,7 +887,7 @@ exclude-result-prefixes="#all"
             on-failure="ldh:promise-failure(($anchor//div[contains-token(@class, 'main')])[1], 'form-not-loaded', ?)"/>
     </xsl:template>
 
-    <!-- folds context('properties') into the constructor prototype for context('forClass'), between the
+    <!-- folds context('properties') into the constructor prototype for context('for-class'), between the
          constructor fetch and its instantiation, so the added triples go through ldh:SetResourceID with
          the rest and end up on the same subject -->
     <xsl:function name="ldh:add-constructed-properties" as="map(*)" ixsl:updating="yes">
@@ -868,7 +902,7 @@ exclude-result-prefixes="#all"
                 <xsl:variable name="constructed-doc" as="document-node()">
                     <xsl:document>
                         <xsl:apply-templates select="$context('constructed-doc')" mode="ldh:AddConstructedProperties">
-                            <xsl:with-param name="forClass" select="$context('forClass')" tunnel="yes"/>
+                            <xsl:with-param name="for-class" select="$context('for-class')" tunnel="yes"/>
                             <xsl:with-param name="properties" select="$properties" tunnel="yes"/>
                         </xsl:apply-templates>
                     </xsl:document>
@@ -886,7 +920,7 @@ exclude-result-prefixes="#all"
         </xsl:copy>
     </xsl:template>
 
-    <!-- The prototype carries rdf:type $forClass; the tunnelled class cannot go in the match pattern, hence
+    <!-- The prototype carries rdf:type $for-class; the tunnelled class cannot go in the match pattern, hence
          the test inside. A caller's value takes over the constructor's slot for the same predicate rather
          than being appended beside it - the row form renders one control per slot, so appending shows the
          predicate twice, once empty. Predicates the caller says nothing about keep their constructor slot,
@@ -895,11 +929,11 @@ exclude-result-prefixes="#all"
          (a blank node carrying nothing but rdf:type) declares that predicate's range, so a literal value
          inherits the marker's datatype. Nothing here knows which predicates it is handling. -->
     <xsl:template match="rdf:Description[rdf:type/@rdf:resource]" mode="ldh:AddConstructedProperties" priority="1">
-        <xsl:param name="forClass" as="xs:anyURI" tunnel="yes"/>
+        <xsl:param name="for-class" as="xs:anyURI" tunnel="yes"/>
         <xsl:param name="properties" as="element()*" tunnel="yes"/>
 
         <xsl:choose>
-            <xsl:when test="rdf:type/@rdf:resource = $forClass">
+            <xsl:when test="rdf:type/@rdf:resource = $for-class">
                 <xsl:variable name="prototype" select="." as="element()"/>
                 <!-- A property the caller left blank carries no value to hand over, so it does not displace
                      anything: the constructor's slot stays and renders as the empty control it is for. Taking
@@ -1128,7 +1162,7 @@ exclude-result-prefixes="#all"
         <xsl:sequence select="map:merge(($context, map{ 'container-acl-modes': $acl-modes }))"/>
     </xsl:function>
 
-    <!-- append the rendered view block into the wrapper's .span12 alongside the typed resource block, stamp the inline-creation metadata as data-* attributes, hydrate via existing ldh:RenderRow chain -->
+    <!-- append the rendered view block into the wrapper's .span12 alongside the typed resource block, stamp the inline-creation metadata as data-* attributes, hydrate via existing ldh:Hydrate chain -->
     <xsl:function name="ldh:ontology-view-insert" as="item()*" ixsl:updating="yes">
         <xsl:param name="context" as="map(*)"/>
         <xsl:variable name="response" select="$context('response')" as="map(*)"/>
@@ -1148,7 +1182,7 @@ exclude-result-prefixes="#all"
                     <xsl:when test="exists($view-resource)">
                         <!-- the block is derived, not stored: re-deriving it on the next load has to reproduce the same
                              subject URI, so the fragment is a function of what identifies the block - the host resource
-                             and the view attached to it. Both are needed: ldh:RenderRow visits every wrapper, so a
+                             and the view attached to it. Both are needed: ldh:Hydrate visits every wrapper, so a
                              container listing injects the same view under each of its children, and the view URI alone
                              would give them all one @about. A space separates the two because a URI cannot contain one -->
                         <xsl:variable name="id" select="'id' || ldh:hash-code($container/@about || ' ' || $view-uri)" as="xs:string"/>
@@ -1181,7 +1215,7 @@ exclude-result-prefixes="#all"
                             </xsl:result-document>
                         </xsl:for-each>
 
-                        <!-- hydrate the freshly-injected wrapper via the existing view.xsl:62 RenderRow handler.
+                        <!-- hydrate the freshly-injected wrapper through the view hook in client/block/view.xsl.
                              Addressed by @id, not by position: a resource carrying several ontology views has one
                              of these chains per view running concurrently under the ixsl:all fan-out, and $id is
                              already unique per host-and-view -->
@@ -1204,13 +1238,9 @@ exclude-result-prefixes="#all"
                                     </xsl:if>
                                 </xsl:for-each>
 
-                                <xsl:variable name="factories" as="(function(item()?) as item()*)*">
-                                    <xsl:apply-templates select="$injected" mode="ldh:RenderRow"/>
-                                </xsl:variable>
-
                                 <!-- joined rather than fired: the block's own view results are what give it its height, and
                                      the deferred fragment scroll upstream would otherwise land on a block that then grows under it -->
-                                <xsl:sequence select="ixsl:all(array { for $factory in $factories return $factory(()) }) => ixsl:then(ldh:ontology-views-inserted($context, ?))"/>
+                                <xsl:sequence select="ldh:hydrate($injected) => ixsl:then(ldh:ontology-views-inserted($context, ?))"/>
                             </xsl:when>
                             <xsl:otherwise>
                                 <xsl:sequence select="$context"/>

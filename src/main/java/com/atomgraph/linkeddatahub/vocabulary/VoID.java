@@ -70,4 +70,13 @@ public class VoID {
     /** Class property */
     public static final Property _class = m_model.createObjectProperty( NS + "class" );
 
+    /** Class partition property */
+    public static final Property classPartition = m_model.createObjectProperty( NS + "classPartition" );
+
+    /** Entities property */
+    public static final Property entities = m_model.createDataProperty( NS + "entities" );
+
+    /** SPARQL endpoint property */
+    public static final Property sparqlEndpoint = m_model.createObjectProperty( NS + "sparqlEndpoint" );
+
 }

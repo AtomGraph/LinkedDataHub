@@ -55,10 +55,10 @@ body=$(curl -k -f -s -G \
   -H "Accept: application/n-triples" \
   "$END_USER_BASE_URL")
 
-echo "$body" | grep -qF "<${END_USER_BASE_URL}> <http://purl.org/dc/terms/title> \"Chained\""
-echo "$body" | grep -qF "<${END_USER_BASE_URL}> <http://www.w3.org/1999/02/22-rdf-syntax-ns#_2> <${END_USER_BASE_URL}#chained>"
+grep -qF "<${END_USER_BASE_URL}> <http://purl.org/dc/terms/title> \"Chained\"" <<< "$body"
+grep -qF "<${END_USER_BASE_URL}> <http://www.w3.org/1999/02/22-rdf-syntax-ns#_2> <${END_USER_BASE_URL}#chained>" <<< "$body"
 
-if echo "$body" | grep -qF "removed by the next operation"; then
+if grep -qF "removed by the next operation" <<< "$body"; then
     echo "FAIL: the third operation did not see the second's result"
     exit 1
 fi
