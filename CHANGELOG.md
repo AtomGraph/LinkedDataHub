@@ -1,19 +1,5 @@
-## [6.7.0] - 2026-12-04
-### Migration
-- A context that declares an `lds:Dataset` (`lds:prefix`, `lds:backendProxy`) declares an `lds:Mount` instead (`lds:mountPoint`, `lds:target`) and grants access to its mount point (or, beneath a subtree mount point, to each URI): a mounted request is now authorized
-- A deployment with its own compose file adds the `class-stats` service and makes `fuseki` depend on it (`docker-compose.yml`), with the `platform/class-stats.sh` and `platform/class-stats.ru` it mounts, so its stores are counted before they open
-- A Maven project that depends on `com.atomgraph:linkeddatahub` with `<classifier>classes</classifier>` drops the classifier, and one that overlays its WAR (`<type>war</type>`) builds on the `atomgraph/linkeddatahub` image instead
-
-### Security
-- A query through `/sparql` reads only the graphs the agent may read, each checked as its document's `GET` is (#570); `GRAPH <urn:x-arq:UnionGraph>` answers `400`
-- An anonymous `/sparql` result cached by the frontend is evicted when an authorization changes, as a document is
-
+## [Unreleased]
 ### Added
-- A service whose results name resources without documents says `ldh:dereferenceable false`: a view or query block over it links each resource to a `DESCRIBE` of it on the service's endpoint, carrying the service as the `service` display parameter, and the page that opens links what it shows the same way
-- `ldh add generic-service --not-dereferenceable` describes such a service
-- Every rewrite in `client/query-transforms.xsl` is tested on Saxon-JS over queries Traqula parses, comparing the SPARQL it generates; the `JS-tests` workflow runs them with the Traqula bundle's own tests, which no workflow ran before
-- Every dataspace describes its dataset in VoID at `/.well-known/void`, with its instances per class, and links it from every response (`rel=void:inDataset`)
-- The platform keeps the class counts current as documents are written, and recounts a changed store before Fuseki starts and after seeding
 - A package stylesheet is checked against the package contract when the platform copies it, and each breach is logged with its line; nothing is refused yet (`PackageContract`, `PACKAGE-CONTRACT.md`)
 - The contract: templates only in the open modes, names in the package's own namespace, no globals or imports, no `ixsl:` at all, no I/O, no run-time code, no literal ids, `xsl:next-match` in collecting modes
 - The contract's `markup` rule: a package stylesheet writes no element or attribute the page runs, computes no element or attribute name, and neither parses nodes from a string nor copies them from the data
@@ -34,11 +20,6 @@
 - The messaging package (`tests/packages/messaging`): Accept messages (an advertised `ldp:inbox` and an `acl:Append` grant on it), Send message and Reply, delivered by copy through the proxy
 
 ### Changed
-- `lds:Dataset` is replaced by `lds:Mount`: part of the deployment's URI space mapped onto another server's, declared in the context with `lds:mountPoint` and `lds:target`. A mount point ending in `/` maps its subtree (mount point + rest to target + rest), any other exactly its own URI; the query string passes through, and the longest mount point wins. A mounted request is authenticated and authorized like any other request, by its method against its own URI, then forwarded with its headers and body to the target, reached directly; the target's status, headers and entity tag come back, and its body is streamed untouched, with no response length limit. A document is never created under a mount point (`409`). A mounted URI is accepted as a `SERVICE` target and called on the asker's behalf, so the mount's access rule decides. It is no longer a case of the `?uri=` proxy, which ran it ahead of access control and kept the request's whole path
-- The browser parses and generates SPARQL with Traqula instead of SPARQL.js 2.x, and the stylesheets read and rewrite queries in Traqula's AST, with typed terms instead of SPARQL.js's term strings (#429)
-- The drawer's class list loads once per page and ranks classes by the VoID description's counts; where a store links no description it lists ten classes that have instances without counting them, where ranking them by a live count timed out on large dataspaces
-- The `ldh` plugin asks for the certificate password as a sensitive setting and hands it to `ldh` as `LDH_CERT_PASSWORD`
-- A release publishes `com.atomgraph:linkeddatahub` to Maven Central as a jar of its classes, with no WAR and no `-classes` jar, keeping each release within Central's monthly size limit
 - `ldh:ContentColumn` collects: every package's column for a document is placed, and a rule in it ends with `xsl:next-match`
 - `ldh:TreeChildrenLoad` returns the predicates that link a node to its children; the platform builds and runs the query
 - The drawer's document tree descends and activates through the generic tree operations
@@ -52,13 +33,39 @@
 - Confirming an action applies the dry run the dialog showed, where it evaluated the plan again: the document written is the one listed, and a document changed since refuses its write
 
 ### Fixed
+- A typed resource saved in its inline form is drawn again with its property views and, where the dataspace has an executor, its actions menu: the redraw took the row's jobs as one at most, failed on the second the actions menu brought, and drew the row a second time into the element it had replaced. An object block naming such a resource starts both too, where it started neither
+- The query block's View tab renders its results: the view it builds outside the page was started without the block and results container it belongs to, which the walk that starts it dropped
+
+## [6.7.0] - 2026-12-04
+### Migration
+- A context that declares an `lds:Dataset` (`lds:prefix`, `lds:backendProxy`) declares an `lds:Mount` instead (`lds:mountPoint`, `lds:target`) and grants access to its mount point (or, beneath a subtree mount point, to each URI): a mounted request is now authorized
+- A deployment with its own compose file adds the `class-stats` service and makes `fuseki` depend on it (`docker-compose.yml`), with the `platform/class-stats.sh` and `platform/class-stats.ru` it mounts, so its stores are counted before they open
+- A Maven project that depends on `com.atomgraph:linkeddatahub` with `<classifier>classes</classifier>` drops the classifier, and one that overlays its WAR (`<type>war</type>`) builds on the `atomgraph/linkeddatahub` image instead
+
+### Security
+- A query through `/sparql` reads only the graphs the agent may read, each checked as its document's `GET` is (#570); `GRAPH <urn:x-arq:UnionGraph>` answers `400`
+- An anonymous `/sparql` result cached by the frontend is evicted when an authorization changes, as a document is
+
+### Added
+- A service whose results name resources without documents says `ldh:dereferenceable false`: a view or query block over it links each resource to a `DESCRIBE` of it on the service's endpoint, carrying the service as the `service` display parameter, and the page that opens links what it shows the same way
+- `ldh add generic-service --not-dereferenceable` describes such a service
+- Every rewrite in `client/query-transforms.xsl` is tested on Saxon-JS over queries Traqula parses, comparing the SPARQL it generates; the `JS-tests` workflow runs them with the Traqula bundle's own tests, which no workflow ran before
+- Every dataspace describes its dataset in VoID at `/.well-known/void`, with its instances per class, and links it from every response (`rel=void:inDataset`)
+- The platform keeps the class counts current as documents are written, and recounts a changed store before Fuseki starts and after seeding
+
+### Changed
+- `lds:Dataset` is replaced by `lds:Mount`: part of the deployment's URI space mapped onto another server's, declared in the context with `lds:mountPoint` and `lds:target`. A mount point ending in `/` maps its subtree (mount point + rest to target + rest), any other exactly its own URI; the query string passes through, and the longest mount point wins. A mounted request is authenticated and authorized like any other request, by its method against its own URI, then forwarded with its headers and body to the target, reached directly; the target's status, headers and entity tag come back, and its body is streamed untouched, with no response length limit. A document is never created under a mount point (`409`). A mounted URI is accepted as a `SERVICE` target and called on the asker's behalf, so the mount's access rule decides. It is no longer a case of the `?uri=` proxy, which ran it ahead of access control and kept the request's whole path
+- The browser parses and generates SPARQL with Traqula instead of SPARQL.js 2.x, and the stylesheets read and rewrite queries in Traqula's AST, with typed terms instead of SPARQL.js's term strings (#429)
+- The drawer's class list loads once per page and ranks classes by the VoID description's counts; where a store links no description it lists ten classes that have instances without counting them, where ranking them by a live count timed out on large dataspaces
+- The `ldh` plugin asks for the certificate password as a sensitive setting and hands it to `ldh` as `LDH_CERT_PASSWORD`
+- A release publishes `com.atomgraph:linkeddatahub` to Maven Central as a jar of its classes, with no WAR and no `-classes` jar, keeping each release within Central's monthly size limit
+
+### Fixed
 - A view over a grouped query (`GROUP BY`, `HAVING`) shows one total, where it showed "Total results" once per group: the count is taken over the query as a subquery
 - The document tree pages a large container without sorting all its children, which approached the store's query timeout (56 s over 547k children)
 - A drawer section that fails after an earlier failure removed it degrades silently, where it raised a browser alert
 - A triplestore's error answer, such as Fuseki's 503 on a query timeout, yields a 502 (504 on a read timeout), where an unreadable body yielded a 500 (Core 5.1.2 via Web-Client 6.1.3)
 - A page with a query block logs no mixed-content error: the SPARQL editor is YASQE 4 (`@zazuko/yasqe` 4.6.2 via Web-Client 6.1.3), which bundles its prefix list where 1.4 fetched `http://prefix.cc`
-- A typed resource saved in its inline form is drawn again with its property views and, where the dataspace has an executor, its actions menu: the redraw took the row's jobs as one at most, failed on the second the actions menu brought, and drew the row a second time into the element it had replaced. An object block naming such a resource starts both too, where it started neither
-- The query block's View tab renders its results: the view it builds outside the page was started without the block and results container it belongs to, which the walk that starts it dropped
 
 ## [6.6.0] - 2026-12-01
 ### Migration
