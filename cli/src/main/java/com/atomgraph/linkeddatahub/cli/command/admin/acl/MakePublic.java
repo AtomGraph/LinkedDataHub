@@ -45,7 +45,9 @@ public class MakePublic extends BaseCommand
         URI target = URI.create(adminBase + "acl/authorizations/public/");
 
         HttpException.checkWrite(target, getClient().patch(target, Updates.makePublic(base, adminBase))).close();
-        put(getClient(), URI.create(adminBase + "acl/authorizations/public-sparql/"), Acl.publicSparqlPost(URI.create(adminBase + "acl/authorizations/public-sparql/"), base));
+        // the authorization of queries over POST is the same for every dataspace: made once, never replacing one an
+        // administrator has since changed
+        create(getClient(), URI.create(adminBase + "acl/authorizations/public-sparql/"), Acl.publicSparqlPost(URI.create(adminBase + "acl/authorizations/public-sparql/"), base), true);
 
         return 0;
     }

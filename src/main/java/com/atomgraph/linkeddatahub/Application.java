@@ -26,6 +26,8 @@ import com.atomgraph.linkeddatahub.server.util.GraphLocks;
 import com.atomgraph.linkeddatahub.server.util.OntologyRepository;
 import org.apache.jena.riot.RDFParser;
 import com.atomgraph.linkeddatahub.server.mapper.BadGatewayExceptionMapper;
+import com.atomgraph.linkeddatahub.server.mapper.GatewayTimeoutExceptionMapper;
+import com.atomgraph.linkeddatahub.server.mapper.UpstreamResponseExceptionMapper;
 import com.atomgraph.linkeddatahub.server.mapper.HttpHostConnectExceptionMapper;
 import com.atomgraph.linkeddatahub.server.mapper.ResponseContentTooLargeExceptionMapper;
 import com.atomgraph.linkeddatahub.server.mapper.URISyntaxViolationExceptionMapper;
@@ -69,6 +71,7 @@ import com.atomgraph.linkeddatahub.dataspaces.model.AdminDataspace;
 import com.atomgraph.linkeddatahub.model.auth.Agent;
 import com.atomgraph.linkeddatahub.model.CSVImport;
 import com.atomgraph.linkeddatahub.dataspaces.model.EndUserDataspace;
+import com.atomgraph.linkeddatahub.dataspaces.model.impl.MountImpl;
 import com.atomgraph.linkeddatahub.model.Service;
 import com.atomgraph.linkeddatahub.writer.factory.xslt.XsltExecutableSupplier;
 import com.atomgraph.linkeddatahub.writer.factory.XsltExecutableSupplierFactory;
@@ -163,6 +166,7 @@ import java.security.KeyManagementException;
 import java.security.KeyStore;
 import java.security.KeyStoreException;
 import java.security.NoSuchAlgorithmException;
+import java.security.PrivateKey;
 import java.security.UnrecoverableKeyException;
 import java.security.cert.Certificate;
 import java.security.cert.CertificateException;
@@ -251,6 +255,7 @@ import org.glassfish.hk2.api.TypeLiteral;
 import org.glassfish.hk2.utilities.binding.AbstractBinder;
 import org.glassfish.jersey.client.ClientConfig;
 import org.glassfish.jersey.apache.connector.ApacheClientProperties;
+import org.glassfish.jersey.apache.connector.ApacheConnectionClosingStrategy;
 import org.glassfish.jersey.apache.connector.ApacheConnectorProvider;
 import org.glassfish.jersey.client.ClientProperties;
 import org.glassfish.jersey.client.RequestEntityProcessing;
@@ -295,7 +300,7 @@ public class Application extends ResourceConfig
     private final PackageService packageService = new PackageService(this);
     private final GraphLocks graphLocks = new GraphLocks();
     private final MediaTypes mediaTypes;
-    private final Client client, externalClient, externalNoCertClient, importClient, noCertClient, verifiedClient;
+    private final Client client, externalClient, externalNoCertClient, importClient, noCertClient, verifiedClient, mountClient;
     private final Query documentContextQuery, aclQuery, webIDQuery, agentQuery, userAccountQuery, ontologyQuery, childQuery, fileQuery; // no relative URIs
     private final Integer maxGetRequestSize;
     private final Processor xsltProc = new Processor(false);
@@ -320,6 +325,9 @@ public class Application extends ResourceConfig
     private final Properties emailProperties = new Properties();
     private final KeyStore keyStore, trustStore;
     private final URI secretaryWebIDURI;
+    private final PrivateKey secretaryPrivateKey;
+    // opt-in: the triplestore delegates a marked SERVICE call only with LinkedDataHub's Fuseki module (the fuseki image)
+    private final boolean serviceDelegation = Boolean.getBoolean("com.atomgraph.linkeddatahub.serviceDelegation");
     private final List<Locale> supportedLanguages;
     private final ExpiringMap<String, UnionGraph> ontologyGraphs = ExpiringMap.builder().maxSize(1000).expirationPolicy(ExpirationPolicy.ACCESSED).expiration(1, TimeUnit.HOURS).build(); // assembled ontology imports-closure union graphs, keyed by ontology URI; evicted entries are transparently rebuilt by OntologyFilter on the next cache miss
     private final ExpiringMap<URI, Model> webIDmodelCache = ExpiringMap.builder().expiration(Long.parseLong(System.getProperty("com.atomgraph.linkeddatahub.webIDCacheExpiration", "86400")), TimeUnit.SECONDS).build(); // TTL (seconds) configurable via WEBID_CACHE_EXPIRATION; a lower value bounds how long a revoked WebID stays cached
@@ -811,6 +819,13 @@ public class Application extends ResourceConfig
             importClient =getClient(keyStore, clientKeyStorePassword, trustStore, maxConnPerRoute, maxTotalConn, maxRequestRetries, true, connectionRequestTimeout, socketTimeout, connectTimeout, connectionTimeToLive, validateAfterInactivity);
             noCertClient = getNoCertClient(trustStore, maxConnPerRoute, maxTotalConn, maxRequestRetries, connectionRequestTimeout, socketTimeout, connectTimeout, connectionTimeToLive, validateAfterInactivity);
             verifiedClient = getVerifiedClient(maxConnPerRoute, maxTotalConn, maxRequestRetries, connectionRequestTimeout, socketTimeout, connectTimeout, connectionTimeToLive, validateAfterInactivity);
+            // a mount's target, which the administrator declared: reached directly, with no certificate, no retries (a mounted
+            // POST must not be replayed) and no redirects followed (the target's own pass back). It is not given the length
+            // limit below: a mounted body is streamed, never read, and the socket timeout bounds the wait between chunks
+            mountClient = getNoCertClient(trustStore, maxConnPerRoute, maxTotalConn, null, connectionRequestTimeout, socketTimeout, connectTimeout, connectionTimeToLive, validateAfterInactivity);
+            mountClient.property(ClientProperties.FOLLOW_REDIRECTS, false);
+            // a reader who hangs up closes the target's stream at once, instead of reading the rest of it to keep the connection
+            mountClient.property(ApacheClientProperties.CONNECTION_CLOSING_STRATEGY, new ApacheConnectionClosingStrategy.ImmediateClosingStrategy());
 
             if (maxContentLength != null)
             {
@@ -823,7 +838,9 @@ public class Application extends ResourceConfig
             
             if (proxyHostname != null)
             {
-                ClientRequestFilter rewriteFilter = new ClientUriRewriteFilter(baseURI.getHost(), proxyScheme, proxyHostname, proxyPort, selfRequestTimeout); // proxyPort can be null
+                byte[] proxySecret = ProxiedWebIDFilter.readProxySecret(System.getProperty(ProxiedWebIDFilter.PROXY_SECRET_FILE_PROPERTY)); // the one nginx sends the platform
+                ClientRequestFilter rewriteFilter = new ClientUriRewriteFilter(baseURI.getHost(), proxyScheme, proxyHostname, proxyPort, selfRequestTimeout, // proxyPort can be null
+                    proxySecret != null ? new String(proxySecret, StandardCharsets.UTF_8) : null);
 
                 client.register(rewriteFilter);
                 externalClient.register(rewriteFilter);
@@ -846,6 +863,8 @@ public class Application extends ResourceConfig
             X509Certificate secretaryX509Cert = (X509Certificate)secretaryCert;
             secretaryX509Cert.checkValidity();// check if secretary WebID client certificate is valid
             secretaryWebIDURI = WebIDFilter.getWebIDURI(secretaryX509Cert);
+            // signs the markers that let the triplestore call a SERVICE on behalf of the asking agent (ServiceTargets)
+            secretaryPrivateKey = (PrivateKey)keyStore.getKey(secretaryCertAlias, clientKeyStorePassword.toCharArray());
             if (secretaryWebIDURI == null)
             {
                 if (log.isErrorEnabled()) log.error("Secretary certificate with alias {} is not a valid WebID sertificate (SNA URI is missing)", secretaryCertAlias);
@@ -858,7 +877,7 @@ public class Application extends ResourceConfig
             BuiltinPersonalities.model.add(AdminDataspace.class, new com.atomgraph.linkeddatahub.dataspaces.model.admin.impl.AdminDataspaceImplementation());
             BuiltinPersonalities.model.add(EndUserDataspace.class, new com.atomgraph.linkeddatahub.dataspaces.model.end_user.impl.EndUserDataspaceImplementation());
             BuiltinPersonalities.model.add(com.atomgraph.linkeddatahub.dataspaces.model.Dataspace.class, new com.atomgraph.linkeddatahub.dataspaces.model.impl.DataspaceImplementation());
-            BuiltinPersonalities.model.add(com.atomgraph.linkeddatahub.dataspaces.model.Dataset.class, new com.atomgraph.linkeddatahub.dataspaces.model.impl.DatasetImplementation());
+            BuiltinPersonalities.model.add(com.atomgraph.linkeddatahub.dataspaces.model.Mount.class, new com.atomgraph.linkeddatahub.dataspaces.model.impl.MountImplementation());
             BuiltinPersonalities.model.add(com.atomgraph.linkeddatahub.dataspaces.model.Package.class, new com.atomgraph.linkeddatahub.dataspaces.model.impl.PackageImplementation());
             BuiltinPersonalities.model.add(Service.class, new com.atomgraph.linkeddatahub.model.impl.ServiceImplementation());
             BuiltinPersonalities.model.add(Import.class, ImportImpl.factory);
@@ -1195,7 +1214,7 @@ public class Application extends ResourceConfig
             @Override
             protected void configure()
             {
-                bindFactory(com.atomgraph.linkeddatahub.server.factory.DatasetFactory.class).to(new TypeLiteral<Optional<com.atomgraph.linkeddatahub.dataspaces.model.Dataset>>() {}).
+                bindFactory(com.atomgraph.linkeddatahub.server.factory.MountFactory.class).to(new TypeLiteral<Optional<com.atomgraph.linkeddatahub.dataspaces.model.Mount>>() {}).
                 in(RequestScoped.class);
             }
         });
@@ -1343,6 +1362,8 @@ public class Application extends ResourceConfig
         register(URISyntaxViolationExceptionMapper.class);
         register(InternalURLExceptionMapper.class);
         register(BadGatewayExceptionMapper.class);
+        register(UpstreamResponseExceptionMapper.class);
+        register(GatewayTimeoutExceptionMapper.class);
         register(OntClassNotFoundExceptionMapper.class);
         register(InvalidWebIDPublicKeyExceptionMapper.class);
         register(InvalidWebIDURIExceptionMapper.class);
@@ -1605,61 +1626,50 @@ public class Application extends ResourceConfig
     }
     
     /**
-     * Matches dataset resource by type and request URL.
+     * Matches the mount that maps a request URI, if any.
      * 
-     * @param type dataset type
      * @param absolutePath request URL without the query string
-     * @return dataset resource, or null if non matched
+     * @return mount resource, or null if none matched
+     * @see #matchMount(Model, URI)
      */
-    public Resource matchDataset(Resource type, URI absolutePath)
+    public Resource matchMount(URI absolutePath)
     {
-        return matchDataset(getContextModel(), type, absolutePath); // make sure we return an immutable model
+        return matchMount(getContextModel(), absolutePath); // make sure we return an immutable model
     }
     
     /**
-     * Matches dataset by type and request URL in a given application model.
-     * It finds the apps where request URL is relative to the app base URI, and returns the one with the longest match.
+     * Matches the mount that maps a request URI in a given context model.
+     * A mount point without a trailing <code>/</code> maps exactly its own URI, one with it its subtree; of several
+     * that map the URI, the longest mount point wins, so an exact one wins over the subtree it lies in.
      * 
-     * @param appModel application model
-     * @param type application type
+     * @param model context model
      * @param absolutePath request URL without the query string
-     * @return dataset resource or null, if none matched
+     * @return mount resource or null, if none matched
      */
-    public Resource matchDataset(Model appModel, Resource type, URI absolutePath)
-    {
-        return getLongestURIResource(getLengthMap(getRelativeDatasets(appModel, type, absolutePath)));
-    }
-    
-    /**
-     * Builds a base URI to dataset resource map from the application model.
-     * Datasets are filtered by type first.
-     * 
-     * @param model application model
-     * @param type dataset type
-     * @param absolutePath request URL (without the query string)
-     * @return URI to dataset map
-     */
-    public Map<URI, Resource> getRelativeDatasets(Model model, Resource type, URI absolutePath)
+    public static Resource matchMount(Model model, URI absolutePath)
     {
         if (model == null) throw new IllegalArgumentException("Model cannot be null");
-        if (type == null) throw new IllegalArgumentException("Resource cannot be null");
         if (absolutePath == null) throw new IllegalArgumentException("URI cannot be null");
 
-        Map<URI, Resource> datasets = new HashMap<>();
-        
-        ResIterator it = model.listSubjectsWithProperty(RDF.type, type);
+        Resource longest = null;
+        int longestLength = -1;
+        ResIterator it = model.listSubjectsWithProperty(RDF.type, LDS.Mount);
         try
         {
             while (it.hasNext())
             {
-                Resource dataset = it.next();
+                Resource mount = it.next();
                 
-                if (!dataset.hasProperty(LDS.prefix))
-                    throw new InternalServerErrorException(new IllegalStateException("Dataset resource <" + dataset.getURI() + "> has no lds:prefix value"));
+                Resource mountPoint = mount.getPropertyResourceValue(LDS.mountPoint);
+                if (mountPoint == null || !mountPoint.isURIResource())
+                    throw new InternalServerErrorException(new IllegalStateException("Mount <" + mount + "> has no lds:mountPoint URI"));
                 
-                URI prefix = URI.create(dataset.getPropertyResourceValue(LDS.prefix).getURI());
-                URI relative = prefix.relativize(absolutePath);
-                if (!relative.isAbsolute() && !relative.toString().equals("")) datasets.put(prefix, dataset);
+                URI point = URI.create(mountPoint.getURI());
+                if (MountImpl.matches(point, absolutePath) && point.toString().length() > longestLength)
+                {
+                    longest = mount;
+                    longestLength = point.toString().length();
+                }
             }
         }
         finally
@@ -1667,7 +1677,39 @@ public class Application extends ResourceConfig
             it.close();
         }
 
-        return datasets;
+        return longest;
+    }
+    
+    /**
+     * Returns true if a URI falls under a mount point: a document created there would be hidden by the mount, or hang
+     * off a URI that is another server's.
+     * 
+     * @param uri document URI
+     * @return true if under a mount point
+     * @see #isUnderMountPoint(Model, URI)
+     */
+    public boolean isUnderMountPoint(URI uri)
+    {
+        return isUnderMountPoint(getContextModel(), uri);
+    }
+    
+    /**
+     * Returns true if a URI falls under any mount point of a context model.
+     * 
+     * @param model context model
+     * @param uri document URI
+     * @return true if under a mount point
+     * @see MountImpl#isUnder(URI, URI)
+     */
+    public static boolean isUnderMountPoint(Model model, URI uri)
+    {
+        if (model == null) throw new IllegalArgumentException("Model cannot be null");
+        if (uri == null) throw new IllegalArgumentException("URI cannot be null");
+
+        return model.listSubjectsWithProperty(RDF.type, LDS.Mount).toList().stream().
+            map(mount -> mount.getPropertyResourceValue(LDS.mountPoint)).
+            filter(mountPoint -> mountPoint != null && mountPoint.isURIResource()).
+            anyMatch(mountPoint -> MountImpl.isUnder(URI.create(mountPoint.getURI()), uri));
     }
     
     /**
@@ -2361,6 +2403,28 @@ public class Application extends ResourceConfig
     }
 
     /**
+     * Returns the secretary's private key, which signs the markers that let the triplestore make a <code>SERVICE</code>
+     * call on behalf of the agent who asked the query.
+     *
+     * @return private key
+     */
+    public PrivateKey getSecretaryPrivateKey()
+    {
+        return secretaryPrivateKey;
+    }
+
+    /**
+     * Returns whether a query's <code>SERVICE</code> calls are marked with the asking agent, for the triplestore to make
+     * on their behalf (<code>SERVICE_DELEGATION</code>; needs the triplestore with LinkedDataHub's Fuseki module).
+     *
+     * @return true if delegation is on
+     */
+    public boolean isServiceDelegation()
+    {
+        return serviceDelegation;
+    }
+
+    /**
      * Returns the root admin dataspace: the one holding the secretary's WebID, whose store only the instance's operator
      * controls. Every new agent is created there, so its URI outlives any other dataspace and no other dataspace's owner
      * can rewrite it.
@@ -2824,6 +2888,18 @@ public class Application extends ResourceConfig
     public Client getVerifiedClient()
     {
         return verifiedClient;
+    }
+
+    /**
+     * HTTP client instance that forwards a mounted request to its target.
+     * No certificate, no retries, no redirects followed and no response length limit: the body is streamed untouched.
+     *
+     * @return client instance
+     * @see com.atomgraph.linkeddatahub.resource.Mount
+     */
+    public Client getMountClient()
+    {
+        return mountClient;
     }
 
     /**

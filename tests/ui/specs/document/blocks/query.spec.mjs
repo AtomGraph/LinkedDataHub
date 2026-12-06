@@ -1,12 +1,6 @@
 // The query block: a stored SPARQL query, run and shown.
 //
-// Rendered from a document of its own (lib/fixtures.mjs, `queryDocument`) because its editor
-// costs the page a console error: YASQE 2 fetches its prefix list from http://prefix.cc over
-// plain HTTP, the browser blocks that as mixed content from an HTTPS page, and lib/console.mjs
-// fails any page that logs it - rightly, and it is the reason this block was the one component
-// in the inventory with no spec. The allowance below is one pattern with the defect named, and
-// it is the platform's to remove: client/block/query.xsl initialises the editor with its default
-// autocompleters, and the fetch goes with them.
+// Rendered from a document of its own (lib/fixtures.mjs, `queryDocument`).
 //
 // What the block does on arrival is run the query and table the result set, editor folded away.
 // The editor unfolds from the card header, and Run re-queries with whatever it says - which is
@@ -36,14 +30,6 @@ const resultsTable = block => block.locator('.sparql-query-results .google-visua
 const editorToggle = block => block.locator('.ldh-block-head button.tb-query');
 
 test.describe('the query block', { tag: '@owner' }, () => {
-    test.beforeEach(({ allowNoise }) => {
-        allowNoise.push({
-            pattern: /prefix\.cc/,
-            reason: 'YASQE 2 fetches http://prefix.cc for prefix completion, which the browser blocks as '
-                + 'mixed content - a platform defect in the editor initialisation, not this spec\'s doing',
-        });
-    });
-
     test('runs its stored query on arrival and tables the result set', async ({ page }) => {
         await goto(page, fixtures.queryDocument);
         const block = queryBlock(page);
@@ -233,13 +219,8 @@ async function saveText(page, query, writtenTo, text) {
 }
 
 test.describe('saving the query', { tag: '@owner' }, () => {
-    test.beforeEach(({ allowNoise }, testInfo) => {
+    test.beforeEach(({}, testInfo) => {
         test.skip(testInfo.project.name !== 'owner', 'saving is offered to an agent who may write');
-        allowNoise.push({
-            pattern: /prefix\.cc/,
-            reason: 'YASQE 2 fetches http://prefix.cc for prefix completion, which the browser blocks as '
-                + 'mixed content - a platform defect in the editor initialisation, not this spec\'s doing',
-        });
     });
 
     // Quotes, a backslash and line breaks are what a SPARQL literal escapes; $this, $type and $text are the

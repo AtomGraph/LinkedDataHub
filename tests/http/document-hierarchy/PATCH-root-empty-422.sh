@@ -46,8 +46,8 @@ echo "DEBUG: PATCH emptying the root. Expected: $STATUS_UNPROCESSABLE_ENTITY Got
 
 # and the root is untouched
 
-curl -k -f -s -G \
+served=$(curl -k -f -s -G \
   -E "$AGENT_CERT_FILE":"$AGENT_CERT_PWD" \
   -H "Accept: application/n-triples" \
-  "$END_USER_BASE_URL" \
-| grep -q "^<${END_USER_BASE_URL}> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> "
+  "$END_USER_BASE_URL")
+grep -q "^<${END_USER_BASE_URL}> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> " <<< "$served"

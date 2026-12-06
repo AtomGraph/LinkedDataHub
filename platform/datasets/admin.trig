@@ -290,9 +290,9 @@ WHERE
 
     <acl/authorizations/public-context/#this> a acl:Authorization ;
         rdfs:label "Public dataspace context access" ;
-        rdfs:comment "Allows non-authenticated read access to the dataspace descriptions, which the client-side stylesheet preloads for every visitor" ;
+        rdfs:comment "Allows non-authenticated read access to the dataspace descriptions, which the client-side stylesheet preloads for every visitor, and SPARQL queries over them, which a view POSTs as it does to the dataspace's own endpoint" ;
         acl:accessTo <context> ;
-        acl:mode acl:Read ;
+        acl:mode acl:Read, acl:Append ;
         acl:agentClass foaf:Agent, acl:AuthenticatedAgent .
 
 }

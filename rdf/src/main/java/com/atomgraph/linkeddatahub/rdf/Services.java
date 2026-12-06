@@ -17,6 +17,7 @@
 package com.atomgraph.linkeddatahub.rdf;
 
 import com.atomgraph.linkeddatahub.rdf.vocabulary.A;
+import com.atomgraph.linkeddatahub.rdf.vocabulary.LDH;
 import com.atomgraph.linkeddatahub.rdf.vocabulary.SD;
 import java.net.URI;
 import org.apache.jena.rdf.model.Model;
@@ -50,6 +51,26 @@ public final class Services
      */
     public static Model service(URI target, String uri, String title, URI endpoint, URI graphStore, String authUser, String authPwd, String description)
     {
+        return service(target, uri, title, endpoint, graphStore, authUser, authPwd, description, true);
+    }
+
+    /**
+     * Builds a generic SPARQL service description.
+     *
+     * @param target target document URI
+     * @param uri service URI, relative or absolute (optional, blank node when absent)
+     * @param title service title
+     * @param endpoint SPARQL endpoint URI
+     * @param graphStore Graph Store Protocol endpoint URI (optional)
+     * @param authUser HTTP Basic auth user name (optional)
+     * @param authPwd HTTP Basic auth password (optional)
+     * @param description service description (optional)
+     * @param dereferenceable false when the resources the service's results name have no documents and are described by
+     * the service itself ({@code ldh:dereferenceable false}); true states nothing, the default
+     * @return service model
+     */
+    public static Model service(URI target, String uri, String title, URI endpoint, URI graphStore, String authUser, String authPwd, String description, boolean dereferenceable)
+    {
         Model model = ModelFactory.createDefaultModel();
 
         Resource service = Subjects.of(model, target, uri).
@@ -62,6 +83,7 @@ public final class Services
         if (authUser != null) service.addProperty(A.authUser, authUser);
         if (authPwd != null) service.addProperty(A.authPwd, authPwd);
         if (description != null) service.addProperty(DCTerms.description, description);
+        if (!dereferenceable) service.addLiteral(LDH.dereferenceable, false);
 
         return model;
     }

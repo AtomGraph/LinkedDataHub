@@ -18,11 +18,11 @@ for uri in "$END_USER_BASE_URL" "$ADMIN_BASE_URL" "${END_USER_BASE_URL}context";
   for accept in "text/html" "application/rdf+xml"; do
     body=$(curl -k -f -s -E "$OWNER_CERT_FILE":"$OWNER_CERT_PWD" -H "Accept: $accept" "$uri")
 
-    if echo "$body" | grep -q -F "$GITHUB_TOKEN"; then
+    if grep -q -F "$GITHUB_TOKEN" <<< "$body"; then
       echo "DEBUG: $uri ($accept) contains the GitHub token"
       exit 1
     fi
-    if echo "$body" | grep -q -E 'fuseki:3030|atomgraph/core#auth'; then
+    if grep -q -E 'fuseki:3030|atomgraph/core#auth' <<< "$body"; then
       echo "DEBUG: $uri ($accept) contains internal wiring:"
       echo "$body" | grep -o -E '.{0,60}(fuseki:3030|atomgraph/core#auth).{0,60}' | head -5
       exit 1

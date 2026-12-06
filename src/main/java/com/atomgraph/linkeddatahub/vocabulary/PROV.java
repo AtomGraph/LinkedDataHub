@@ -67,6 +67,18 @@ public class PROV {
     /** Collection class */
     public static final Resource Collection = m_model.createOntClass( NS + "Collection" );
 
+    /** Software agent class */
+    public static final Resource SoftwareAgent = m_model.createOntClass( NS + "SoftwareAgent" );
+
+    /** Person class */
+    public static final Resource Person = m_model.createOntClass( NS + "Person" );
+
+    /** Organization class */
+    public static final Resource Organization = m_model.createOntClass( NS + "Organization" );
+
+    /** Plan class */
+    public static final Resource Plan = m_model.createOntClass( NS + "Plan" );
+
     /** Had member property */
     public static final Property hadMember = m_model.createObjectProperty( NS + "hadMember" );
 
@@ -87,6 +99,21 @@ public class PROV {
 
     /** Was started by property */
     public static final Property wasStartedBy = m_model.createObjectProperty( NS + "wasStartedBy" );
+
+    /** Used property */
+    public static final Property used = m_model.createObjectProperty( NS + "used" );
+
+    /** Was associated with property */
+    public static final Property wasAssociatedWith = m_model.createObjectProperty( NS + "wasAssociatedWith" );
+
+    /** Was informed by property */
+    public static final Property wasInformedBy = m_model.createObjectProperty( NS + "wasInformedBy" );
+
+    /** Acted on behalf of property */
+    public static final Property actedOnBehalfOf = m_model.createObjectProperty( NS + "actedOnBehalfOf" );
+
+    /** Was ended by property */
+    public static final Property wasEndedBy = m_model.createObjectProperty( NS + "wasEndedBy" );
 
     /** Started at time property */
     public static final Property startedAtTime = m_model.createDataProperty( NS + "startedAtTime" );

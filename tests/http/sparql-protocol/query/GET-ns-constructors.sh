@@ -21,10 +21,10 @@ results=$(curl -k -f -s -G \
   --data-urlencode "query=${query}")
 
 # the end-user app class's own constructor is returned
-echo "$results" | grep -q "https://w3id.org/atomgraph/linkeddatahub/dataspaces#EndUserDataspaceConstructor"
+grep -q "https://w3id.org/atomgraph/linkeddatahub/dataspaces#EndUserDataspaceConstructor" <<< "$results"
 
 # the generic constructors attached to lds:Dataspace by the default ontology are returned
-echo "$results" | grep -q "https://w3id.org/atomgraph/linkeddatahub#TitleConstructor"
+grep -q "https://w3id.org/atomgraph/linkeddatahub#TitleConstructor" <<< "$results"
 
 # the constructor texts are returned (CONSTRUCT templates the client instantiates)
 count=$(echo "$results" | xmllint --xpath "count(//*[local-name() = 'binding'][@name = 'text']/*[local-name() = 'literal'][contains(., 'CONSTRUCT')])" -)

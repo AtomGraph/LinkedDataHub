@@ -75,10 +75,10 @@ ntriples=$(curl -k -f -s \
   "$container")
 
 # parent link, generated title, and server-stamped creation date
-echo "$ntriples" | grep -q "<http://rdfs.org/sioc/ns#has_parent> <${parent}>"
-echo "$ntriples" | grep -q "<http://purl.org/dc/terms/title> \"Containers\""
-echo "$ntriples" | grep -q "<http://purl.org/dc/terms/created>"
+grep -q "<http://rdfs.org/sioc/ns#has_parent> <${parent}>" <<< "$ntriples"
+grep -q "<http://purl.org/dc/terms/title> \"Containers\"" <<< "$ntriples"
+grep -q "<http://purl.org/dc/terms/created>" <<< "$ntriples"
 
 # content block persisted as an ldh:Object, and the SELECT carries the substituted class IRI
-echo "$ntriples" | grep -q "<https://w3id.org/atomgraph/linkeddatahub#Object>"
+grep -q "<https://w3id.org/atomgraph/linkeddatahub#Object>" <<< "$ntriples"
 echo "$ntriples" | grep "<http://spinrdf.org/sp#text>" | grep -q "${class}"

@@ -28,7 +28,7 @@ actual=$(curl -k -w "%{http_code}" -o /dev/null -s \
 expected="$STATUS_FORBIDDEN"
 echo "DEBUG: [writer] Expected: $expected"
 echo "DEBUG: [writer] Got: $actual"
-echo "$actual" | grep -qE "^(${expected})$"
+grep -qE "^(${expected})$" <<< "$actual"
 
 # the owner gets through, and the request is accepted without naming an ontology
 
@@ -42,4 +42,4 @@ actual=$(curl -k -w "%{http_code}" -o /dev/null -s \
 expected="$STATUS_OK|$STATUS_NO_CONTENT"
 echo "DEBUG: [owner] Expected: $expected"
 echo "DEBUG: [owner] Got: $actual"
-echo "$actual" | grep -qE "^(${expected})$"
+grep -qE "^(${expected})$" <<< "$actual"

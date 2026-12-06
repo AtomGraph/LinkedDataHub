@@ -17,9 +17,13 @@
 package com.atomgraph.linkeddatahub.cli.command.imports;
 
 import com.atomgraph.linkeddatahub.cli.BaseCommand;
-import com.atomgraph.linkeddatahub.cli.command.AddConstruct;
 import com.atomgraph.linkeddatahub.cli.command.AddFile;
+import com.atomgraph.linkeddatahub.rdf.Imports;
+import com.atomgraph.linkeddatahub.rdf.Queries;
 import com.atomgraph.linkeddatahub.rdf.Slugs;
+import com.atomgraph.linkeddatahub.rdf.vocabulary.SP;
+import org.apache.jena.rdf.model.Model;
+import org.apache.jena.rdf.model.ModelFactory;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -65,14 +69,17 @@ public class ImportCSV extends BaseCommand
     @Override
     public Integer call() throws Exception
     {
-        String queryId = Slugs.defaultSlug();
-        AddConstruct.core(getClient(), target, "#" + queryId, title, Files.readString(queryFile), null, null);
-        URI query = target.resolve("#" + queryId);
-
+        // the file first: an upload is a write of its own. Then the query and the import that names them, as one write,
+        // so a failure leaves no query without its import
         URI fileURI = AddFile.core(getClient(), target, csvFile, "text/csv", title, null);
 
+        String queryId = Slugs.defaultSlug();
+        URI query = target.resolve("#" + queryId);
         String importId = Slugs.defaultSlug();
-        AddCSVImport.core(getClient(), target, "#" + importId, title, query, fileURI, delimiter, description);
+        Model model = ModelFactory.createDefaultModel().
+            add(Queries.query(target, "#" + queryId, SP.Construct, title, Files.readString(queryFile), null, null)).
+            add(Imports.csv(target, "#" + importId, title, query, fileURI, delimiter, description));
+        post(getClient(), target, model);
         URI importURI = target.resolve("#" + importId);
         print(importURI);
 

@@ -17,6 +17,17 @@
 package com.atomgraph.linkeddatahub.rdf;
 
 import java.net.URI;
+import org.apache.jena.graph.Node;
+import org.apache.jena.graph.Triple;
+import org.apache.jena.query.Query;
+import org.apache.jena.query.QueryFactory;
+import org.apache.jena.rdf.model.Model;
+import org.apache.jena.rdf.model.Statement;
+import org.apache.jena.sparql.core.Var;
+import org.apache.jena.sparql.modify.request.UpdateModify;
+import org.apache.jena.sparql.syntax.ElementGroup;
+import org.apache.jena.sparql.syntax.ElementSubQuery;
+import org.apache.jena.update.UpdateRequest;
 import org.apache.jena.query.ParameterizedSparqlString;
 
 /**
@@ -155,6 +166,60 @@ public final class Updates
         pss.setIri("doc", doc.toString());
         if (block != null) pss.setIri("block", block.toString());
         return pss.toString();
+    }
+
+    /**
+     * Appends a content block to a document at the next free position, as one update the server evaluates against the
+     * document's current state: the position is <code>rdf:_</code> one after the highest the document has
+     * (<code>rdf:_1</code> when it has none), computed where the document is, so two blocks appended at once never take
+     * one position and no client reads the document first. The ordinal is read off the membership property, whose
+     * IRI is its ordinal by definition, as {@link #removeBlock} reads it.
+     *
+     * @param doc document URI
+     * @param block the block as {@link Blocks} builds it, at any position: <code>doc</code>'s container membership
+     * property to the block is replaced by the next free one; the block's subject a blank node or a URI
+     * @return SPARQL update string
+     */
+    public static String appendBlock(URI doc, Model block)
+    {
+        Node docNode = org.apache.jena.graph.NodeFactory.createURI(doc.toString());
+        Var seq = Var.alloc("seq");
+
+        UpdateModify modify = new UpdateModify();
+        for (Statement statement : block.listStatements().toList())
+        {
+            Triple triple = statement.asTriple();
+            boolean position = triple.getSubject().equals(docNode) && statement.getPredicate().getOrdinal() > 0;
+            modify.getInsertAcc().addTriple(position ? Triple.create(docNode, seq, triple.getObject()) : triple);
+        }
+
+        ParameterizedSparqlString next = new ParameterizedSparqlString("""
+            PREFIX  rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+            PREFIX  xsd:  <http://www.w3.org/2001/XMLSchema#>
+
+            SELECT  (IRI(CONCAT(STR(rdf:), "_", STR(COALESCE(MAX(?ordinal), 0) + 1))) AS ?seq)
+            WHERE
+            {
+                OPTIONAL
+                {
+                    ?doc ?member ?existing .
+                    FILTER(strstarts(str(?member), concat(str(rdf:), "_")))
+                    BIND(xsd:integer(strafter(str(?member), concat(str(rdf:), "_"))) AS ?ordinal)
+                }
+            }
+            """);
+        next.setIri("doc", doc.toString());
+        Query subquery = QueryFactory.create(next.toString());
+        subquery.getPrefixMapping().clearNsPrefixMap(); // a subquery has no prologue of its own: its IRIs are written in full
+        subquery.setBaseURI((String)null);
+
+        ElementGroup where = new ElementGroup();
+        where.addElement(new ElementSubQuery(subquery));
+        modify.setElement(where);
+        modify.setHasInsertClause(true);
+        modify.setHasDeleteClause(false);
+
+        return new UpdateRequest(modify).toString();
     }
 
     /**

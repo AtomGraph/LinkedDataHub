@@ -32,6 +32,7 @@ formal/client/tracks-code.sh origin/develop
 | `LdhClient/Href.lean` | `ldh:is-local` and `ldh:href`, and why `ldh:href` stays on the page's origin |
 | `LdhClient/Pane.lean` | The pane's base and `lds:base()` |
 | `LdhClient/Sites.lean` | The request sites not built by `ldh:href`, and why each stays on the page's origin |
+| `LdhClient/Resource.lean` | `ldh:resource-href`, the link to a resource named in data read from a service, and what `ldh:parse-href` reads back from it |
 | `LdhClient/Navigate.lean` | Where the window goes for an external document the proxy could not fetch, and where a version restore writes |
 | `Main.lean` | `ldh-client`: the href cases and the site list, for the workflow |
 | `href-cases.tsv` | The href cases, as the model answers them |
@@ -65,6 +66,14 @@ formal/client/tracks-code.sh origin/develop
   its base or its URI, and `unbounded_sites` fails when one appears.
 - **The version history:** a restore writes the document the active pane shows, and reads its modes, its TimeMap
   and the version, through `ldh:href`.
+- **A resource named in data read from a service** (`ldh:resource-href`): a service that says `ldh:dereferenceable
+  false` describes what its results name itself, so the link is `ldh:href` of `ac:build-uri` of its endpoint with
+  `query` set to `DESCRIBE <uri>`, with the service's URI as the `service` display parameter. Any other link is
+  `ldh:href` of the resource's document, as before. The page the link opens reads it back with `ldh:parse-href`, and
+  links what it names by the service its `service` parameter names, once `ldh:load-service` has loaded its
+  description. What a query map holds stays abstract here too. Reading one back takes laws (`Display`): one key's
+  value, the map without a key, a query string has no `#`, and parsing a query string gives back the map. These are
+  what `encode-for-uri` and `ldh:url-decode` give.
 - **The window:** an external `http(s)` document answered with a status from 400 on, other than 401, 403 and 429,
   is opened as the document's URI says. On a page loaded with `?uri=`, that URI is the parameter.
 
@@ -75,6 +84,9 @@ formal/client/tracks-code.sh origin/develop
 | `origin` | `lds:origin` (`imports/default.xsl`) |
 | `absPath`, `docUri`, `buildUri` | `ac:absolute-path`, `ac:document-uri`, `ac:build-uri` (Web-Client's `functions.xsl`) |
 | `isLocal`, `href` | `ldh:is-local`, `ldh:href` (`imports/default.xsl`) |
+| `Service`, `resourceHref` | `ldh:is-dereferenceable`, `ldh:resource-href` (`imports/default.xsl`) |
+| `parseHref` | `ldh:parse-href` (`imports/default.xsl`), without the fragment |
+| `pageService` | the `service` display parameter of `ldh:DocumentNavigate` and `ldh:load-service` (`client.xsl`) |
 | `Page` | `ldh:request-uri` (`client/functions.xsl`) |
 | `tabBase`, `newPane` | `$application`, `$tab-base` and `$reuse-pane` in `ldh:rdf-document-response` (`client.xsl`) |
 | `base` | `lds:base` (`client/functions.xsl`) |
@@ -85,7 +97,7 @@ formal/client/tracks-code.sh origin/develop
 | `restoreTarget` | `ldh:history-document` (`client/memento.xsl`) |
 
 The stylesheets are under `src/main/webapp/static/com/atomgraph/linkeddatahub/xsl/`. `tracks-code.sh` tracks
-`ldh:href`, `ldh:is-local`, `lds:origin`, `lds:base`, `ldh:request-uri`, `ac:uri`, `ldh:webalgebra-href`,
+`ldh:href`, `ldh:is-local`, `lds:origin`, `ldh:resource-href`, `ldh:is-dereferenceable`, `ldh:parse-href`, `lds:base`, `ldh:request-uri`, `ac:uri`, `ldh:webalgebra-href`,
 `ldh:history-document`, the three variables, and the branch, each as `xmllint` serializes it. Web-Client's functions live in another repository; the
 href cases replay them.
 
@@ -102,6 +114,9 @@ Proven with no `sorry`, using only the axioms `propext` and `Quot.sound`:
 | `sites_confined`, `localOrHref_same_origin`, `unbounded_sites` | Every request site not built by `ldh:href` stays on the page's origin, whatever pane is active, so every request the client makes does |
 | `proxied_link_keeps_chat` | On a proxied page whose document names an `lds:dataspace`, `lds:base()` moves to the document's origin, and the assistant's requests stay on the page's |
 | `restore_targets_pane_document` | A version restore on a proxied page writes the document the pane shows, through the proxy, and not the page's path |
+| `resourceHref_same_origin` | A link to a resource named in data read from a service stays on the page's origin, whatever the service |
+| `resourceHref_document` | Without a service whose resources have no documents (none, one that has them, or one that names no endpoint), the link is the one views drew before `ldh:dereferenceable`: to the resource's document |
+| `resourceHref_follows` | A link from a service whose resources have no documents, with its endpoint on another origin, opens `<endpoint>?query=DESCRIBE <uri>` with the `service` parameter naming the service, as `ldh:parse-href` reads it back. So the page it opens links what it names by the same service |
 | `fallback_web` | The window is sent only to a URL starting with `http://` or `https://`, whatever the document and the status |
 | `fallback_is_uri_param` | The window goes to the `http(s)` document `?uri=` names |
 | `uri_param_script_refused` | `https://localhost:4443/?uri=javascript:alert(document.domain)` leaves the window where it is, whatever the server answers |
@@ -168,4 +183,10 @@ Two checks hold the model to the stylesheets, and the workflow runs both:
   `resolve-uri` does for those paths.
 - **`document()` and `ixsl:schedule-action`'s `document` attribute.** Only request maps are sites. The client's
   `document()` calls are not classified.
+- **A service's endpoint on the page's origin.** `resourceHref_follows` takes the endpoint on another origin, which
+  is where a service without documents is. On the page's origin, `ldh:href` keeps the endpoint's path and puts `query`
+  beside `service` among the display parameters, and `ldh:parse-href` reads back the endpoint without its query.
+- **A page loaded afresh from the link.** On a page loaded with `?uri=`, the client keeps the `service` parameter
+  (`client.xsl`, the first `ldh:DocumentNavigate`). That path is not modelled.
+  `tests/ui/specs/document/blocks/dereferenceable.spec.mjs` checks both it and the click.
 - **Query strings.** `ldh:url-decode`, `encode-for-uri` and the order of map entries never reach PATH.

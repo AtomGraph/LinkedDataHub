@@ -55,7 +55,7 @@ echo "$ntriples"
 
 expected="<http://spinrdf.org/spin#violationRoot> <${item}>"
 echo "DEBUG: Expected present: $expected"
-if ! echo "$ntriples" | grep -qF "$expected"; then
+if ! grep -qF "$expected" <<< "$ntriples"; then
     echo "DEBUG: Violation root missing!"
     exit 1
 fi
@@ -64,7 +64,7 @@ fi
 
 expected="<${item}> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://w3id.org/atomgraph/linkeddatahub/document-hierarchy#Item>"
 echo "DEBUG: Expected present: $expected"
-if ! echo "$ntriples" | grep -qF "$expected"; then
+if ! grep -qF "$expected" <<< "$ntriples"; then
     echo "DEBUG: Violating document description missing!"
     exit 1
 fi
@@ -73,7 +73,7 @@ fi
 
 unexpected="^<${item}#ontology> "
 echo "DEBUG: Expected absent as subject: <${item}#ontology>"
-if echo "$ntriples" | grep -q "$unexpected"; then
+if grep -q "$unexpected" <<< "$ntriples"; then
     echo "DEBUG: Non-violating resource leaked into the 422 body!"
     exit 1
 fi

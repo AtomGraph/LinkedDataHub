@@ -1,5 +1,19 @@
-## [Unreleased]
+## [6.7.0] - 2026-12-04
+### Migration
+- A context that declares an `lds:Dataset` (`lds:prefix`, `lds:backendProxy`) declares an `lds:Mount` instead (`lds:mountPoint`, `lds:target`) and grants access to its mount point (or, beneath a subtree mount point, to each URI): a mounted request is now authorized
+- A deployment with its own compose file adds the `class-stats` service and makes `fuseki` depend on it (`docker-compose.yml`), with the `platform/class-stats.sh` and `platform/class-stats.ru` it mounts, so its stores are counted before they open
+- A Maven project that depends on `com.atomgraph:linkeddatahub` with `<classifier>classes</classifier>` drops the classifier, and one that overlays its WAR (`<type>war</type>`) builds on the `atomgraph/linkeddatahub` image instead
+
+### Security
+- A query through `/sparql` reads only the graphs the agent may read, each checked as its document's `GET` is (#570); `GRAPH <urn:x-arq:UnionGraph>` answers `400`
+- An anonymous `/sparql` result cached by the frontend is evicted when an authorization changes, as a document is
+
 ### Added
+- A service whose results name resources without documents says `ldh:dereferenceable false`: a view or query block over it links each resource to a `DESCRIBE` of it on the service's endpoint, carrying the service as the `service` display parameter, and the page that opens links what it shows the same way
+- `ldh add generic-service --not-dereferenceable` describes such a service
+- Every rewrite in `client/query-transforms.xsl` is tested on Saxon-JS over queries Traqula parses, comparing the SPARQL it generates; the `JS-tests` workflow runs them with the Traqula bundle's own tests, which no workflow ran before
+- Every dataspace describes its dataset in VoID at `/.well-known/void`, with its instances per class, and links it from every response (`rel=void:inDataset`)
+- The platform keeps the class counts current as documents are written, and recounts a changed store before Fuseki starts and after seeding
 - A package stylesheet is checked against the package contract when the platform copies it, and each breach is logged with its line; nothing is refused yet (`PackageContract`, `PACKAGE-CONTRACT.md`)
 - The contract: templates only in the open modes, names in the package's own namespace, no globals or imports, no `ixsl:` at all, no I/O, no run-time code, no literal ids, `xsl:next-match` in collecting modes
 - The contract's `markup` rule: a package stylesheet writes no element or attribute the page runs, computes no element or attribute name, and neither parses nodes from a string nor copies them from the data
@@ -15,6 +29,11 @@
 - The taxonomy package offers Move concept and Merge concepts, each with a concept argument
 
 ### Changed
+- `lds:Dataset` is replaced by `lds:Mount`: part of the deployment's URI space mapped onto another server's, declared in the context with `lds:mountPoint` and `lds:target`. A mount point ending in `/` maps its subtree (mount point + rest to target + rest), any other exactly its own URI; the query string passes through, and the longest mount point wins. A mounted request is authenticated and authorized like any other request, by its method against its own URI, then forwarded with its headers and body to the target, reached directly; the target's status, headers and entity tag come back, and its body is streamed untouched, with no response length limit. A document is never created under a mount point (`409`). A mounted URI is accepted as a `SERVICE` target and called on the asker's behalf, so the mount's access rule decides. It is no longer a case of the `?uri=` proxy, which ran it ahead of access control and kept the request's whole path
+- The browser parses and generates SPARQL with Traqula instead of SPARQL.js 2.x, and the stylesheets read and rewrite queries in Traqula's AST, with typed terms instead of SPARQL.js's term strings (#429)
+- The drawer's class list loads once per page and ranks classes by the VoID description's counts; where a store links no description it lists ten classes that have instances without counting them, where ranking them by a live count timed out on large dataspaces
+- The `ldh` plugin asks for the certificate password as a sensitive setting and hands it to `ldh` as `LDH_CERT_PASSWORD`
+- A release publishes `com.atomgraph:linkeddatahub` to Maven Central as a jar of its classes, with no WAR and no `-classes` jar, keeping each release within Central's monthly size limit
 - `ldh:ContentColumn` collects: every package's column for a document is placed, and a rule in it ends with `xsl:next-match`
 - `ldh:TreeChildrenLoad` returns the predicates that link a node to its children; the platform builds and runs the query
 - The drawer's document tree descends and activates through the generic tree operations
@@ -25,27 +44,81 @@
 - An action's confirmation lists its writes in the reader's words: a verb (Update, Delete, Create, ...) and the document's title, the URI behind the link
 - The taxonomy package's Delete concept drops every link to the concept instead of re-parenting its narrower concepts, and its plans find documents in the data instead of in URIs
 - An action's `document` is the document it was clicked in, and a deleted document's reader goes to its container as the data names it
-- The `ldh` plugin's skills show how to check which property views a type gets without a browser, with the page's own lookup query against the installed ontology: `ldh get --accept text/html` returns the page before the browser renders its blocks and property views
-- A container's children view lists its documents, not the things they are about: `ldh:SelectChildren` no longer selects each child's `foaf:primaryTopic`, and the list, grid and table modes render each result as itself instead of standing a document's topic in for it. A document's row carries no type tag, as its header carries no type chip. A page that lists things (a catalogue, a table of people) is a view over the things
-- A resource a document describes may be left without a type: `PATCH` refuses only to leave the document itself untyped, which it already did, as the document must keep a document hierarchy class. Imported data often describes entities without a type, and a resource that had one could not be given the same shape (#308 held every resource to keeping one)
-
-### Security
-- `PATCH /settings` refuses to change a dataspace's wiring (`422`): `lds:origin` and `lds:service` are the deployment's, set when the dataspace is made. An owner of one dataspace could otherwise point it at another's SPARQL service, or take another's origin, through their own settings
-- `PATCH /settings` refuses to change `lds:versioningRepository` too: an owner could otherwise have their dataspace commit, with the deployment's credentials, over another dataspace's versions
 
 ### Fixed
-- A lookup restricted to a class answers in a fraction of a second on a large dataspace, where it took 30 s on one of 15M quads: the classes are bound with `VALUES`, one row each, instead of a `FILTER(?Type IN (...))` after the query's `UNION`, which Jena did not push into its `GRAPH ?graph` branch, so that branch walked every typed resource in every graph first. A lookup also asks for at most 100 suggestions, a limit it declared and never applied
+- A view over a grouped query (`GROUP BY`, `HAVING`) shows one total, where it showed "Total results" once per group: the count is taken over the query as a subquery
+- The document tree pages a large container without sorting all its children, which approached the store's query timeout (56 s over 547k children)
+- A drawer section that fails after an earlier failure removed it degrades silently, where it raised a browser alert
+- A triplestore's error answer, such as Fuseki's 503 on a query timeout, yields a 502 (504 on a read timeout), where an unreadable body yielded a 500 (Core 5.1.2 via Web-Client 6.1.3)
+- A page with a query block logs no mixed-content error: the SPARQL editor is YASQE 4 (`@zazuko/yasqe` 4.6.2 via Web-Client 6.1.3), which bundles its prefix list where 1.4 fetched `http://prefix.cc`
 - A typed resource saved in its inline form is drawn again with its property views and, where the dataspace has an executor, its actions menu: the redraw took the row's jobs as one at most, failed on the second the actions menu brought, and drew the row a second time into the element it had replaced. An object block naming such a resource starts both too, where it started neither
 - The query block's View tab renders its results: the view it builds outside the page was started without the block and results container it belongs to, which the walk that starts it dropped
-- A value linking to another resource, added from the property picker or appended when a type is added, is looked up among the class its constructor declares, as the field the form opens with is: it searched every resource of the dataspace, and was named "Resource" instead of its class
-- A value can be added to a resource of more than one class: where the classes bring models of their own the form is built one prototype per class, and the property picker's Add failed with "The form could not be loaded" on finding more than one
-- A type can be added to a resource that has none: the property picker's Add did nothing in a block without types
-- A type added in a form starts as an empty lookup, not filled with a type the resource already has
-- A type picked in the form of a resource that exists is added to that resource: the form is fitted to the new type set, keeping the resource and its values, where it was rebuilt as a new, empty instance of the class under a fresh URI, so a save made after the rebuild created that instead
-- A paged view's status counts its rows: a container's children were described with their topics, so a page of 20 read "1–40"
-- A dataspace described after the platform started (an extension making dataspaces on the fly, or a context reloaded from a shared store) is versioned when its description says so: the versioning repository is read from the descriptions as they are when a graph is written or a version asked for, not once at startup
-- An empty write through the Linked Data proxy keeps its `Content-Type`, so an empty append is answered `204` as it is directly instead of `400`
-- A `502` for an upstream failure (a SPARQL result the Varnish store cut short, a result that could not be read) carries a description with the failure's message, not Tomcat's HTML error page
+
+## [6.6.0] - 2026-12-01
+### Migration
+- A deployment on a stock Fuseki sets `SERVICE_DELEGATION=false`, since only the LinkedDataHub triplestore handles the delegation marker
+- Package stylesheets pass `for-class` to platform templates, where they passed `forClass`
+- Indexed search on a running instance: copy the text index (`config/fuseki/config.ttl`) and `sd:propertyFeature` (`config/system.trig`), restart, `make reindex`
+- SPARQL at `/context` needs `acl:Append` on the root admin's public context authorization, as `platform/datasets/admin.trig` now seeds it
+- `ldh admin create group|authorization|ontology` only create, failing on an existing document; scripts that re-run them pass `--if-absent`
+
+### Security
+- nginx's rate limits exempt the platform's requests by the proxy secret in `Rate-Limit-Exempt`, where a private address used to
+- `PATCH /settings` refuses to change a dataspace's `lds:origin` or `lds:service` (`422`)
+- `PATCH /settings` refuses to change `lds:versioningRepository`
+
+### Added
+- `/context` answers SPARQL over the public context (`GET ?query=` or POST; updates `405`), so a view can list the deployment's dataspaces
+- `SERVICE` federates to another dataspace, local or remote, on behalf of the asking agent, whose access the target decides (`SERVICE_DELEGATION`)
+- `atomgraph/linkeddatahub-fuseki`: the triplestore image with the delegation module (`fuseki-module/`), built and released with the platform
+- The search box queries a text index where the dataspace's service declares `sd:propertyFeature text:query`, and a regex elsewhere (#549)
+- `make reindex` rebuilds a dataset's search index after a bulk load, and `make load` runs it
+- A view's Create opens one form for the new document (container, title, description) above the entity
+- Create > Item and Create > Container prefill the container or parent with the current page, changeable through a lookup
+- A SELECT chart drawn as a Table pages its rows with the view's pager (#219)
+- A view's facet on a string-ranged property is a case-insensitive text input (#99)
+- The `PROV` vocabulary gains activity and agent terms (`used`, `wasAssociatedWith`, `actedOnBehalfOf`, `SoftwareAgent`, `Plan`, …)
+- `ldh put|post|patch|delete --if-match ETAG` write against a state read earlier (`412` if it changed), and `ldh put --create-only` only creates
+- `--fragment NAME` beside `--uri` on the `add` commands names the new resource `#NAME` in the document, as Web-Algebra's `<fragment>`
+
+### Changed
+- A `SERVICE` naming an internal address or a variable answers `400`, even with `ALLOW_INTERNAL_URLS`; a local dataspace is reached by its endpoint
+- `PATCH` accepts leaving a resource the document describes untyped; the document itself still needs its type
+- A container's children view lists its documents themselves: `ldh:SelectChildren` no longer selects their `foaf:primaryTopic`
+- The stylesheets' `forClass` parameter, variable and context key are renamed `for-class`
+- The `ldh` plugin's skills show how to check a type's property views without a browser
+- The `ldh` plugin's dataset skill chunks multi-million-row CSVs, keeps mappings to standard SPARQL 1.1, and runs `arq` from Jena 6.3
+- The assistant sends the dataspace context with a question, so a question spanning dataspaces can be planned
+- Web-Client dependency bumped to 6.1.2, Core to 5.1.1
+- `ldh add xhtml-block|object-block` append with one `PATCH` the server evaluates, so two blocks added at once no longer share a position
+- `ldh import csv|rdf` and `ldh admin import ontology --source` write in one request; `--file` replaces the document only if it is still the one read
+- `ldh delete` of a document already gone succeeds
+
+### Fixed
+- The assistant's long queries are POSTed, where a GET with the forwarded client certificate overflowed Tomcat's header limit (`400`)
+- A resource header's type chips are centred on its title
+- A property's views show on every class its `owl:unionOf` domain or range names
+- The settings dialog keeps package imports its catalog does not list
+- An empty concept scheme can get its first concept
+- A view's Create form refused on save keeps everything typed into it
+- The bootstrap's graph-by-graph load (QLever) sends N-Triples again, with Jena tools upgraded to 6.3.0 (#272)
+- A class-restricted lookup binds its classes with `VALUES` and applies its 100-result limit: 30 s drops to under a second on 15M quads
+- A linked value added from the property picker is looked up among its constructor's class
+- A value can be added to a resource of more than one class
+- A lookup's panel stays under its field on a CSS-zoomed page
+- The language field of a value in a modal is shown whole
+- A lookup across two classes shows a tag per class
+- A type can be added to a resource that has none
+- A type added in a form starts as an empty lookup
+- A type picked for an existing resource is added to it, keeping the resource and its values
+- A paged view's status counts its rows correctly
+- A dataspace described after startup is versioned when its description says so
+- A row saved in place keeps its properties' ontology labels
+- The assistant waits up to 10 minutes for a plan, where nginx cut it at 120 s
+- An empty write through the Linked Data proxy keeps its `Content-Type` and gets `204`
+- An upstream failure's `502` carries a description with its message
+- A view's paging, counting and mapping keep a subquery's own `LIMIT` and `OFFSET`
+- A facet popover's header names the predicate by its label, where it showed the URI (#588)
 
 ## [6.5.2] - 2026-11-12
 ### Fixed
