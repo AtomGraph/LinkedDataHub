@@ -1,4 +1,4 @@
-## [Unreleased]
+## [6.7.1] - 2026-12-07
 ### Fixed
 - The `class-stats` service runs its script and SPARQL update from the `atomgraph/linkeddatahub-fuseki` image; `docker-compose.yml` no longer mounts `platform/class-stats.sh` and `platform/class-stats.ru`, so a deployment with its own compose file drops its copies and pins that image for `class-stats`
 
