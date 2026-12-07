@@ -130,6 +130,7 @@ public class DelegatingServiceExecutor implements ChainingServiceExecutor
         {
             headers.put(ON_BEHALF_OF, marked.agent().toString());
             if (route.host() != null) headers.put("Host", route.host());
+            if (routes.rateLimitExemption(route) != null) headers.put(Routes.RATE_LIMIT_EXEMPT, routes.rateLimitExemption(route));
         });
         OpService delegated = withTarget(opExecute, route.url());
         try

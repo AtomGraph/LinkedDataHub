@@ -1,3 +1,7 @@
+## [Unreleased]
+### Fixed
+- A query joining more than ten solutions with a `SERVICE` naming a dataspace of the same deployment failed with `400`: nginx rate limited the triplestore's calls, one per solution, as an external client's. They now carry the proxy secret in `Rate-Limit-Exempt` (`LDH_DELEGATION_PROXY_SECRET` on the `fuseki` service); a deployment with its own compose file adds that variable
+
 ## [6.7.1] - 2026-12-07
 ### Fixed
 - The `class-stats` service runs its script and SPARQL update from the `atomgraph/linkeddatahub-fuseki` image; `docker-compose.yml` no longer mounts `platform/class-stats.sh` and `platform/class-stats.ru`, so a deployment with its own compose file drops its copies and pins that image for `class-stats`
