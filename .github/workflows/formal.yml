@@ -47,8 +47,8 @@ jobs:
         run: |
           formal/client/.lake/build/bin/ldh-client href-cases > /tmp/href-cases-model.tsv
           diff -u formal/client/href-cases.tsv /tmp/href-cases-model.tsv
-          curl -sSfL -o /tmp/saxon.jar https://repo1.maven.org/maven2/net/sf/saxon/Saxon-HE/12.9/Saxon-HE-12.9.jar
-          curl -sSfL -o /tmp/xmlresolver.jar https://repo1.maven.org/maven2/org/xmlresolver/xmlresolver/5.3.3/xmlresolver-5.3.3.jar
+          curl -sSfL --retry 5 --retry-all-errors -o /tmp/saxon.jar https://repo1.maven.org/maven2/net/sf/saxon/Saxon-HE/12.9/Saxon-HE-12.9.jar
+          curl -sSfL --retry 5 --retry-all-errors -o /tmp/xmlresolver.jar https://repo1.maven.org/maven2/org/xmlresolver/xmlresolver/5.3.3/xmlresolver-5.3.3.jar
           java -cp /tmp/saxon.jar:/tmp/xmlresolver.jar net.sf.saxon.Transform -xsl:formal/client/href-cases.xsl -it \
             cases=formal/client/href-cases.tsv web-client=web-client > /tmp/href-cases-xslt.tsv
           diff -u formal/client/href-cases.tsv /tmp/href-cases-xslt.tsv

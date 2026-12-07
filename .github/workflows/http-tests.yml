@@ -46,6 +46,10 @@ jobs:
       # this fails the build when one has fallen behind
       - name: Check that rdf/ and the CLI are at the platform's versions
         run: make cli-version-check
+      # deployment repositories copy docker-compose.yml without the platform's source and name published images in
+      # an override, so the file reads only the folders a deployment owns and builds only targets the release publishes
+      - name: Check that docker-compose.yml starts without the platform's source
+        run: .github/compose-check.sh
       - name: Build the ldh CLI
         run: mvn -B package # the CLI unit tests run here; the suite drives ldh for its fixtures
         working-directory: cli
