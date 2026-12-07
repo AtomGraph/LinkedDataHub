@@ -46,6 +46,14 @@ jobs:
       # this fails the build when one has fallen behind
       - name: Check that rdf/ and the CLI are at the platform's versions
         run: make cli-version-check
+      # deployment repositories copy docker-compose.yml without the platform's source, so what a service needs from
+      # it is in the service's image or an inline config, never a bind mount
+      - name: Check that docker-compose.yml mounts nothing from the source tree
+        run: |
+          if grep -nE '^[[:space:]]*- \./(platform|src)/' docker-compose.yml; then
+            echo "docker-compose.yml mounts files from the platform's source tree" >&2
+            exit 1
+          fi
       - name: Build the ldh CLI
         run: mvn -B package # the CLI unit tests run here; the suite drives ldh for its fixtures
         working-directory: cli

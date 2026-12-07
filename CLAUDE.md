@@ -122,6 +122,12 @@ The application runs as a multi-container setup:
 - **web-algebra** (opt-in: the `assistant` compose profile, `COMPOSE_PROFILES=assistant` in `.env`; the entrypoint reads the same variable, and `/context` publishes it as `lds:assistant` and the Assistant button is gated on; the image is proprietary): REST-VKG's `webalgebra-server-ldh` image — executes Web-Algebra plans and writes them from natural language for the assistant drawer (`xsl/client/chat.xsl`). nginx forwards `/webalgebra` (a reserved path, like `/static/` and `/uploads/`) to it with the caller's certificate; it presents the secretary's certificate to this instance with `On-Behalf-Of` naming the caller, which `WebIDFilter` honours because every agent's WebID document carries `<secretary> acl:delegates <agent>`. It addresses the instance by its public origin, rewritten to `nginx:9443` (`WEBALGEBRA_PROXY_HOST`), the same trick the platform's own `ClientUriRewriteFilter` plays
 - **varnish-frontend/varnish-admin/varnish-end-user**: Caching layers (admin and end-user caches both front the single `fuseki`)
 
+`docker-compose.yml` is copied as is into deployment repositories that have no platform source: `config/`, `ssl/`,
+`secrets/`, `.env` and an override that pins published images are all they add. So the file mounts nothing from
+`platform/` or `src/`; what a service needs from the source is in its image (`class-stats` runs from the `fuseki`
+image, which carries its script and update) or in an inline `configs:` block. The http-tests workflow fails on such
+a mount.
+
 ### Data Flow
 1. Requests come through nginx proxy
 2. Varnish provides caching layer

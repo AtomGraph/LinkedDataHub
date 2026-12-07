@@ -91,6 +91,11 @@ FROM atomgraph/fuseki:6.1.0 AS fuseki
 
 COPY --from=maven /usr/src/fuseki-module/target/linkeddatahub-fuseki.jar /fuseki/extra/linkeddatahub-fuseki.jar
 
+# the script and the SPARQL update the class-stats service runs from this image, before the store opens
+
+COPY platform/class-stats.sh /class-stats.sh
+COPY platform/class-stats.ru /class-stats.ru
+
 ENTRYPOINT [ "sh", "-c", "exec \"$JAVA_HOME/bin/java\" $JAVA_OPTIONS -Djdk.httpclient.allowRestrictedHeaders=host -cp \"$FUSEKI_DIR/$FUSEKI_JAR:/fuseki/extra/*\" org.apache.jena.fuseki.main.cmds.FusekiServerCmd \"$@\"", "--" ]
 
 
