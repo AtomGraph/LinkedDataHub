@@ -1,6 +1,7 @@
 ## [Unreleased]
 ### Fixed
 - A query joining more than ten solutions with a `SERVICE` naming a dataspace of the same deployment failed with `400`: nginx rate limited the triplestore's calls, one per solution, as an external client's. They now carry the proxy secret in `Rate-Limit-Exempt` (`LDH_DELEGATION_PROXY_SECRET` on the `fuseki` service); a deployment with its own compose file adds that variable
+- A large static file, such as the icon font or the client stylesheet, is no longer cut short when the frontend Varnish store is full of small pages, which left pages without icons and their blocks unrendered: a fetch may evict up to 1000 cached objects to make room for it (`nuke_limit`), not 50
 
 ## [6.7.1] - 2026-12-07
 ### Fixed

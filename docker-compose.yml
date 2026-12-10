@@ -265,7 +265,7 @@ services:
     volumes:
       - varnish_frontend_cache:/var/lib/varnish
     entrypoint: varnishd
-    command: [ "-F", "-f", "/etc/varnish/default.vcl", "-a", "http=:6060,HTTP", "-a", "proxy=:8443,PROXY", "-p", "feature=+http2", "-s", "file,/var/lib/varnish/storage.bin,${VARNISH_FRONTEND_STORAGE:-3G}", "-t", "86400" ] # -F: foreground, -f: config, -a: listeners, -p: http2, -s: storage (keep it below the container's mem_limit, which the mapped file counts against), -t: TTL
+    command: [ "-F", "-f", "/etc/varnish/default.vcl", "-a", "http=:6060,HTTP", "-a", "proxy=:8443,PROXY", "-p", "feature=+http2", "-s", "file,/var/lib/varnish/storage.bin,${VARNISH_FRONTEND_STORAGE:-3G}", "-t", "86400", "-p", "nuke_limit=1000" ] # -F: foreground, -f: config, -a: listeners, -p: http2, -s: storage (keep it below the container's mem_limit, which the mapped file counts against), -t: TTL, -p: nuke_limit - the cached objects a fetch may evict to make room; at the default 50, a full store of small pages cut the icon font and the client stylesheet short
   varnish-admin:
     image: varnish:7.7.3
     user: root # otherwise the varnish user does not have permissions to the mounted folder which is owner by root
