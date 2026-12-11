@@ -16,6 +16,7 @@
  */
 package com.atomgraph.linkeddatahub.server.util;
 
+import jakarta.ws.rs.HttpMethod;
 import com.atomgraph.client.util.jena.PrefixGraphRepository;
 import com.atomgraph.linkeddatahub.client.GraphStoreClient;
 import com.atomgraph.linkeddatahub.client.RedirectingClient;
@@ -350,6 +351,10 @@ public class PackageService
                 new Skolemizer(docURI.toString()).apply(model);
 
                 getSystem().getServiceContext(endUserApp.getAdminDataspace().getService()).getGraphStoreClient().putModel(docURI.toString(), model);
+                // written around the document resource, whose writes are what the response filter commits: the copy
+                // is committed here, so that a versioned admin's history holds the ontology as it was delivered
+                getSystem().getGraphVersioningService().commitAsync(getSystem(), endUserApp.getAdminDataspace(), docURI,
+                    getSystem().getSecretaryWebIDURI().toString(), HttpMethod.PUT);
 
                 if (log.isInfoEnabled()) log.info("Materialized package ontology <{}> as <{}>", ontologyURI, docURI);
             }

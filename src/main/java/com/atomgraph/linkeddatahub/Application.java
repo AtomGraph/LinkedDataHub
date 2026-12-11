@@ -1731,7 +1731,7 @@ public class Application extends ResourceConfig
      */
     public void submitImport(CSVImport csvImport, com.atomgraph.linkeddatahub.dataspaces.model.Dataspace app, Service service, Service adminService, String baseURI, GraphStoreClient gsc)
     {
-        new ImportExecutor(importThreadPool).start(service, adminService, this, baseURI, gsc, csvImport);
+        new ImportExecutor(importThreadPool, app).start(service, adminService, this, baseURI, gsc, csvImport);
     }
 
     /**
@@ -1746,7 +1746,7 @@ public class Application extends ResourceConfig
      */
     public void submitImport(RDFImport rdfImport, com.atomgraph.linkeddatahub.dataspaces.model.Dataspace app, Service service, Service adminService, String baseURI, GraphStoreClient gsc)
     {
-        new ImportExecutor(importThreadPool).start(service, adminService, this, baseURI, gsc, rdfImport);
+        new ImportExecutor(importThreadPool, app).start(service, adminService, this, baseURI, gsc, rdfImport);
     }
     
     /**

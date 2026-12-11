@@ -57,6 +57,9 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 /**
@@ -108,6 +111,9 @@ public class ResponseHeadersFilterTest
         when(response.hasEntity()).thenReturn(true);
         when(response.getMediaType()).thenReturn(MediaType.TEXT_HTML_TYPE);
         when(response.getHeaders()).thenReturn(headers);
+        // as the container's does, the header string reads the headers the filter has set so far
+        when(response.getHeaderString(anyString())).thenAnswer(inv -> headers.containsKey(inv.getArgument(0)) ?
+            headers.get(inv.getArgument(0)).stream().map(Object::toString).collect(java.util.stream.Collectors.joining(",")) : null);
         when(request.getUriInfo()).thenReturn(uriInfo);
         when(request.getSecurityContext()).thenReturn(securityContext);
         when(request.getProperty(AC.uri.getURI())).thenReturn(null);
@@ -555,6 +561,139 @@ public class ResponseHeadersFilterTest
         assertTrue(link().contains("<" + DOCUMENT_URI + ">; rel=\"original\""));
         assertTrue(link().contains("rel=\"timemap\""));
         assertTrue(link().contains("rel=\"timegate\""));
+    }
+
+    private static final java.time.Instant COMMITTED = java.time.Instant.parse("2026-12-10T10:00:00Z");
+    private static final String COMMITTED_RFC1123 = "Thu, 10 Dec 2026 10:00:00 GMT";
+
+    /**
+     * The Original Resource links its latest Memento with rel="last memento" and the Memento's datetime (RFC 7089
+     * section 2.2.4), so a client learns the current version from the document itself.
+     */
+    @Test
+    public void testOriginalResourceLinksItsLatestMemento() throws IOException
+    {
+        versioned();
+        when(request.getMethod()).thenReturn("GET");
+        when(versioningService.getLatestMemento(APP_URI, BASE_URI, DOCUMENT_URI)).
+            thenReturn(Optional.of(new com.atomgraph.linkeddatahub.client.GitHubClient.CommitInfo("abc123", COMMITTED, "agent")));
+        when(application.getBaseURI()).thenReturn(BASE_URI);
+
+        filter.filter(request, response);
+
+        assertTrue(link().contains("<" + DOCUMENT_URI + "?version=abc123>; rel=\"last memento\"; datetime=\"" + COMMITTED_RFC1123 + "\""), link());
+        assertFalse(link().contains("prev memento"));
+    }
+
+    /**
+     * While a commit of the document is on its way the latest Memento is an older state: no link, and the response is not
+     * stored, as the entity tag does not change when the commit lands.
+     */
+    @Test
+    public void testNoLatestMementoWhileACommitIsPending() throws IOException
+    {
+        versioned();
+        when(request.getMethod()).thenReturn("GET");
+        when(versioningService.isCommitPending(DOCUMENT_URI)).thenReturn(true);
+
+        filter.filter(request, response);
+
+        assertFalse(link().contains("memento"));
+        assertTrue(headers.getFirst(HttpHeaders.CACHE_CONTROL).toString().contains("no-store"));
+        verify(versioningService, never()).getLatestMemento(any(), any(), any());
+    }
+
+    /** After a failed commit there is no version of the current state either, and none is linked. */
+    @Test
+    public void testNoLatestMementoAfterAFailedCommit() throws IOException
+    {
+        versioned();
+        when(request.getMethod()).thenReturn("GET");
+        when(versioningService.getLatestMemento(APP_URI, BASE_URI, DOCUMENT_URI)).thenReturn(Optional.empty()); // what it answers when failed
+        when(application.getBaseURI()).thenReturn(BASE_URI);
+
+        filter.filter(request, response);
+
+        assertFalse(link().contains("memento"));
+    }
+
+    /** A history that cannot be read does not fail the document: it is served without the link, and not stored. */
+    @Test
+    public void testUnreadableHistoryOmitsTheLink() throws IOException
+    {
+        versioned();
+        when(request.getMethod()).thenReturn("GET");
+        when(application.getBaseURI()).thenReturn(BASE_URI);
+        when(versioningService.getLatestMemento(APP_URI, BASE_URI, DOCUMENT_URI)).thenThrow(new IllegalStateException("host unreachable"));
+
+        filter.filter(request, response);
+
+        assertFalse(link().contains("memento"));
+        assertTrue(headers.getFirst(HttpHeaders.CACHE_CONTROL).toString().contains("no-store"));
+    }
+
+    /** A Memento links the one before it with rel="prev memento", and stays immutable once its place is known. */
+    @Test
+    public void testMementoLinksThePreviousMemento() throws IOException
+    {
+        versioned();
+        when(request.getMethod()).thenReturn("GET");
+        when(application.getBaseURI()).thenReturn(BASE_URI);
+        queryParameters.putSingle(DocumentHierarchyGraphStoreImpl.VERSION_PARAM_NAME, "def456");
+        headers.putSingle(HttpHeaders.CACHE_CONTROL, "max-age=31536000, immutable");
+        when(versioningService.isListed(APP_URI, BASE_URI, DOCUMENT_URI, "def456")).thenReturn(true);
+        when(versioningService.getPriorMemento(APP_URI, BASE_URI, DOCUMENT_URI, "def456")).
+            thenReturn(Optional.of(new com.atomgraph.linkeddatahub.client.GitHubClient.CommitInfo("abc123", COMMITTED, "agent")));
+
+        filter.filter(request, response);
+
+        assertTrue(link().contains("<" + DOCUMENT_URI + "?version=abc123>; rel=\"prev memento\"; datetime=\"" + COMMITTED_RFC1123 + "\""), link());
+        assertFalse(link().contains("last memento"), "a Memento does not say which is the latest: that changes");
+        assertTrue(headers.getFirst(HttpHeaders.CACHE_CONTROL).toString().contains("immutable"));
+    }
+
+    /** The first Memento has no previous one. */
+    @Test
+    public void testFirstMementoHasNoPreviousMemento() throws IOException
+    {
+        versioned();
+        when(request.getMethod()).thenReturn("GET");
+        when(application.getBaseURI()).thenReturn(BASE_URI);
+        queryParameters.putSingle(DocumentHierarchyGraphStoreImpl.VERSION_PARAM_NAME, "abc123");
+        when(versioningService.isListed(APP_URI, BASE_URI, DOCUMENT_URI, "abc123")).thenReturn(true);
+        when(versioningService.getPriorMemento(APP_URI, BASE_URI, DOCUMENT_URI, "abc123")).thenReturn(Optional.empty());
+
+        filter.filter(request, response);
+
+        assertFalse(link().contains("memento"));
+    }
+
+    /** A Memento the history does not list yet has no known previous one, and is not stored without it. */
+    @Test
+    public void testUnlistedMementoIsNotStored() throws IOException
+    {
+        versioned();
+        when(request.getMethod()).thenReturn("GET");
+        when(application.getBaseURI()).thenReturn(BASE_URI);
+        queryParameters.putSingle(DocumentHierarchyGraphStoreImpl.VERSION_PARAM_NAME, "def456");
+        headers.putSingle(HttpHeaders.CACHE_CONTROL, "max-age=31536000, immutable");
+        when(versioningService.isListed(APP_URI, BASE_URI, DOCUMENT_URI, "def456")).thenReturn(false);
+
+        filter.filter(request, response);
+
+        assertEquals("no-store", headers.getFirst(HttpHeaders.CACHE_CONTROL).toString());
+    }
+
+    /** An unversioned dataspace links no Memento. */
+    @Test
+    public void testUnversionedDocumentLinksNoMemento() throws IOException
+    {
+        when(request.getMethod()).thenReturn("GET");
+
+        filter.filter(request, response);
+
+        assertFalse(link().contains("memento"));
+        verify(versioningService, never()).getLatestMemento(any(), any(), any());
     }
 
     // SERIALIZATION

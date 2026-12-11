@@ -191,6 +191,8 @@ public class AccessRequest
             new Skolemizer(graphUri.toString()).apply(requestModel);
             // store access request in the admin service
             getSystem().getServiceContext(getDataspace().getAdminDataspace().getService()).getGraphStoreClient().add(graphUri.toString(), requestModel);
+            // written around the document resource, so committed here if the admin dataspace is versioned
+            getSystem().getGraphVersioningService().commitAsync(getSystem(), getDataspace().getAdminDataspace(), graphUri, agent.getURI(), HttpMethod.POST);
         }
 
         return Response.created(location).build();

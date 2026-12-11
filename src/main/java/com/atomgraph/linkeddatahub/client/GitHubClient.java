@@ -74,8 +74,28 @@ public class GitHubClient
     private final String authorization;
     private final String owner, repo, branch;
 
-    /** Result of a file commit: the commit SHA and the file's new blob SHA */
-    public record Commit(String commitSha, String blobSha) { }
+    /**
+     * Result of a file commit: the commit SHA, the file's new blob SHA and the commit's committer datetime.
+     *
+     * @param commitSha commit SHA
+     * @param blobSha the file's blob SHA
+     * @param datetime committer datetime, or null if the response did not carry it
+     */
+    public record Commit(String commitSha, String blobSha, Instant datetime)
+    {
+
+        /**
+         * Constructs a commit result without a datetime.
+         *
+         * @param commitSha commit SHA
+         * @param blobSha the file's blob SHA
+         */
+        public Commit(String commitSha, String blobSha)
+        {
+            this(commitSha, blobSha, null);
+        }
+
+    }
 
     /**
      * Constructs a client for one repository branch.
@@ -129,7 +149,11 @@ public class GitHubClient
                 if (response.getStatus() == Response.Status.OK.getStatusCode() || response.getStatus() == Response.Status.CREATED.getStatusCode())
                 {
                     JsonObject result = response.readEntity(JsonObject.class);
-                    return new Commit(result.getJsonObject("commit").getString("sha"), result.getJsonObject("content").getString("sha"));
+                    JsonObject commit = result.getJsonObject("commit");
+                    // the committer date, which is what getCommitDate() reads and a Memento's Memento-Datetime is
+                    Instant datetime = commit.containsKey("committer") && commit.getJsonObject("committer").containsKey("date") ?
+                        Instant.parse(commit.getJsonObject("committer").getString("date")) : null;
+                    return new Commit(commit.getString("sha"), result.getJsonObject("content").getString("sha"), datetime);
                 }
 
                 if (response.getStatus() == Response.Status.CONFLICT.getStatusCode() && attempt < MAX_CONFLICT_RETRIES)
@@ -256,6 +280,37 @@ public class GitHubClient
             path, owner, repo, MAX_COMMIT_PAGES * COMMITS_PER_PAGE);
 
         return commits;
+    }
+
+    /**
+     * Returns the most recent commit that touched a file on the branch, with one request rather than the file's whole
+     * history. Unlike {@link #listCommits(String)}, a failed request is not taken for a file without commits.
+     *
+     * @param path file path within the repository
+     * @return the most recent commit, or empty if the file has no history
+     * @throws RuntimeException if the request fails
+     */
+    public Optional<CommitInfo> getLatestCommit(String path)
+    {
+        try (Response response = invoke(() -> endpoint.path("repos/{owner}/{repo}/commits").
+                queryParam("path", path).
+                queryParam("sha", branch).
+                queryParam("per_page", 1).
+                resolveTemplate("owner", owner).resolveTemplate("repo", repo).
+                request(GITHUB_JSON).
+                header(HttpHeaders.AUTHORIZATION, authorization).
+                buildGet()))
+        {
+            if (response.getStatus() != Response.Status.OK.getStatusCode())
+                throw new RuntimeException("GitHub listing of the commits of '" + path + "' in " + owner + "/" + repo + " failed with status " + response.getStatus());
+
+            JsonArray array = response.readEntity(JsonArray.class);
+            if (array.isEmpty()) return Optional.empty();
+
+            JsonObject commit = array.get(0).asJsonObject();
+            JsonObject author = commit.getJsonObject("commit").getJsonObject("author");
+            return Optional.of(new CommitInfo(commit.getString("sha"), Instant.parse(author.getString("date")), author.getString("name")));
+        }
     }
 
     /**

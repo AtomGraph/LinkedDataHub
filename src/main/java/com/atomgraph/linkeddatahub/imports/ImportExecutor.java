@@ -47,6 +47,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.HttpMethod;
 import jakarta.ws.rs.core.UriBuilder;
 import org.apache.jena.query.Dataset;
 import org.apache.jena.query.ParameterizedSparqlString;
@@ -84,6 +85,7 @@ public class ImportExecutor
         toArray(jakarta.ws.rs.core.MediaType[]::new);
 
     private final ExecutorService execService;
+    private final com.atomgraph.linkeddatahub.dataspaces.model.Dataspace dataspace;
 
     /**
      * Construct executor from thread pool.
@@ -92,7 +94,19 @@ public class ImportExecutor
      */
     public ImportExecutor(ExecutorService execService)
     {
+        this(execService, null);
+    }
+
+    /**
+     * Construct executor from thread pool, for imports into a dataspace whose documents may be versioned.
+     *
+     * @param execService thread pool service
+     * @param dataspace the dataspace the imports belong to, or null
+     */
+    public ImportExecutor(ExecutorService execService, com.atomgraph.linkeddatahub.dataspaces.model.Dataspace dataspace)
+    {
         this.execService = execService;
+        this.dataspace = dataspace;
     }
 
     /**
@@ -194,6 +208,7 @@ public class ImportExecutor
             provImport.addProperty(PROV.endedAtTime, provImport.getModel().createTypedLiteral(Calendar.getInstance()));
 
             appendProvGraph(provImport, system.getServiceContext(service).getGraphStoreClient());
+            commitProvGraph(provImport, system);
         };
     }
 
@@ -218,6 +233,7 @@ public class ImportExecutor
             provImport.addProperty(PROV.endedAtTime, provImport.getModel().createTypedLiteral(Calendar.getInstance()));
 
             appendProvGraph(provImport, system.getServiceContext(service).getGraphStoreClient());
+            commitProvGraph(provImport, system);
         };
     }
 
@@ -247,6 +263,7 @@ public class ImportExecutor
                     provImport.addProperty(PROV.endedAtTime, importInst.getModel().createTypedLiteral(Calendar.getInstance()));
 
                     appendProvGraph(provImport, system.getServiceContext(service).getGraphStoreClient());
+                    commitProvGraph(provImport, system);
                 }
                 // could not save RDF
                 if (t.getCause() instanceof ImportException ie)
@@ -259,11 +276,27 @@ public class ImportExecutor
                     provImport.addProperty(PROV.endedAtTime, importInst.getModel().createTypedLiteral(Calendar.getInstance()));
 
                     appendProvGraph(provImport, system.getServiceContext(service).getGraphStoreClient());
+                    commitProvGraph(provImport, system);
                 }
             }
 
             return null;
         };
+    }
+
+    /**
+     * Schedules the commit of the import's graph after its provenance was appended to it straight in the store, so that
+     * the import document's history holds it, if the dataspace is versioned.
+     *
+     * @param provImport import resource
+     * @param system system application
+     */
+    protected void commitProvGraph(Resource provImport, com.atomgraph.linkeddatahub.Application system)
+    {
+        if (getDataspace() == null) return;
+
+        URI graphURI = UriBuilder.fromUri(provImport.getURI()).fragment(null).build();
+        system.getGraphVersioningService().commitAsync(system, getDataspace(), graphURI, system.getSecretaryWebIDURI().toString(), HttpMethod.POST);
     }
 
     /**
@@ -315,6 +348,16 @@ public class ImportExecutor
         return new StreamRDFOutputWriter(service, adminService, system, gsc, baseURI, query, imp.getGraphName() != null ? imp.getGraphName().getURI() : null);
     }
 
+
+    /**
+     * Returns the dataspace the imports belong to.
+     *
+     * @return dataspace, or null if not known
+     */
+    public com.atomgraph.linkeddatahub.dataspaces.model.Dataspace getDataspace()
+    {
+        return dataspace;
+    }
 
     /**
      * Returns executor service that contains a thread pool.

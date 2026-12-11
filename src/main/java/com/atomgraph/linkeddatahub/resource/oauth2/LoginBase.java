@@ -15,6 +15,7 @@
  *
  */package com.atomgraph.linkeddatahub.resource.oauth2;
 
+import jakarta.ws.rs.HttpMethod;
 import com.atomgraph.core.exception.ConfigurationException;
 import com.atomgraph.linkeddatahub.dataspaces.model.AdminDataspace;
 import com.atomgraph.linkeddatahub.dataspaces.model.Dataspace;
@@ -243,6 +244,8 @@ public abstract class LoginBase
                     agent = agentModel.createResource(agentGraphUri.toString()).getPropertyResourceValue(FOAF.primaryTopic);
 
                     getSystem().getServiceContext(getAgentService()).getGraphStoreClient().putModel(agentGraphUri.toString(), agentModel);
+                    // the agent's documents are written around the document resource, so committed here if the admin is versioned
+                    getSystem().getGraphVersioningService().commitAsync(getSystem(), getRootAdminDataspace(), agentGraphUri, agent.getURI(), HttpMethod.PUT);
 
                     // purge agent lookup from proxy cache (if email is present)
                     if (mbox.isPresent() && agentSvcProxy != null)
@@ -260,6 +263,7 @@ public abstract class LoginBase
                     new Skolemizer(authGraphUri.toString()).apply(authModel);
 
                     getSystem().getServiceContext(getAgentService()).getGraphStoreClient().putModel(authGraphUri.toString(), authModel);
+                    getSystem().getGraphVersioningService().commitAsync(getSystem(), getRootAdminDataspace(), authGraphUri, agent.getURI(), HttpMethod.PUT);
 
                     try
                     {
@@ -288,10 +292,12 @@ public abstract class LoginBase
                     agentModel.add(agentModel.createResource(getSystem().getSecretaryWebIDURI().toString()), ACL.delegates, agent); // make secretary delegate whis agent
 
                     getSystem().getServiceContext(getAgentService()).getGraphStoreClient().add(agentGraph.getURI(), agentModel);
+                    getSystem().getGraphVersioningService().commitAsync(getSystem(), getRootAdminDataspace(), URI.create(agentGraph.getURI()), agent.getURI(), HttpMethod.POST);
                 }
 
                 userAccount.addProperty(SIOC.ACCOUNT_OF, agent);
                 getSystem().getServiceContext(getAgentService()).getGraphStoreClient().putModel(userAccountGraphUri.toString(), accountModel);
+                getSystem().getGraphVersioningService().commitAsync(getSystem(), getRootAdminDataspace(), userAccountGraphUri, agent.getURI(), HttpMethod.PUT);
 
                 // purge user account lookup from proxy cache
                 if (agentSvcProxy != null) ban(agentSvcProxy, jwt.getSubject());

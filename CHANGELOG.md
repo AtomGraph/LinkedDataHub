@@ -1,5 +1,15 @@
 ## [Unreleased]
+### Added
+- A versioned document links its latest Memento, `rel="last memento"` with its `datetime` (RFC 7089 §2.2.4), and a Memento the one before it, `rel="prev memento"`. No latest Memento is linked while a commit of the document is pending (the response is then `no-store`) or after it failed
+
+### Changed
+- The TimeGate tells a failed commit from a pending one: `503` with `Retry-After` while the commit is on its way, `500` with the reason in plain text and no `Retry-After` once it failed, until the next write is committed
+- The namespace ontology seeded for a new dataspace no longer carries `owl:versionInfo "1.0-SNAPSHOT"`, which nothing maintained
+
 ### Fixed
+- Right after a commit, the TimeGate asked for the most recent version (no `Accept-Datetime`) could redirect to the one before it, as GitHub lists a file's commits seconds after making them; it now selects the commit the platform made
+- Writes that go to the store directly rather than through the document resource are versioned too: an imported package's ontology copy in the admin, an OAuth login's agent, authorization and account documents, an access request, and an import's provenance
+- `/ns?version=…`, `/ns?timemap` and `/ns?timegate` answer `404`, where they answered with the current ontology: the endpoint is not versioned
 - A query joining more than ten solutions with a `SERVICE` naming a dataspace of the same deployment failed with `400`: nginx rate limited the triplestore's calls, one per solution, as an external client's. They now carry the proxy secret in `Rate-Limit-Exempt` (`LDH_DELEGATION_PROXY_SECRET` on the `fuseki` service); a deployment with its own compose file adds that variable
 
 ## [6.7.1] - 2026-12-07

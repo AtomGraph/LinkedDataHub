@@ -30,6 +30,8 @@ import com.atomgraph.linkeddatahub.model.auth.Agent;
 import com.atomgraph.linkeddatahub.server.model.impl.Dispatcher;
 import com.atomgraph.linkeddatahub.server.model.impl.DocumentHierarchyGraphStoreImpl;
 import com.atomgraph.linkeddatahub.server.security.AuthorizationContext;
+import com.atomgraph.linkeddatahub.client.GitHubClient;
+import com.atomgraph.linkeddatahub.server.util.GraphVersioningService;
 import com.atomgraph.linkeddatahub.server.util.Link;
 import com.atomgraph.linkeddatahub.vocabulary.ACL;
 import com.atomgraph.linkeddatahub.vocabulary.LDH;
@@ -37,6 +39,7 @@ import com.atomgraph.linkeddatahub.vocabulary.LDS;
 import com.atomgraph.linkeddatahub.writer.TimeMapWriter;
 import java.io.IOException;
 import java.net.URI;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -175,6 +178,14 @@ public class ResponseHeadersFilter implements ContainerResponseFilter
                 // the Original Resource itself MUST NOT carry rel=original
                 if (isSnapshotRequest)
                     response.getHeaders().add(HttpHeaders.LINK, Link.fromUri(originalURI).rel("original").build());
+
+                if ((HttpMethod.GET.equals(request.getMethod()) || HttpMethod.HEAD.equals(request.getMethod())) &&
+                        (response.getStatusInfo().getFamily() == Response.Status.Family.SUCCESSFUL || response.getStatus() == Response.Status.NOT_MODIFIED.getStatusCode()))
+                {
+                    String version = request.getUriInfo().getQueryParameters().getFirst(DocumentHierarchyGraphStoreImpl.VERSION_PARAM_NAME);
+                    if (!isSnapshotRequest) addLastMementoLink(response, application, originalURI);
+                    else if (version != null) addPrevMementoLink(response, application, originalURI, version);
+                }
             }
             // add Link rel=ac:stylesheet, if the stylesheet URI is specified
             if (application.getStylesheet() != null)
@@ -207,6 +218,91 @@ public class ResponseHeadersFilter implements ContainerResponseFilter
             String linkValue = response.getHeaders().get(HttpHeaders.LINK).toString();
             response.getHeaders().putSingle(HttpHeaders.LINK, linkValue.substring(1, linkValue.length() - 1)); // trim leading and trailing bracket added by toString()
         }
+    }
+
+    /**
+     * Links the Original Resource to its latest Memento: <code>rel="last memento"</code> with the Memento's
+     * <code>datetime</code>. RFC 7089 &sect;2.2.4 lets a response from an Original Resource carry links with the
+     * <code>memento</code> relation type, and requires their <code>datetime</code> attribute (the Memento's
+     * <code>Memento-Datetime</code>, RFC 1123 in GMT); &sect;2.1.3 and the examples of &sect;4.1.2 qualify it with
+     * <code>last</code> (RFC 8288) for the most recent one.
+     * No link is sent while a commit of the document is on its way or after it failed: the latest Memento is then an
+     * older state than the one served. While one is on its way the response is not stored either: the entity tag does
+     * not change when the commit lands, so a cache revalidating it would keep the response without the link. A failed
+     * commit lasts until the next write, which evicts the response anyway.
+     *
+     * @param response response context
+     * @param dataspace the document's dataspace
+     * @param originalURI document URI
+     */
+    public void addLastMementoLink(ContainerResponseContext response, Dataspace dataspace, URI originalURI)
+    {
+        GraphVersioningService versioning = getSystem().getGraphVersioningService();
+        if (versioning.isCommitPending(originalURI))
+        {
+            response.getHeaders().putSingle(HttpHeaders.CACHE_CONTROL, "no-store");
+            return;
+        }
+
+        try
+        {
+            versioning.getLatestMemento(dataspace.getURI(), dataspace.getBaseURI(), originalURI).
+                filter(commit -> commit.datetime() != null).
+                ifPresent(commit -> response.getHeaders().add(HttpHeaders.LINK, getMementoLink(originalURI, commit, "last")));
+        }
+        catch (RuntimeException ex)
+        {
+            if (log.isWarnEnabled()) log.warn("Could not read the latest version of <{}>; not linking it", originalURI, ex);
+            response.getHeaders().putSingle(HttpHeaders.CACHE_CONTROL, "no-store");
+        }
+    }
+
+    /**
+     * Links a Memento to the one before it: <code>rel="prev memento"</code> with that Memento's <code>datetime</code>
+     * (RFC 7089 &sect;2.2.4, which lets a response from a Memento carry links with the <code>memento</code> relation
+     * type, and &sect;2.1.3, which names <code>prev</code> among the relation types that navigate between Mementos).
+     * The first Memento has none. A Memento is immutable, and so is the one before it, unless the history does not list
+     * this one yet - the repository host lists a commit seconds after making it - or could not be read: the response is
+     * then not stored, as its entity tag is its commit SHA and a cache would keep it without the link for good.
+     *
+     * @param response response context
+     * @param dataspace the document's dataspace
+     * @param originalURI document URI
+     * @param version commit SHA of the Memento, as requested
+     */
+    public void addPrevMementoLink(ContainerResponseContext response, Dataspace dataspace, URI originalURI, String version)
+    {
+        GraphVersioningService versioning = getSystem().getGraphVersioningService();
+        try
+        {
+            if (!versioning.isListed(dataspace.getURI(), dataspace.getBaseURI(), originalURI, version))
+                response.getHeaders().putSingle(HttpHeaders.CACHE_CONTROL, "no-store");
+            versioning.getPriorMemento(dataspace.getURI(), dataspace.getBaseURI(), originalURI, version).
+                ifPresent(commit -> response.getHeaders().add(HttpHeaders.LINK, getMementoLink(originalURI, commit, "prev")));
+        }
+        catch (RuntimeException ex)
+        {
+            if (log.isWarnEnabled()) log.warn("Could not read the version history of <{}>; not linking the Memento before '{}'", originalURI, version, ex);
+            response.getHeaders().putSingle(HttpHeaders.CACHE_CONTROL, "no-store");
+        }
+    }
+
+    /**
+     * Returns the link to a document's Memento at a commit, with the <code>memento</code> relation type qualified by
+     * another, and the <code>datetime</code> RFC 7089 &sect;2.2.4 requires.
+     *
+     * @param originalURI document URI
+     * @param commit the commit
+     * @param qualifier the relation type qualifying <code>memento</code>, such as <code>last</code> or <code>prev</code>
+     * @return the link
+     */
+    public static Link getMementoLink(URI originalURI, GitHubClient.CommitInfo commit, String qualifier)
+    {
+        return Link.fromUri(URI.create(originalURI + "?" + DocumentHierarchyGraphStoreImpl.VERSION_PARAM_NAME + "=" + commit.sha())).
+            rel(qualifier).
+            rel("memento").
+            param("datetime", TimeMapWriter.RFC_1123_GMT.format(commit.datetime().atZone(ZoneId.of("GMT")))).
+            build();
     }
 
     /**

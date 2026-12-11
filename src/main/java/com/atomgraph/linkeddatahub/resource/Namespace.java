@@ -30,6 +30,7 @@ import static com.atomgraph.core.model.SPARQLEndpoint.USING_NAMED_GRAPH_URI;
 import com.atomgraph.core.model.impl.dataset.ServiceImpl;
 import com.atomgraph.linkeddatahub.dataspaces.model.Dataspace;
 import com.atomgraph.linkeddatahub.dataspaces.model.EndUserDataspace;
+import com.atomgraph.linkeddatahub.server.model.impl.DocumentHierarchyGraphStoreImpl;
 import com.atomgraph.linkeddatahub.server.util.OntologyRepository;
 import java.net.URI;
 import java.util.List;
@@ -44,6 +45,7 @@ import jakarta.ws.rs.POST;
 import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.HttpMethod;
 import jakarta.ws.rs.NotAllowedException;
+import jakarta.ws.rs.NotFoundException;
 import jakarta.ws.rs.core.Response.Status;
 import jakarta.ws.rs.core.SecurityContext;
 import jakarta.ws.rs.core.UriInfo;
@@ -103,6 +105,7 @@ public class Namespace extends com.atomgraph.core.model.impl.SPARQLEndpointImpl
      * <em>not</em> the full ontology imports closure).
      * Constructor instances are instantiated client-side from the ontology's <code>spin:constructor</code>
      * queries (fetched with a SPARQL query on this endpoint).
+     * The endpoint is not versioned: a request for one of its Mementos, its TimeMap or its TimeGate is not found.
      *
      * @param query SPARQL query string (optional)
      * @param defaultGraphUris default graph URI (ignored)
@@ -117,6 +120,8 @@ public class Namespace extends com.atomgraph.core.model.impl.SPARQLEndpointImpl
     public Response get(@QueryParam(QUERY) Query query,
             @QueryParam(DEFAULT_GRAPH_URI) List<URI> defaultGraphUris, @QueryParam(NAMED_GRAPH_URI) List<URI> namedGraphUris)
     {
+        checkNotVersioned(getUriInfo());
+
         // if query param is not provided and the app is end-user, return the namespace ontology associated with this document
         if (query == null)
         {
@@ -145,6 +150,7 @@ public class Namespace extends com.atomgraph.core.model.impl.SPARQLEndpointImpl
             @FormParam(DEFAULT_GRAPH_URI) List<URI> defaultGraphUris, @FormParam(NAMED_GRAPH_URI) List<URI> namedGraphUris,
             @FormParam(USING_GRAPH_URI) List<URI> usingGraphUris, @FormParam(USING_NAMED_GRAPH_URI) List<URI> usingNamedGraphUris)
     {
+        checkNotVersioned(getUriInfo());
         if (updateString != null) throw updateNotAllowed();
 
         // re-parse query to set explicit fallback base URI
@@ -160,6 +166,20 @@ public class Namespace extends com.atomgraph.core.model.impl.SPARQLEndpointImpl
         throw updateNotAllowed();
     }
     
+    /**
+     * Refuses a request for a Memento, the TimeMap or the TimeGate of this endpoint. It is not a document and is not
+     * versioned, and the parameters would otherwise be ignored: a request for an old version would be answered with
+     * the current ontology.
+     *
+     * @param uriInfo URI info of the request
+     * @throws NotFoundException if the request carries a <code>version</code>, <code>timemap</code> or <code>timegate</code> parameter
+     */
+    public static void checkNotVersioned(UriInfo uriInfo)
+    {
+        if (DocumentHierarchyGraphStoreImpl.isSnapshotRequest(uriInfo))
+            throw new NotFoundException("The <ns> endpoint is not versioned: it has no Mementos, TimeMap or TimeGate");
+    }
+
     /**
      * Returns the exception rejecting a SPARQL update, which names the methods this endpoint allows.
      * 

@@ -110,7 +110,9 @@ jobs:
           gh api "repos/$VERSIONING_TEST_REPO/git/refs" -f ref="refs/heads/$branch" -f sha="$base_sha" > /dev/null
           echo "Created versioning test branch '$branch' at ${base_sha:0:9}"
 
-          printf '@prefix a:\t<https://w3id.org/atomgraph/core#> .\n\n<urn:linkeddatahub:versioning/end-user>\n{\n    <urn:linkeddatahub:versioning/end-user> a:authToken "%s" .\n}\n' "$VERSIONING_TEST_TOKEN" > ./secrets/credentials.trig
+          # the root admin is versioned beside the end-user dataspace, on the same branch under its own path prefix, so that
+          # the same slug in the two lands in two files
+          printf '@prefix a:\t<https://w3id.org/atomgraph/core#> .\n\n<urn:linkeddatahub:versioning/end-user>\n{\n    <urn:linkeddatahub:versioning/end-user> a:authToken "%s" .\n}\n\n<urn:linkeddatahub:versioning/admin>\n{\n    <urn:linkeddatahub:versioning/admin> a:authToken "%s" .\n}\n' "$VERSIONING_TEST_TOKEN" "$VERSIONING_TEST_TOKEN" > ./secrets/credentials.trig
           cat >> ./tests/http/config/system.trig <<EOF
 
           # GitHub-backed graph versioning (appended by CI; per-run branch isolates concurrent runs)
@@ -130,9 +132,23 @@ jobs:
                   github:branch "$branch" ;
                   github:pathPrefix "graphs-${{ github.run_id }}" .
           }
+
+          <urn:linkeddatahub:apps/admin>
+          {
+              <urn:linkeddatahub:apps/admin> lds:versioningRepository <urn:linkeddatahub:versioning/admin> .
+          }
+
+          <urn:linkeddatahub:versioning/admin>
+          {
+              <urn:linkeddatahub:versioning/admin> a doap:GitRepository ;
+                  doap:location <https://github.com/$VERSIONING_TEST_REPO> ;
+                  github:branch "$branch" ;
+                  github:pathPrefix "graphs-admin-${{ github.run_id }}" .
+          }
           EOF
           echo "COMPOSE_VERSIONING=-f ./tests/http/docker-compose.versioning.yml" >> "$GITHUB_ENV"
           echo "VERSIONING_PATH_PREFIX=graphs-${{ github.run_id }}" >> "$GITHUB_ENV"
+          echo "ADMIN_VERSIONING_PATH_PREFIX=graphs-admin-${{ github.run_id }}" >> "$GITHUB_ENV"
           echo "VERSIONING_TEST_BRANCH=$branch" >> "$GITHUB_ENV"
         shell: bash
       - name: Build Docker image & Run Docker containers

@@ -41,6 +41,10 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import net.jodah.expiringmap.ExpirationPolicy;
+import net.jodah.expiringmap.ExpiringMap;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.rdf.model.Property;
@@ -68,6 +72,9 @@ import org.slf4j.LoggerFactory;
  * graph's commits is kept for the TimeGate: whether one is still queued ({@link #isCommitPending}) and whether the last
  * one failed ({@link #isCommitFailed}), so that a client asking for the most recent version is not given an older
  * one while the newest is on its way, or after it was lost.
+ * Every read of a versioned document links its latest Memento, so what the service knows of a graph's versions is kept
+ * per graph: the commit it last made of the graph, as the repository host answered it, and the history last read. Both
+ * are replaced or dropped when a commit of the graph ends, so a read is not a call to the repository host.
  *
  * @author Martynas Jusevičius {@literal <martynas@atomgraph.com>}
  */
@@ -89,6 +96,24 @@ public class GraphVersioningService
     private final Set<URI> failed = ConcurrentHashMap.newKeySet(); // graphs whose last commit failed
     private final Map<String, Integer> backlog = new ConcurrentHashMap<>(); // queued and running commits, keyed by repository branch
     private final Map<String, Resolved> resolved = new ConcurrentHashMap<>(); // the repository last built for an application, with the description it was built from
+    // the most recent commit of each graph. Recorded from the commit this service made, as the host answered it: the host
+    // lists a file's commits seconds after making them. Read from the host otherwise, and kept, a graph without commits too.
+    // Bounded and idle-expiring: an entry evicted is read again
+    private final Map<URI, Latest> latest = ExpiringMap.builder().
+        maxSize(10000).
+        expirationPolicy(ExpirationPolicy.ACCESSED).
+        expiration(1, TimeUnit.HOURS).
+        build();
+    // the commit histories of graphs, most recent first, as last read from the host; dropped when a commit of the graph ends
+    private final Map<URI, List<GitHubClient.CommitInfo>> histories = ExpiringMap.builder().
+        maxSize(10000).
+        expirationPolicy(ExpirationPolicy.ACCESSED).
+        expiration(1, TimeUnit.HOURS).
+        build();
+    private final AtomicLong commitsEnded = new AtomicLong(); // counts the commits that ended, so what is read from the host while one ended is not kept
+
+    /** The most recent commit of a graph, or null when it has none: a map cannot hold an absent value. */
+    private record Latest(GitHubClient.CommitInfo commit) { }
 
     /** A repository built from a description: the statements about the repository node, and what they made (empty when they do not make one). */
     private record Resolved(Set<Statement> description, Optional<Repository> repository) { }
@@ -213,8 +238,8 @@ public class GraphVersioningService
         CompletableFuture<Void> next = commitChains.compute(repositoryBranch, (key, chain) ->
         {
             CompletableFuture<Void> previous = chain != null ? chain : CompletableFuture.completedFuture(null);
-            return previous.thenRunAsync(() -> reconcile(serviceContext, repository, path, graphURI, message, agentWebID), executor).
-                handle((result, ex) ->
+            return previous.thenApplyAsync(ignored -> reconcile(serviceContext, repository, path, graphURI, message, agentWebID), executor).
+                handle((commit, ex) ->
                 {
                     // the outcome is recorded before the commit stops being pending, so the TimeGate never sees a
                     // failed commit as neither pending nor failed
@@ -224,6 +249,14 @@ public class GraphVersioningService
                         failed.add(graphURI);
                     }
                     else failed.remove(graphURI);
+                    // what is known of the graph's versions changed: replaced or dropped before the commit stops being
+                    // pending, so that a read which sees no commit pending never sees what was known before it
+                    commitsEnded.incrementAndGet();
+                    histories.remove(graphURI);
+                    if (ex == null && commit != null && commit.datetime() != null)
+                        latest.put(graphURI, new Latest(new GitHubClient.CommitInfo(commit.commitSha(), commit.datetime(), agentWebID)));
+                    else if (ex == null && commit == null) latest.put(graphURI, new Latest(null)); // the file was deleted
+                    else latest.remove(graphURI); // read from the host again when asked
                     pending.computeIfPresent(graphURI, (graph, count) -> count == 1 ? null : count - 1);
                     backlog.computeIfPresent(repositoryBranch, (branch, count) -> count == 1 ? null : count - 1);
                     return null;
@@ -278,7 +311,8 @@ public class GraphVersioningService
         return failed.contains(graphURI);
     }
 
-    private void reconcile(ServiceContext serviceContext, Repository repository, String path, URI graphURI, String message, String agentWebID)
+    /** Makes the repository file match the graph, and returns the commit that wrote it, or null when it deleted it. */
+    private GitHubClient.Commit reconcile(ServiceContext serviceContext, Repository repository, String path, URI graphURI, String message, String agentWebID)
     {
         Model model;
         try
@@ -289,11 +323,147 @@ public class GraphVersioningService
         {
             repository.client().deleteFile(path, message, agentWebID);
             if (log.isDebugEnabled()) log.debug("Deleted '{}' (graph <{}> is gone)", path, graphURI);
-            return;
+            return null;
         }
 
         GitHubClient.Commit commit = repository.client().putFile(path, toSortedNTriples(model), message, agentWebID);
         if (log.isDebugEnabled()) log.debug("Committed graph <{}> as '{}': {}", graphURI, path, commit.commitSha());
+        return commit;
+    }
+
+    /**
+     * Schedules the commit of a graph written into a dataspace's store directly, rather than through its document
+     * resource, whose writes are committed by the response filter. Every such write calls this after it has written,
+     * so that no change to a document of a versioned dataspace is missing from its history. A no-op for a dataspace that
+     * is not versioned.
+     *
+     * @param system system application, which supplies the dataspace's service context
+     * @param dataspace the dataspace the graph is a document of
+     * @param graphURI graph (document) URI
+     * @param agentWebID WebID of the agent the write was made for (author of the commit)
+     * @param method HTTP method the write corresponds to (part of the commit message)
+     */
+    public void commitAsync(com.atomgraph.linkeddatahub.Application system, com.atomgraph.linkeddatahub.dataspaces.model.Dataspace dataspace, URI graphURI, String agentWebID, String method)
+    {
+        if (dataspace == null || getRepository(dataspace.getURI()).isEmpty()) return;
+
+        commitAsync(system.getServiceContext(dataspace.getService()), dataspace.getURI(), dataspace.getBaseURI(), graphURI, agentWebID, method);
+    }
+
+    /**
+     * Returns the most recent commit of a graph: the Memento that holds its current state. There is none while a
+     * commit of the graph is queued or running, or after the last one failed - the most recent Memento is then an
+     * older state - and none for a graph without commits. The commit this service made is used rather than the host's
+     * listing, which lags behind it; otherwise the host is asked once and the answer kept until a commit of the graph
+     * ends.
+     *
+     * @param appURI application URI
+     * @param appBase application base URI
+     * @param graphURI graph (document) URI
+     * @return the commit, or empty if there is none or the application is not versioned
+     */
+    public Optional<GitHubClient.CommitInfo> getLatestMemento(String appURI, URI appBase, URI graphURI)
+    {
+        if (isCommitPending(graphURI) || isCommitFailed(graphURI)) return Optional.empty();
+
+        return getLatestCommit(appURI, appBase, graphURI);
+    }
+
+    /** The most recent commit of a graph, whatever the state of its commits. */
+    private Optional<GitHubClient.CommitInfo> getLatestCommit(String appURI, URI appBase, URI graphURI)
+    {
+        Repository repository = repositories.apply(appURI).orElse(null);
+        if (repository == null) return Optional.empty();
+
+        Latest known = latest.get(graphURI);
+        if (known != null) return Optional.ofNullable(known.commit());
+
+        long ended = commitsEnded.get();
+        Optional<GitHubClient.CommitInfo> commit = repository.client().getLatestCommit(path(repository.pathPrefix(), appBase, graphURI));
+        if (commitsEnded.get() == ended) latest.putIfAbsent(graphURI, new Latest(commit.orElse(null)));
+
+        return commit;
+    }
+
+    /**
+     * Returns a graph's commit history, most recent first: from the cache when it holds it, otherwise from the
+     * repository host, keeping it unless a commit ended while it was read. An empty history is not kept: the
+     * repository client answers a failed read with one. Nor is one that does not list the commit this service last
+     * made of the graph, as the host lists a commit seconds after making it.
+     *
+     * @param appURI application URI
+     * @param appBase application base URI
+     * @param graphURI graph (document) URI
+     * @return the history, or empty if the application is not versioned
+     */
+    public Optional<List<GitHubClient.CommitInfo>> getHistory(String appURI, URI appBase, URI graphURI)
+    {
+        Repository repository = repositories.apply(appURI).orElse(null);
+        if (repository == null) return Optional.empty();
+
+        List<GitHubClient.CommitInfo> history = histories.get(graphURI);
+        if (history != null) return Optional.of(history);
+
+        long ended = commitsEnded.get();
+        Latest known = latest.get(graphURI);
+        history = List.copyOf(repository.client().listCommits(path(repository.pathPrefix(), appBase, graphURI)));
+        if (!history.isEmpty() && commitsEnded.get() == ended &&
+                (known == null || known.commit() == null || history.stream().anyMatch(commit -> commit.sha().equals(known.commit().sha()))))
+            histories.put(graphURI, history);
+
+        return Optional.of(history);
+    }
+
+    /**
+     * Returns the Memento before the one at a given commit, by the graph's history.
+     *
+     * @param appURI application URI
+     * @param appBase application base URI
+     * @param graphURI graph (document) URI
+     * @param sha commit SHA of the Memento, possibly abbreviated
+     * @return the previous commit; empty for the first Memento of the graph, for a commit the history does not list
+     * (see {@link #isListed}) and for an application that is not versioned
+     */
+    public Optional<GitHubClient.CommitInfo> getPriorMemento(String appURI, URI appBase, URI graphURI, String sha)
+    {
+        return getHistory(appURI, appBase, graphURI).flatMap(history -> getPrior(history, sha));
+    }
+
+    /**
+     * Returns whether a graph's history lists a commit: whether the Memento's place among the graph's versions is known.
+     * A commit just made may not be listed yet, and one that did not change the graph's file never is.
+     *
+     * @param appURI application URI
+     * @param appBase application base URI
+     * @param graphURI graph (document) URI
+     * @param sha commit SHA, possibly abbreviated
+     * @return true if the history lists it
+     */
+    public boolean isListed(String appURI, URI appBase, URI graphURI, String sha)
+    {
+        return getHistory(appURI, appBase, graphURI).
+            map(history -> history.stream().anyMatch(commit -> commit.sha().startsWith(sha))).
+            orElse(false);
+    }
+
+    /**
+     * Returns the commit before a given one in a file's history: the one the given commit is a revision of.
+     * The commit is matched by its SHA or by a prefix of it, as a Memento may be requested by an abbreviated SHA.
+     *
+     * @param history commit history of the file, most recent first
+     * @param sha commit SHA, possibly abbreviated
+     * @return the previous commit; empty for the first commit and for a commit that is not in the history
+     */
+    public static Optional<GitHubClient.CommitInfo> getPrior(List<GitHubClient.CommitInfo> history, String sha)
+    {
+        if (history == null) throw new IllegalArgumentException("History cannot be null");
+        if (sha == null) throw new IllegalArgumentException("Commit SHA cannot be null");
+
+        for (int i = 0; i < history.size(); i++)
+            if (history.get(i).sha().startsWith(sha))
+                return i + 1 < history.size() ? Optional.of(history.get(i + 1)) : Optional.empty();
+
+        return Optional.empty();
     }
 
     /**
@@ -370,6 +540,9 @@ public class GraphVersioningService
     {
         Repository repository = repositories.apply(appURI).orElse(null);
         if (repository == null) return Optional.empty();
+
+        // the most recent Memento is the commit this service last made, which the host's listing shows seconds later
+        if (datetime == null) return getLatestCommit(appURI, appBase, graphURI);
 
         String path = path(repository.pathPrefix(), appBase, graphURI);
         return selectMemento(repository.client().listCommits(path), datetime);
