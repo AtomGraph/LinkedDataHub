@@ -159,6 +159,9 @@ services:
       - LDH_DELEGATION_HOST=${HOST}
       - LDH_DELEGATION_PROXY_HOST=nginx
       - LDH_DELEGATION_PROXY_PORT=9443
+      # a join across dataspaces is a SERVICE call per solution, each through that listener, which rate limits a
+      # client's queries: sent with these calls, the secret exempts them as it does the platform's own requests
+      - LDH_DELEGATION_PROXY_SECRET=${PROXY_SECRET:?set PROXY_SECRET in .env - make secrets generates it}
       - JAVA_OPTIONS=-Xmx2304m -Xms2304m # the former heaps combined: 768m admin + 1536m end-user
       # every outbound request (SPARQL SERVICE, LOAD) goes through egress, which only lets it reach public addresses.
       # JAVA_TOOL_OPTIONS rather than JAVA_OPTIONS, which an override setting the heap would replace. The empty
@@ -187,8 +190,11 @@ services:
   # counts the instances per class of every dataset whose files changed since its last count, before fuseki opens them,
   # into the statistics each dataspace's /.well-known/void serves. The platform keeps them current as documents are
   # written; this repairs what went past it - `make load`'s bulk loader, an update sent straight to fuseki - and runs
-  # with no query timeout, so a large store is counted whole. A restart without writes skips every dataset. The script
-  # and its update are in the image: this file mounts nothing from the platform's source tree
+  # with no query timeout, so a large store is counted whole. A restart without writes skips every dataset. Only the
+  # datasets fuseki serves are counted - those config.ttl declares and those created at runtime - not a folder kept
+  # beside them, such as a previous store. A store built beside the live one is counted before it is swapped in with
+  # `sh /class-stats.sh <dataset dir>` in this image, so that fuseki does not wait for its count. The script and its
+  # update are in the image: this file mounts nothing from the platform's source tree
   class-stats:
     build:
       context: .
@@ -198,6 +204,7 @@ services:
     environment:
       - JAVA_OPTIONS=-Xmx1024m
     volumes:
+      - ./config/fuseki/config.ttl:/fuseki/config.ttl:ro
       - ./fuseki:/fuseki/databases
     entrypoint: [ "sh", "/class-stats.sh" ]
   egress: # forward proxy for the triplestores' outbound requests: refuses loopback, private and link-local destinations
@@ -323,8 +330,9 @@ configs:
               server ${NGINX_UPSTREAM_SERVER:-varnish-frontend:6060};
           }
 
-          # the platform's requests to its own URLs carry the proxy secret in Rate-Limit-Exempt (ClientUriRewriteFilter) and
-          # are not rate limited; every other client is limited by its address. The exemption is by secret, not by a private
+          # the platform's requests to its own URLs carry the proxy secret in Rate-Limit-Exempt (ClientUriRewriteFilter), as
+          # do the triplestore's SERVICE calls to this deployment's dataspaces (fuseki-module), and are not rate limited;
+          # every other client is limited by its address. The exemption is by secret, not by a private
           # address: a request can arrive from one that is not the platform's - Docker relays IPv6 clients from the bridge
           # gateway, and a shared front proxy or a load balancer sends everyone from its own. Not Proxy-Secret, the header
           # nginx sends the platform: a browser cannot send a Proxy-* header, and the page-load test's exempt loads must
