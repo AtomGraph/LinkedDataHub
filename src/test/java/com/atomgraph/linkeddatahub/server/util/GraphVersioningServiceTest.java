@@ -44,9 +44,12 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -345,6 +348,206 @@ public class GraphVersioningServiceTest
         service.commitAsync(serviceContext(doc), "https://localhost:4443/", BASE, doc, "https://localhost:4443/agent#this", "PUT");
         assertFalse(service.isCommitPending(doc));
         assertFalse(service.isCommitFailed(doc));
+    }
+
+    private static final String APP = "https://localhost:4443/";
+    private static final Instant T1 = Instant.parse("2026-12-10T10:00:00Z"), T2 = Instant.parse("2026-12-10T11:00:00Z");
+
+    private static GraphVersioningService service(GitHubClient client)
+    {
+        return new GraphVersioningService(Map.of(APP, new GraphVersioningService.Repository(client, "graphs")));
+    }
+
+    /**
+     * The latest Memento of a graph is linked from every read of it: the host is asked once, and again only after a
+     * commit of the graph has ended - and then not at all, as the commit made says which it is.
+     */
+    @Test
+    public void testLatestMementoIsReadOnceAndReplacedByTheCommitMade() throws Exception
+    {
+        URI doc = URI.create("https://localhost:4443/doc/");
+        URI other = URI.create("https://localhost:4443/other/");
+        GitHubClient client = mock(GitHubClient.class);
+        when(client.getLatestCommit("graphs/doc.nt")).thenReturn(Optional.of(new GitHubClient.CommitInfo("sha-1", T1, "agent")));
+        when(client.getLatestCommit("graphs/other.nt")).thenReturn(Optional.of(new GitHubClient.CommitInfo("sha-0", T1, "agent")));
+        when(client.putFile(anyString(), any(byte[].class), anyString(), anyString())).thenReturn(new GitHubClient.Commit("sha-2", "blob", T2));
+        GraphVersioningService service = service(client);
+
+        assertEquals("sha-1", service.getLatestMemento(APP, BASE, doc).orElseThrow().sha());
+        assertEquals("sha-1", service.getLatestMemento(APP, BASE, doc).orElseThrow().sha());
+        assertEquals("sha-0", service.getLatestMemento(APP, BASE, other).orElseThrow().sha());
+        verify(client, times(1)).getLatestCommit("graphs/doc.nt");
+
+        service.commitAsync(serviceContext(doc), APP, BASE, doc, "https://localhost:4443/agent#this", "PUT");
+        awaitSettled(service, doc);
+
+        GitHubClient.CommitInfo latest = service.getLatestMemento(APP, BASE, doc).orElseThrow();
+        assertEquals("sha-2", latest.sha(), "the commit made, whether or not the host lists it yet");
+        assertEquals(T2, latest.datetime(), "with its committer datetime, the Memento's Memento-Datetime");
+        verify(client, times(1)).getLatestCommit("graphs/doc.nt"); // not asked again
+        service.getLatestMemento(APP, BASE, other);
+        verify(client, times(1)).getLatestCommit("graphs/other.nt"); // only the graph committed changed
+    }
+
+    /**
+     * A graph without commits has no latest Memento, and that is kept too: a document never written since versioning
+     * began is not a call to the host on every read.
+     */
+    @Test
+    public void testGraphWithoutCommitsIsReadOnce()
+    {
+        URI doc = URI.create("https://localhost:4443/doc/");
+        GitHubClient client = mock(GitHubClient.class);
+        when(client.getLatestCommit("graphs/doc.nt")).thenReturn(Optional.empty());
+        GraphVersioningService service = service(client);
+
+        assertTrue(service.getLatestMemento(APP, BASE, doc).isEmpty());
+        assertTrue(service.getLatestMemento(APP, BASE, doc).isEmpty());
+        verify(client, times(1)).getLatestCommit("graphs/doc.nt");
+    }
+
+    /**
+     * A failed read of the host is not taken for a graph without commits: it is not kept, and the next read asks again.
+     */
+    @Test
+    public void testFailedReadIsNotKept()
+    {
+        URI doc = URI.create("https://localhost:4443/doc/");
+        GitHubClient client = mock(GitHubClient.class);
+        when(client.getLatestCommit("graphs/doc.nt")).
+            thenThrow(new IllegalStateException("host unreachable")).
+            thenReturn(Optional.of(new GitHubClient.CommitInfo("sha-1", T1, "agent")));
+        GraphVersioningService service = service(client);
+
+        assertThrows(IllegalStateException.class, () -> service.getLatestMemento(APP, BASE, doc));
+        assertEquals("sha-1", service.getLatestMemento(APP, BASE, doc).orElseThrow().sha());
+    }
+
+    /**
+     * While a commit of a graph is on its way, or after it failed, no Memento holds the graph's current state, so none
+     * is the latest, though the host has one.
+     */
+    @Test
+    public void testNoLatestMementoWhileACommitIsPendingOrFailed() throws Exception
+    {
+        URI doc = URI.create("https://localhost:4443/doc/");
+        CountDownLatch release = new CountDownLatch(1);
+        GitHubClient client = mock(GitHubClient.class);
+        when(client.getLatestCommit("graphs/doc.nt")).thenReturn(Optional.of(new GitHubClient.CommitInfo("sha-1", T1, "agent")));
+        when(client.putFile(anyString(), any(byte[].class), anyString(), anyString())).thenAnswer(invocation ->
+        {
+            release.await();
+            throw new IllegalStateException("repository unreachable");
+        });
+        GraphVersioningService service = service(client);
+
+        service.commitAsync(serviceContext(doc), APP, BASE, doc, "https://localhost:4443/agent#this", "PUT");
+        assertTrue(service.getLatestMemento(APP, BASE, doc).isEmpty(), "pending");
+
+        release.countDown();
+        awaitSettled(service, doc);
+        assertTrue(service.isCommitFailed(doc));
+        assertTrue(service.getLatestMemento(APP, BASE, doc).isEmpty(), "failed");
+    }
+
+    /**
+     * The TimeGate asked for the most recent Memento (no Accept-Datetime) selects the commit made, not the head of a
+     * listing that does not show it yet.
+     */
+    @Test
+    public void testTimeGateWithoutDatetimeSelectsTheCommitMade() throws Exception
+    {
+        URI doc = URI.create("https://localhost:4443/doc/");
+        GitHubClient client = mock(GitHubClient.class);
+        when(client.listCommits("graphs/doc.nt")).thenReturn(List.of(new GitHubClient.CommitInfo("sha-1", T1, "agent"))); // lagging
+        when(client.putFile(anyString(), any(byte[].class), anyString(), anyString())).thenReturn(new GitHubClient.Commit("sha-2", "blob", T2));
+        GraphVersioningService service = service(client);
+
+        service.commitAsync(serviceContext(doc), APP, BASE, doc, "https://localhost:4443/agent#this", "PUT");
+        awaitSettled(service, doc);
+
+        assertEquals("sha-2", service.getMemento(APP, BASE, doc, null).orElseThrow().sha());
+        assertEquals("sha-1", service.getMemento(APP, BASE, doc, T1).orElseThrow().sha(), "a datetime is still selected from the listing");
+    }
+
+    /**
+     * The history the Memento before another is read from is kept until a commit of the graph ends, unless it does not
+     * list the commit made yet.
+     */
+    @Test
+    public void testHistoryIsKeptOnlyOnceItListsTheCommitMade() throws Exception
+    {
+        URI doc = URI.create("https://localhost:4443/doc/");
+        GitHubClient client = mock(GitHubClient.class);
+        List<GitHubClient.CommitInfo> lagging = List.of(new GitHubClient.CommitInfo("sha-1", T1, "agent"));
+        List<GitHubClient.CommitInfo> caughtUp = List.of(new GitHubClient.CommitInfo("sha-2", T2, "agent"), new GitHubClient.CommitInfo("sha-1", T1, "agent"));
+        when(client.listCommits("graphs/doc.nt")).thenReturn(lagging).thenReturn(caughtUp);
+        when(client.putFile(anyString(), any(byte[].class), anyString(), anyString())).thenReturn(new GitHubClient.Commit("sha-2", "blob", T2));
+        GraphVersioningService service = service(client);
+
+        service.commitAsync(serviceContext(doc), APP, BASE, doc, "https://localhost:4443/agent#this", "PUT");
+        awaitSettled(service, doc);
+
+        assertFalse(service.isListed(APP, BASE, doc, "sha-2"), "not listed yet");
+        assertTrue(service.isListed(APP, BASE, doc, "sha-2"), "the lagging listing was not kept");
+        assertEquals("sha-1", service.getPriorMemento(APP, BASE, doc, "sha-2").orElseThrow().sha());
+        assertTrue(service.getPriorMemento(APP, BASE, doc, "sha-1").isEmpty(), "the first Memento has no prior one");
+        verify(client, times(2)).listCommits("graphs/doc.nt"); // the listing that caught up is kept
+    }
+
+    @Test
+    public void testPriorIsTheNextOlderCommit()
+    {
+        List<GitHubClient.CommitInfo> history = List.of(
+            new GitHubClient.CommitInfo("ccc333", T2, "agent"),
+            new GitHubClient.CommitInfo("bbb222", T1, "agent"),
+            new GitHubClient.CommitInfo("aaa111", T1, "agent"));
+
+        assertEquals("bbb222", GraphVersioningService.getPrior(history, "ccc333").orElseThrow().sha());
+        assertEquals("aaa111", GraphVersioningService.getPrior(history, "bbb").orElseThrow().sha(), "an abbreviated SHA");
+        assertTrue(GraphVersioningService.getPrior(history, "aaa111").isEmpty(), "the first version has none");
+        assertTrue(GraphVersioningService.getPrior(history, "ddd444").isEmpty(), "a commit that did not change the file");
+    }
+
+    @Test
+    public void testUnversionedApplicationHasNoVersions()
+    {
+        GraphVersioningService service = new GraphVersioningService(Map.of());
+        URI doc = URI.create("https://localhost:4443/doc/");
+
+        assertTrue(service.getHistory(APP, BASE, doc).isEmpty());
+        assertTrue(service.getLatestMemento(APP, BASE, doc).isEmpty());
+        assertTrue(service.getMemento(APP, BASE, doc, null).isEmpty());
+    }
+
+    /**
+     * A write around the document resource is committed through the dataspace it belongs to, and not at all in one that
+     * is not versioned.
+     */
+    @Test
+    public void testCommitOfADataspacesGraph() throws Exception
+    {
+        URI doc = URI.create("https://localhost:4443/doc/");
+        GitHubClient client = mock(GitHubClient.class);
+        when(client.putFile(anyString(), any(byte[].class), anyString(), anyString())).thenReturn(new GitHubClient.Commit("sha-1", "blob", T1));
+        GraphVersioningService service = service(client);
+        com.atomgraph.linkeddatahub.model.Service store = mock(com.atomgraph.linkeddatahub.model.Service.class);
+        com.atomgraph.linkeddatahub.Application system = mock(com.atomgraph.linkeddatahub.Application.class);
+        ServiceContext context = serviceContext(doc);
+        when(system.getServiceContext(store)).thenReturn(context);
+        com.atomgraph.linkeddatahub.dataspaces.model.Dataspace versioned = mock(com.atomgraph.linkeddatahub.dataspaces.model.Dataspace.class);
+        when(versioned.getURI()).thenReturn(APP);
+        when(versioned.getBaseURI()).thenReturn(BASE);
+        when(versioned.getService()).thenReturn(store);
+        com.atomgraph.linkeddatahub.dataspaces.model.Dataspace unversioned = mock(com.atomgraph.linkeddatahub.dataspaces.model.Dataspace.class);
+        when(unversioned.getURI()).thenReturn("https://localhost:4443/unversioned/");
+
+        service.commitAsync(system, unversioned, doc, "https://localhost:4443/agent#this", "PUT");
+        assertFalse(service.isCommitPending(doc));
+
+        service.commitAsync(system, versioned, doc, "https://localhost:4443/agent#this", "PUT");
+        awaitSettled(service, doc);
+        verify(client).putFile(org.mockito.ArgumentMatchers.eq("graphs/doc.nt"), any(byte[].class), org.mockito.ArgumentMatchers.eq("PUT " + doc), org.mockito.ArgumentMatchers.eq("https://localhost:4443/agent#this"));
     }
 
     private static ServiceContext serviceContext(URI doc)
