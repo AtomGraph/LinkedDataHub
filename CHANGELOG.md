@@ -1,6 +1,10 @@
 ## [Unreleased]
 ### Migration
+- A deployment whose queries name another deployment's SPARQL endpoint with `SERVICE` and are to be answered there, or over its own non-public documents, for the agent who asks lists that endpoint in `SERVICE_TRUSTED_ENDPOINTS` (comma-separated, on the `linkeddatahub` service); a deployment with its own compose file adds the variable. Without it such a query is answered as an anonymous agent's
 - A deployment with its own compose file mounts `config/fuseki/config.ttl` into the `class-stats` service (`/fuseki/config.ttl`), as `docker-compose.yml` does; without it the service counts every folder under `fuseki/` that holds a `DB2`, as before
+
+### Security
+- A query is answered with its asker's access only when every `SERVICE` target it names is trusted with what the deployment's agents may read: a dataspace or a mount of the deployment, or an endpoint listed in `SERVICE_TRUSTED_ENDPOINTS`. A query naming any other target is answered as an anonymous agent's: over the documents everyone may read, with no target told who asked. The store sends a `SERVICE` the values of what precedes it, and a query runs for whoever opens the document it is in, so a query's author could have what its openers may read, in that dataspace or in any that admits them, sent to an endpoint of their choosing. Found by the federation model, `formal/federation/`
 
 ### Added
 - `class-stats.sh <dataset dir>…` in the `atomgraph/linkeddatahub-fuseki` image counts the given datasets only, wherever they are, and fails when a count does: a store bulk-loaded beside the live one is counted before it is swapped in, so `fuseki` does not wait for the `class-stats` service to count it. On a 13 GB store that wait was 6 minutes of downtime at every swap

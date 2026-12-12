@@ -2,7 +2,7 @@
 The platform's side of a federated query: which `SERVICE` targets a query may name, and the marker the platform
 writes on each so the store can call it on behalf of the agent who asked.
 
-The store runs `SERVICE` itself and knows nobody. So before the query goes to it, `ServiceTargets.target` decides
+The store runs `SERVICE` itself and knows nobody. So before the query goes to it, `ServiceTargets` decides
 every target (a variable, an internal address and a dataspace named other than by its endpoint are `400`), removes
 whatever marker the query's author wrote, and with delegation on and an agent authenticated writes its own on every
 `https` target: the agent's WebID, an expiry and the secretary's signature over the target, the agent and the expiry.
@@ -58,6 +58,9 @@ structure Deployment where
   https : Node → Bool
   /-- `URLValidator.validateRemote` refuses the URI: an address on the deployment's own network or loopback. -/
   internal : Node → Bool
+  /-- The URI, its query string aside, is an endpoint the deployment lists as trusted with what its agents may read
+  (`SERVICE_TRUSTED_ENDPOINTS`). -/
+  listed : Node → Bool
 
 /-- Why a target is refused. Each is `400`, `SILENT` or not. -/
 inductive Refusal where
@@ -81,6 +84,10 @@ def refusal (D : Deployment) (t : Node) : Option Refusal :=
   else if D.onDomain t && D.https t then none
   else if D.internal t then some .internal
   else none
+
+/-- `ServiceTargets.isTrusted`: a mounted URI or a dataspace of this deployment, each behind its own access rule, or an
+endpoint the deployment lists. -/
+def trustedTarget (D : Deployment) (t : Node) : Bool := D.mounted t || D.dataspace t || D.listed t
 
 /-- A `SERVICE` target as a query names it. -/
 inductive Service where

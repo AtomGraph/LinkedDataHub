@@ -1,11 +1,13 @@
+| `trustedTarget`, `decided`, `platformRun` | `ServiceTargets.isTrusted`, `decide`, `Decision`; the grants `SPARQLEndpointImpl.getResponseBuilder` asks for; `Application.getTrustedServiceEndpoints` |
+| `LdhFederation/Rule.lean` | Whose access a query is run with: its asker's among trusted targets, an anonymous agent's otherwise |
 # LinkedDataHub federation model in Lean
 
 A Lean 4 model of a federated query: a query asked at one dataspace's SPARQL endpoint that names other endpoints with
 `SERVICE`. It covers the three places the asker's identity passes through: the platform, which decides the targets
 and marks each with the agent who asked; the store's module, which checks the marker and makes the call as the
 secretary on the agent's behalf; and the door of the target, which is the authentication model's filter chain
-([`../auth/`](../auth/), required by path). It proves who each call is made as, and it proves what delegation does not
-settle: whose query it is, and what each endpoint of a query is sent.
+([`../auth/`](../auth/), required by path). It proves who each call is made as, what each endpoint of a query is sent, and that
+what an asker may read reaches only endpoints the deployment trusts.
 
 The model is a specification. It is not extracted from the Java: each definition is transcribed from the code listed
 in the mapping below, and when that code changes, the definition changes in the same commit.
@@ -45,7 +47,12 @@ formal/federation/tracks-code.sh origin/develop
     endpoint is `400`. A mounted URI is accepted. An `https` target on the deployment's domain is not checked for
     being internal: it is reached through the front door.
   - Every `ldh-` parameter the query's author wrote is removed (`strip`).
-  - With delegation on and an asker, every `https` target is marked (`mark`): the asker, an expiry five minutes on,
+  - The query is run with its asker's access only if every target is trusted (`trustedTarget`, `decided`): a
+    dataspace or a mount of this deployment, or an endpoint it lists (`SERVICE_TRUSTED_ENDPOINTS`). Otherwise it is
+    run as an anonymous agent's: the endpoint answers its own patterns with what everyone may read, and no target is
+    marked.
+  - With delegation on and an agent to run the query as, every `https` target is marked (`mark`): the agent, an
+    expiry five minutes on,
     and the secretary's signature over the target, the asker and the expiry.
 - **The signature (`Sig`)** is symbolic: the key, and what it is over. That nothing else verifies is the model's
   assumption on `SHA256withRSA`.
@@ -110,7 +117,8 @@ Proven with no `sorry`, using only the axioms `propext` and `Quot.sound`:
 query in one dataspace reaching another gets at most what the asker could read there directly, and each dataspace is
 guarded by its own door.
 
-Two are counterexamples, proven of the code as it is:
+Two are what the engine does with a query run with its asker's access. They were counterexamples of the code, which
+ran every query so, until the rule below:
 
 - `delegated_read_leaves`: an endpoint returns a value to one agent alone. A query naming it and then a second
   endpoint, run by that agent, sends the value to the second, which was not told who asked. With delegation off the
@@ -118,41 +126,41 @@ Two are counterexamples, proven of the code as it is:
 - `own_read_leaves`: what only the asker may read in the asking dataspace is sent to the `SERVICE` target of a query
   the asker runs, with delegation off.
 
-Neither is a fault of delegation, which does what `service_as_asker` says. They hold because a query runs with the
-access of whoever's request carries it, and that agent need not have written it: a view or a chart in a document runs
+Neither is a fault of delegation, which does what `service_as_asker` says. They held because a query ran with the
+access of whoever's request carried it, and that agent need not have written it: a view or a chart in a document runs
 its query for whoever opens the document, and a query an assistant wrote runs for the person it answers. The query's
 author is no input to any definition here. `own_read_leaves` was the case before delegation; `delegated_read_leaves`
 is what delegation adds, the reach of such a query extending from the asking dataspace to every dataspace that admits
 the asker.
 
-## A rule that closes them
+## Whose access a query is run with
 
-**The code does not have this rule.** `Rule.lean` states it and proves what it gives, for the change to be decided
-against; when the code has it, the definitions move under the mapping and the counterexamples become its theorems.
-
-A query is run with its asker's access when the asker wrote it, or when every `SERVICE` target it names is one the
-deployment trusts with what its agents may read (`trusted`). Any other query is run as an anonymous agent's: its own
-patterns read what everyone may read, and no call is delegated (`effective`, `ruled`). Nothing is refused, so a
-document's query over public data answers the same for whoever opens it.
+The platform runs a query with its asker's access when every `SERVICE` target it names is trusted with what the
+deployment's agents may read, and as an anonymous agent's otherwise (`decided`, `platformRun`). Nothing is refused, so
+a document's query over public data answers the same for whoever opens it.
 
 | Theorem | Statement |
 |---------|-----------|
-| `own_query_unchanged`, `trusted_query_unchanged`, `anonymous_query_unchanged` | The asker's own query, a query among trusted endpoints whoever wrote it, and an anonymous asker's query are run as today |
-| `untrusted_sees_anonymous_run` | If a query its asker did not write calls an endpoint that is not trusted, the whole query was run as an anonymous agent's: that endpoint is sent only what an anonymous query sends, and is not told who asked |
-| `delegated_own_or_trusted` | A delegated call is of the asker's own query or goes to a trusted endpoint |
-| `foreign_query_closed` | Both counterexamples, written by one agent and run by another, send the endpoint that is not trusted nothing; written by the asker, they run as today |
-| `trusted_endpoint_is_sent` | A trusted endpoint is still sent what the asker may read, in a query the asker did not write |
+| `platform_untrusted_sees_anonymous_run` | If a query calls a target that is not trusted, the whole query was run as an anonymous agent's, whoever asked: that endpoint is sent only what an anonymous query sends, and none is told who asked |
+| `platform_delegates_to_trusted` | The platform delegates to trusted endpoints only |
+| `trusted_query_unchanged` | A query among trusted endpoints is run with its asker's access, whoever wrote it |
+| `anonymous_query_unchanged` | An anonymous asker's query is run as an anonymous agent's, whatever it names |
+| `platform_closed` | The two queries of the counterexamples, through the platform, send the endpoint that is not trusted nothing |
+| `trusted_endpoint_is_sent` | A trusted endpoint is still sent what the asker may read |
+
+The rule is stated with the query's author as an input (`effective`, `ruled`): a query known to be its asker's own
+could keep the asker's access wherever it calls (`own_query_unchanged`, `untrusted_sees_anonymous_run`,
+`delegated_own_or_trusted`, `foreign_query_closed`). The platform cannot establish an author, since it is sent a
+query's text and not the document it came from, so it takes every query as someone else's (`decided_eq_effective`,
+`platformRun_eq_ruled`).
 
 What the rule leaves:
 
-- **The asker's own query sends what the asker may read wherever it names.** That is the asker's act, as copying the
-  data by hand is.
 - **A trusted endpoint receives what a query's openers may read** (`trusted_endpoint_is_sent`). So the trusted
-  endpoints are those whose operators the deployment trusts with that: a deployment shared by tenants that do not
-  trust each other cannot trust all its own dataspaces alike.
-- **The author has to be established.** The endpoint is sent a query's text, by the asker's browser, and not the
-  document it came from. The rule needs the platform to know a query is the asker's own; without that every query is
-  someone else's, which is the safe reading.
+  endpoints are those whose operators the deployment trusts with that. Every dataspace of a deployment is trusted by
+  the others: tenants that do not trust each other do not share a deployment.
+- **An asker's own query to an endpoint that is not trusted is answered with what everyone may read.** Listing the
+  endpoint is the administrator's decision that it may be sent more.
 
 ## Not modelled
 

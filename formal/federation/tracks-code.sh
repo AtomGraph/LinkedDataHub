@@ -29,9 +29,9 @@ while IFS= read -r file; do
   [ -n "$file" ] && changed+=("$file")
 done < <(git diff --name-only "$base" "$head" -- "${sources[@]}")
 
-# SPARQLEndpointImpl: only what it gives ServiceTargets, the asker and the key among it
+# SPARQLEndpointImpl: only what it gives ServiceTargets, the asker and the key among it, and what it does with the decision
 targets_text() { # <revision>
-  git show "$1:$endpoint" 2>/dev/null | grep -B1 -A1 "new ServiceTargets" || true
+  git show "$1:$endpoint" 2>/dev/null | grep -B2 -A2 "new ServiceTargets\|decision" || true
 }
 if [ "$(targets_text "$base")" != "$(targets_text "$head")" ]; then
   changed+=("$endpoint (what ServiceTargets is given)")

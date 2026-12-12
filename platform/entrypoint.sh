@@ -1114,6 +1114,12 @@ if [ -n "$SERVICE_DELEGATION" ]; then
     export CATALINA_OPTS="$CATALINA_OPTS -Dcom.atomgraph.linkeddatahub.serviceDelegation=$SERVICE_DELEGATION"
 fi
 
+# the SPARQL endpoints, beside the deployment's own dataspaces and mounts, trusted with what its agents may read, separated
+# by commas: a query naming any other SERVICE target is answered as an anonymous agent's
+if [ -n "$SERVICE_TRUSTED_ENDPOINTS" ]; then
+    export CATALINA_OPTS="$CATALINA_OPTS -Dcom.atomgraph.linkeddatahub.trustedServiceEndpoints=$SERVICE_TRUSTED_ENDPOINTS"
+fi
+
 # the secret nginx sends in the Proxy-Secret header; the Client-Cert header is accepted only with it.
 # Written to a file only this user can read, and removed from the environment, so the value stays out of
 # the JVM's environment, its command line and the startup log
