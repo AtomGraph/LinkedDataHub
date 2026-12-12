@@ -2,7 +2,7 @@
 The OAuth callback's first login (`LoginBase.get`): what it writes into the root admin dataset, and so whom a later
 token names. It reads the dataspace's own admin dataset only to find an account made there before accounts moved to
 root, and writes nothing to it. Only the triples the token path reads are modelled: the account's `sioc:id`,
-`lacl:issuer` and `sioc:account_of`.
+`lacl:issuer` and `sioc:account_of`. Before it writes anything the callback checks the token's nonce (`callback`).
 -/
 import LdhAuth.Theorems
 
@@ -28,6 +28,51 @@ def login (V : Vocab) (fs root : FinStore) (iss sub : Node) (email : Option Node
       | none => newAgent
     (accountDoc, [⟨account, V.siocId, sub⟩, ⟨account, V.laclIssuer, iss⟩, ⟨account, V.siocAccountOf, agent⟩]) :: root
   else root
+
+/-- The callback's nonce check (`LoginBase.isNonce`): the token carries the nonce the authorize redirect gave this
+browser in its nonce cookie. An absent claim or an absent cookie matches nothing. -/
+def nonceOk (cookie : Option Node) (t : Token) : Bool :=
+  match cookie, t.nonce with
+  | some c, some n => c == n
+  | _, _ => false
+
+/-- The callback: what `login` writes for a token that carries this browser's nonce, and nothing, with `400`, for any
+other. The token is the one the provider's token endpoint answered the code with, already verified. -/
+def callback (V : Vocab) (fs root : FinStore) (cookie : Option Node) (t : Token) (email : Option Node)
+    (verified : Bool) (accountDoc account newAgent : Node) : Option FinStore :=
+  if nonceOk cookie t then some (login V fs root t.iss t.sub email verified accountDoc account newAgent) else none
+
+/-- **A login is of the authorization request its browser made.** The callback accepts a token only when its `nonce`
+is the nonce cookie's: one the provider issued for this browser's own request. Until the callback read the claim, the
+nonce was sent to the provider and compared with nothing (`nonce_unchecked`), so a token issued for another request,
+which another browser made or an attacker obtained, logged this browser in. -/
+theorem nonce_binds_login {V : Vocab} {fs root : FinStore} {cookie : Option Node} {t : Token} {email : Option Node}
+    {verified : Bool} {accountDoc account newAgent : Node} {fs' : FinStore}
+    (h : callback V fs root cookie t email verified accountDoc account newAgent = some fs') :
+    ∃ n, cookie = some n ∧ t.nonce = some n := by
+  unfold callback at h
+  by_cases hn : nonceOk cookie t = true
+  · unfold nonceOk at hn
+    rcases cookie with _ | c
+    · cases hn
+    rcases hk : t.nonce with _ | n
+    · simp [hk] at hn
+    · simp only [hk, beq_iff_eq] at hn
+      exact ⟨c, rfl, by rw [hn]⟩
+  · simp [hn] at h
+
+/-- **Without the nonce cookie, no token logs in**, whatever nonce it carries: a callback a browser was sent to
+without having asked for the login writes nothing. -/
+theorem nonce_needs_cookie (V : Vocab) (fs root : FinStore) (t : Token) (email : Option Node) (verified : Bool)
+    (accountDoc account newAgent : Node) :
+    callback V fs root none t email verified accountDoc account newAgent = none := by
+  simp [callback, nonceOk]
+
+/-- **A token without a nonce logs nobody in.** -/
+theorem nonce_needs_claim {V : Vocab} {fs root : FinStore} {t : Token} (h : t.nonce = none) (cookie : Option Node)
+    (email : Option Node) (verified : Bool) (accountDoc account newAgent : Node) :
+    callback V fs root cookie t email verified accountDoc account newAgent = none := by
+  rcases cookie with _ | c <;> simp [callback, nonceOk, h]
 
 /-- **An unverified email claims nothing.** A first login whose provider has not verified the address it claims
 writes what a login with no address writes: the account is a new agent's, whoever's `foaf:mbox` the address is.
