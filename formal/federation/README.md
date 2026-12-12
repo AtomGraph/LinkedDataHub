@@ -106,6 +106,7 @@ Proven with no `sorry`, using only the axioms `propext` and `Quot.sound`:
 | `anonymous_call_anonymous` | An anonymous call is anonymous at the target's door |
 | `door_sound` | The door admits a delegated call as the agent it names or as nobody, never as the secretary or another agent |
 | `door_complete` | An agent whose document says the secretary delegates it is admitted, with or without a key of its own |
+| `enrolled_agent_admitted` | An agent the platform enrolled, by signing up or by a first OAuth login, is admitted: the delegation is what enrolling wrote into its document |
 | `service_as_asker` | End to end: whatever the target establishes for a call the store delegated, it is the asker or anonymous |
 | `service_answered_as_direct` | A delegated call the target admits as the agent is answered as every other request of that agent is |
 | `caller_cases` | A call is made as the asker or as nobody |
@@ -164,9 +165,11 @@ What the rule leaves:
 
 ## Not modelled
 
-- **How the engine sends values.** That a `SERVICE` is called once per solution of what precedes it, with the
-  solution's values in the query sent, is the model's assumption on ARQ. `run` takes it in its coarsest form: every
-  value so far. Which variables a `SERVICE` pattern shares with the rest of the query narrows it, and is not modelled.
+- **How the engine sends values.** That a `SERVICE` is called with the values of what precedes it in the query sent
+  is a fact of ARQ, which the module's `ServiceValuesTest` checks against ARQ itself: a later `SERVICE` is sent what
+  an earlier one returned, and what the dataset gave. `run` takes it in its coarsest form, every value so far; the
+  engine sends the values of the variables the patterns share, and the same test shows a `SERVICE` that shares none
+  is sent none. That narrowing, and the order the engine evaluates a group in, are not modelled.
 - **The query's shape.** Sub-queries, `EXISTS`, `OPTIONAL` and `UNION` are rewritten by the platform like any group;
   the model has a list of legs.
 - **The marker is not bound to a query.** It signs the target, the agent and the expiry. Until it expires, anything
@@ -179,11 +182,12 @@ What the rule leaves:
 - **`SILENT`.** A delegated call the target refuses fails the query, or yields the incoming solution under `SILENT`.
   Neither changes who the call was made as.
 - **The parameters' text.** URL encoding, the order of other parameters and the fragment; `Iri` is the parsed form.
-- **The delegation statement.** That signing up and the first OAuth login write `<secretary> acl:delegates <agent>`
-  into the agent's document is a premise of `door_complete`. The authentication model's `login` models only the
-  account.
-- **One person, two deployments.** A person who logs in at two deployments has an agent in each. A call delegated
-  from one arrives at the other as the first deployment's agent, and the second's grants to its own agent for that
-  person do not apply to it.
+- **The agent's document as served.** Signing up and the first OAuth login write `<secretary> acl:delegates <agent>`
+  into the agent's document (`LdhAuth.enrolment`), and `enrolled_agent_admitted` takes the document the target reads to
+  hold it. That a dereference of the agent returns the graph the login wrote, to any reader, is not modelled here.
+- **One person, two deployments, as one agent.** A person who logs in at two deployments has an agent in each
+  (`LdhAuth.login_agent_local`). A call delegated from one arrives at the other as the first deployment's agent
+  (`service_as_asker`), and the second's grants to its own agent for that person do not apply to it. Nothing links
+  the two.
 - **Replay.** The model is not replayed against the server. The platform and the module share the marker's format
-  through a test vector, which is the Java's.
+  through a test vector, which is the Java's, and `ServiceValuesTest` checks the engine's part.

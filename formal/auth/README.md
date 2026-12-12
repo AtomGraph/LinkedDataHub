@@ -35,6 +35,7 @@ formal/auth/tracks-code.sh origin/develop
 | `LdhAuth/Theorems.lean` | What the WebID filter and the ID token filters guarantee, and two counterexamples |
 | `LdhAuth/Login.lean` | The OAuth callback's first login, and what it links an account to |
 | `LdhAuth/Gate.lean` | The server's answer with authentication in front of `LdhAcl.serveB`, and delegation as non-interference |
+| `LdhAuth/Enrolment.lean` | The delegation that signing up and the first login write into an agent's document, and which agent a first login makes the account's |
 | `LdhAuth/Proxy.lean` | The Linked Data proxy's outbound side: the credentials each hop carries, redirects, and the headers it forwards |
 | `Main.lean` | `ldh-auth`: the WebID filter over a request and WebID documents, for `tests/http/formal/` to replay against the server |
 
@@ -105,6 +106,7 @@ formal/auth/tracks-code.sh origin/develop
 | `accountModelOf`, `hasAccount`, `Env.root` | `IDTokenFilterBase.authenticate`'s cache miss, `getRootAgentService`, `Application.getRootAdminDataspace` |
 | `tokens` | `IDTokenFilterBase.filter`: the login and authorize URLs it skips |
 | `login`, `agentByMbox` | `LoginBase.get`, `isKnownSubject`, `userAccountExists`, `findAgentByEmail`, `getAgentService`, `agentQuery` (`web.xml`); the claims `getUserInfo` gives it (`google/Login`, `orcid/Login`) |
+| `loginAgent`, `enrolment` | `LoginBase.get`: the agent it links, and the `acl:delegates` it writes for a new agent and adds to an existing one's; `SignUp.post` writes the same for an agent with a certificate |
 | `Proxy.target`, `Proxy.delegate` | the `targets` function of `ProxyRequestFilter.filter`; `GraphStoreClient.delegate`, `WebIDDelegationFilter`, `IDTokenDelegationFilter` |
 | `Proxy.follow`, `Proxy.methods` | `RedirectingClient.invoke` |
 | `Proxy.forwarded` | `ProxyRequestFilter.FORWARDED_REQUEST_HEADERS` |
@@ -138,6 +140,10 @@ Proven with no `sorry`, using only the axioms `propext` and `Quot.sound`:
 | `unverified_email_ignored` | A first login whose provider has not verified the address it claims writes what a login with no address writes |
 | `verified_email_links` | A first login whose provider verified the address links the account to the root's agent with that `foaf:mbox` |
 | `legacy_subject_unchanged` | A first login of a subject the dataspace already has an account for writes nothing to root, so no second agent is made |
+| `login_links_loginAgent` | The account a first login writes is the account of `loginAgent`: the root's agent with the verified mailbox, else a new one, whatever the issuer |
+| `login_agent_local` | A first login's agent is the deployment's own: a new agent, or one its root admin dataset already gives that mailbox |
+| `enrolled_delegates` | A document that holds what enrolling an agent wrote says the secretary delegates it, with or without a key of the agent's |
+| `certificate_agent_linked_by_email` | An agent made with a certificate, with no account, is the agent of a first login at any issuer whose provider verified the agent's mailbox |
 | `serve_unauthenticated` | A request that fails authentication changes nothing |
 | `delegation_noninterference` | Two requests authenticated as the same agent get the same answer to every request, however the agent was established |
 | `delegation_needs_write` | A delegation is put in force by an authorized write of the principal's document |
@@ -184,6 +190,15 @@ What they do not say is which caller the request names. Two things decide that:
   WebID its delegate (`delegation_needs_write`). That is the agent's owner and the admin role.
 
 Scoped `acl:delegates` would narrow the first. Neither is a property of this layer to fix.
+
+## Linking by email
+
+`certificate_agent_linked_by_email` is `verified_email_links` said of the case that matters most. The issuer is no
+input to `loginAgent`: a first login at any provider that verified an address is the login of the agent with that
+mailbox, however the agent was made and whatever it can do, the owner included. So whoever holds a mailbox at any
+configured provider holds its agent, and the weakest provider's check of an address is the one that counts. That is
+the design, not a fault of the code: linking only by issuer and subject would need another way for an agent to add a
+login to itself.
 
 ## Replaying the model against the server
 
@@ -239,8 +254,8 @@ The ID token path is not replayed. It needs a provider's signed tokens.
     The model takes a list.
 - **Literal matching:** `webIDQuery` matches the key's literals by value in Jena's in-memory graph. The model matches
   them as terms, and the replay sends the key as `WebIDFilter` writes it.
-- **Writes other than the account:** the agent document, the authorization and the `acl:delegates` the first login
-  writes. `login` models only the triples the token path reads.
+- **Writes other than the account and the delegation:** the rest of the agent document and the authorization the
+  first login writes. `login` models the triples the token path reads, and `enrolment` the one the WebID filter reads.
 - **The read-allowed dataspace shortcut, and what the proxy is allowed to do:** both are past authentication, and the
   ACL model's. `Proxy.lean` covers only what the proxy sends.
 - **The proxy's responses:** which body is re-serialized and which relayed, and the headers it returns, among them the

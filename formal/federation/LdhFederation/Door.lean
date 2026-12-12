@@ -65,6 +65,18 @@ theorem door_complete {env : Env} {s : State} {sec : Cert} {w a path : Node} {d 
     (authenticate env s (delegatedRequest sec a path)).1 = .ok (some a) := by
   simp [authenticate, delegatedRequest, obo_complete hv hw hi hd hk hp hdp hdel]
 
+/-- **An agent enrolled by a login is admitted.** The delegation is no premise for an agent the platform enrolled:
+signing up and the first OAuth login write it into the agent's document (`LdhAuth.enrolment`), so the door admits the
+agent whenever the document it reads for the agent holds what enrolling wrote. That the document a dereference
+returns is the graph the login wrote is the graph store's to keep. -/
+theorem enrolled_agent_admitted {env : Env} {s : State} {sec : Cert} {w a path : Node} {d dp : Doc}
+    (hv : sec.valid = true) (hw : sec.webID = some w) (hi : env.web.internal w = false)
+    (hd : loadWebID env.V env.web s.webids w = .ok d) (hk : keyMatch env.V d w sec.key = true)
+    (hp : env.web.internal a = false) (hdp : loadWebID env.V env.web (s.webids.put w d) a = .ok dp)
+    (he : ∀ t ∈ enrolment env.V w a, t ∈ dp) :
+    (authenticate env s (delegatedRequest sec a path)).1 = .ok (some a) :=
+  door_complete hv hw hi hd hk hp hdp (enrolled_delegates he)
+
 /-! ## From the asking dataspace to the target's door -/
 
 /-- **A `SERVICE` call is admitted as the asker, or as nobody.** For a query that came through the platform: whatever
