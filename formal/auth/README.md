@@ -71,6 +71,9 @@ formal/auth/tracks-code.sh origin/develop
     subject (one made before accounts moved to root), and over the root admin dataset otherwise. The root is the
     admin dataspace holding the secretary's WebID; no other dataspace's admin dataset is read.
   - **The agent** is the `sioc:account_of` of the resource with the subject as `sioc:id`.
+- **The callback's nonce (`callback`, `nonceOk`):** the authorize redirect gives the browser a nonce in a cookie and
+  asks the provider to put it into the ID token. The callback accepts the token only when its `nonce` is the
+  cookie's, and writes nothing otherwise. The filters do not read the claim: a refreshed token carries none.
 - **The first login (`login`):**
   - A subject with no account, in the dataspace's admin dataset or the root's, gets an account of its own, in the
     root's. The dataspace's own admin dataset is only read.
@@ -105,6 +108,7 @@ formal/auth/tracks-code.sh origin/develop
 | `token`, `accountRows`, `describe`, `accountModel`, `accountAgent`, `TokenCache` | `IDTokenFilterBase.authenticate`, `userAccountQuery` (`web.xml`), `oidcModelCache` |
 | `accountModelOf`, `hasAccount`, `Env.root` | `IDTokenFilterBase.authenticate`'s cache miss, `getRootAgentService`, `Application.getRootAdminDataspace` |
 | `tokens` | `IDTokenFilterBase.filter`: the login and authorize URLs it skips |
+| `callback`, `nonceOk` | `LoginBase.get`, `isNonce`; the nonce and its cookie in `AuthorizeBase.get` |
 | `login`, `agentByMbox` | `LoginBase.get`, `isKnownSubject`, `userAccountExists`, `findAgentByEmail`, `getAgentService`, `agentQuery` (`web.xml`); the claims `getUserInfo` gives it (`google/Login`, `orcid/Login`) |
 | `loginAgent`, `enrolment` | `LoginBase.get`: the agent it links, and the `acl:delegates` it writes for a new agent and adds to an existing one's; `SignUp.post` writes the same for an agent with a certificate |
 | `Proxy.target`, `Proxy.delegate` | the `targets` function of `ProxyRequestFilter.filter`; `GraphStoreClient.delegate`, `WebIDDelegationFilter`, `IDTokenDelegationFilter` |
@@ -137,6 +141,8 @@ Proven with no `sorry`, using only the axioms `propext` and `Quot.sound`:
 | `account_from_own_or_root` | On a cache miss, the agent is a `sioc:account_of` stated in the dataspace's admin dataset or the root's, never another dataspace's: no other dataspace's owner can point a subject's account at an agent of theirs |
 | `token_cache_per_dataspace` | A token is authenticated by its own dataspace's accounts and the root's: one used on another dataspace first leaves it anonymous where neither has an account for it |
 | `root_account_everywhere` | A root account authenticates the token on a dataspace with none of its own, as the root's agent; a dataspace's own account still wins there |
+| `nonce_binds_login` | The callback accepts a token only when its `nonce` is the nonce cookie's: one issued for this browser's own authorization request |
+| `nonce_needs_cookie`, `nonce_needs_claim` | Without the nonce cookie, or without the claim, no token logs in |
 | `unverified_email_ignored` | A first login whose provider has not verified the address it claims writes what a login with no address writes |
 | `verified_email_links` | A first login whose provider verified the address links the account to the root's agent with that `foaf:mbox` |
 | `legacy_subject_unchanged` | A first login of a subject the dataspace already has an account for writes nothing to root, so no second agent is made |
@@ -160,7 +166,7 @@ Proven with no `sorry`, using only the axioms `propext` and `Quot.sound`:
 request's method would send a write's credentials on to the read a `303` turns it into, which is how the proxy behaved
 until each hop was given its own method.
 
-Two of these were counterexamples, proven of the code as it was, until the fix that turned each into the theorem it
+Three of these were counterexamples, proven of the code as it was, until the fix that turned each into the theorem it
 names:
 
 - `token_cache_crosses_dataspaces`, now `token_cache_per_dataspace`: the cache was keyed by the issuer and subject
@@ -172,8 +178,11 @@ names:
   `foaf:mbox` the provider's email claim named, whether or not the provider had verified it, and Google's claims did
   not even carry `email_verified`, a boolean that `getUserInfo` dropped. An unverified address is now no address: it
   links nothing, and it becomes no new agent's `foaf:mbox`, which a later verified login would link to.
+- `nonce_unchecked`, now `nonce_binds_login`: the authorize redirect sent the provider a nonce it kept nowhere, and
+  nothing read the token's claim, so the callback accepted a token issued for any authorization request. The nonce
+  is now kept in a cookie and the callback compares the claim with it.
 
-Neither is replayed by the HTTP tests: both take ID tokens a provider signed, and the suite has no provider.
+None is replayed by the HTTP tests: all take ID tokens a provider signed, and the suite has no provider.
 
 ## Delegation (roadmap step 5)
 
@@ -240,8 +249,6 @@ The ID token path is not replayed. It needs a provider's signed tokens.
   with an error instead, the request is refused with `502`, or `504` on a read timeout, before any agent is found.
 - **What the token checks check:** the JWT's algorithm, signature, issuer, audience and dates. They are auth0's and
   the provider's, behind `Provider.signed` and `Provider.verified`.
-- **The nonce:** it is generated by the authorize redirect and never checked, by the callback or by the filters. In
-  the model it is a field of `Token` that no definition reads.
 - **Logging out:** there is none. `IDTokenFilterBase.logout` would delete the cookie in the browser that asks, and
   nothing calls it; no request removes a refresh token. A copy of a token authenticates for as long as the refresh
   token is stored (`expired_token_any`).

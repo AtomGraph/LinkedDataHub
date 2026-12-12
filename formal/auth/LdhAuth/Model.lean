@@ -225,7 +225,8 @@ def webid (V : Vocab) (web : Web) (c : Cache) (cert : Option Cert) (obo : Obo) :
 /-! ## ID tokens -/
 
 /-- An ID token, as the filters read it: its issuer and subject, whether it carries `exp` and whether that is past,
-and its `nonce`. What else it is (header, signature, audience) is for a provider's checks. -/
+and its `nonce` claim, which only the OAuth callback reads (`nonceOk`). What else it is (header, signature, audience)
+is for a provider's checks. -/
 structure Token where
   raw : Nat
   iss : Node
