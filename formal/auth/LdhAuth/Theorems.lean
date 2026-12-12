@@ -177,6 +177,17 @@ theorem token_sound {V : Vocab} {name : Node → String} {admin : String} {fs ro
   · simp [hc] at h
   · simp [hc] at h
 
+/-- **An expired token is as good as any other of its subject.** Two tokens the provider signed, both expired, of one
+subject are authenticated alike: neither is used, the refresh token stored for the subject is, and that is keyed by the
+subject alone. So a token of any age authenticates for as long as a refresh token is stored, and nothing the filters
+read ends that: logging out deletes the cookie in the browser that asks, and no refresh token. -/
+theorem expired_token_any {V : Vocab} {name : Node → String} {admin : String} {fs root : FinStore} {pv : Provider}
+    {tc : TokenCache} {t₁ t₂ : Token} (h₁ : pv.signed t₁ = true) (h₂ : pv.signed t₂ = true)
+    (e₁ : t₁.hasExp = true) (e₂ : t₂.hasExp = true) (x₁ : t₁.expired = true) (x₂ : t₂.expired = true)
+    (hs : t₁.sub = t₂.sub) :
+    token V name admin fs root pv tc t₁ = token V name admin fs root pv tc t₂ := by
+  simp [token, current, h₁, h₂, e₁, e₂, x₁, x₂, hs]
+
 /-- **On a cache miss, the agent is an account's `sioc:account_of`, from any admin graph.** `userAccountQuery` finds
 an account stated in one graph with the subject, the issuer and an agent; `DESCRIBE` then takes the triples about
 the account, and about every agent so found, from every graph, and the agent is a `sioc:account_of` among them. A
