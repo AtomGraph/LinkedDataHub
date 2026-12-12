@@ -295,12 +295,12 @@ exclude-result-prefixes="#all"
     <!-- Web-Client's label catalog resolves against the shell origin here, like the app's own translations.rdf:
          the same-origin URL works for the same-site server resolver and in the browser alike -->
     <xsl:function name="ac:translations" as="document-node()">
-        <xsl:sequence select="document(resolve-uri('static/com/atomgraph/client/xsl/translations.rdf', $lds:origin))"/>
+        <xsl:sequence select="document(resolve-uri('static/com/atomgraph/client/xsl/translations.rdf', ($lds:origin, $ac:contextUri)[1]))"/>
     </xsl:function>
 
     <!-- the app's own label catalog, mirroring ac:translations() -->
     <xsl:function name="ldh:translations" as="document-node()">
-        <xsl:sequence select="document(resolve-uri('static/com/atomgraph/linkeddatahub/xsl/translations.rdf', $lds:origin))"/>
+        <xsl:sequence select="document(resolve-uri('static/com/atomgraph/linkeddatahub/xsl/translations.rdf', ($lds:origin, $ac:contextUri)[1]))"/>
     </xsl:function>
 
     <!-- The app's headline and explanation, resolved from the app's own catalog and handed to the client's
