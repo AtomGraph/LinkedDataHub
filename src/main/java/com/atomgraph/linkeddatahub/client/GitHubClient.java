@@ -61,6 +61,10 @@ public class GitHubClient
     public static final String AUTHOR_EMAIL = "noreply@linkeddatahub.invalid";
     /** Maximum retries on rate-limited requests */
     public static final int MAX_RETRIES = 2;
+    /** Maximum retries on requests GitHub fails to serve (a <code>5xx</code> response) */
+    public static final int MAX_SERVER_ERROR_RETRIES = 3;
+    /** Delay before the first retry of a request GitHub failed to serve, multiplied by the attempt number on subsequent ones */
+    public static final long SERVER_ERROR_RETRY_DELAY_MILLIS = 1000;
     /** Maximum retries on conflicting writes */
     public static final int MAX_CONFLICT_RETRIES = 3;
     /** Delay before the first conflict retry, multiplied by the attempt number on subsequent ones */
@@ -343,21 +347,35 @@ public class GitHubClient
     }
 
     /**
-     * Invokes a request, retrying a bounded number of times when GitHub rate-limits it (429, or 403 with <code>Retry-After</code>).
+     * Invokes a request, retrying a bounded number of times when GitHub rate-limits it (429, or 403 with <code>Retry-After</code>)
+     * and when GitHub fails to serve it (a <code>5xx</code> response, which is the server's fault and usually passes).
+     * A write that GitHub applied before failing to answer is sent again with the SHA it has replaced, which GitHub
+     * answers with a conflict: the caller's conflict handling then re-reads the SHA.
      */
     private Response invoke(Supplier<Invocation> invocation)
     {
         Response response = invocation.get().invoke();
 
-        for (int retry = 0; retry < MAX_RETRIES && isRateLimited(response); retry++)
+        for (int rateLimited = 0, serverErrors = 0; ; )
         {
-            long delaySeconds = retryAfter(response);
-            response.close();
-            if (log.isWarnEnabled()) log.warn("GitHub rate limit hit on {}/{}, retrying after {}s", owner, repo, delaySeconds);
+            long delayMillis;
+            if (isRateLimited(response) && rateLimited < MAX_RETRIES)
+            {
+                delayMillis = retryAfter(response) * 1000;
+                rateLimited++;
+                if (log.isWarnEnabled()) log.warn("GitHub rate limit hit on {}/{}, retrying after {}s", owner, repo, delayMillis / 1000);
+            }
+            else if (isServerError(response) && serverErrors < MAX_SERVER_ERROR_RETRIES)
+            {
+                delayMillis = serverErrorRetryDelayMillis * ++serverErrors;
+                if (log.isWarnEnabled()) log.warn("GitHub answered {} on {}/{}, retrying after {}ms", response.getStatus(), owner, repo, delayMillis);
+            }
+            else return response;
 
+            response.close();
             try
             {
-                Thread.sleep(delaySeconds * 1000);
+                Thread.sleep(delayMillis);
             }
             catch (InterruptedException ex)
             {
@@ -367,9 +385,15 @@ public class GitHubClient
 
             response = invocation.get().invoke();
         }
-
-        return response;
     }
+
+    private boolean isServerError(Response response)
+    {
+        return response.getStatusInfo().getFamily() == Response.Status.Family.SERVER_ERROR;
+    }
+
+    /** Delay before the first retry of a request GitHub failed to serve; a test shortens it */
+    long serverErrorRetryDelayMillis = SERVER_ERROR_RETRY_DELAY_MILLIS;
 
     private boolean isRateLimited(Response response)
     {
