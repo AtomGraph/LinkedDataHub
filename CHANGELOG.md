@@ -10,6 +10,7 @@
 
 ### Fixed
 - A query joining more than ten solutions with a `SERVICE` naming a dataspace of the same deployment failed with `400`: nginx rate limited the triplestore's calls, one per solution, as an external client's. They now carry the proxy secret in `Rate-Limit-Exempt` (`LDH_DELEGATION_PROXY_SECRET` on the `fuseki` service); a deployment with its own compose file adds that variable
+- A request to a host that matches no dataspace got its `404` as a bare property list with no `body` element and Web-Client's stylesheets; it is now a page of the platform: the design system's stylesheets, the wordmark, the error as the alert block a dataspace shows, and the footer, all resolved against the servlet context
 
 ## [6.7.1] - 2026-12-07
 ### Fixed
