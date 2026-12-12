@@ -92,6 +92,31 @@ public class LoginBaseTest
     }
 
     /** New accounts and agents are written to the root admin dataspace */
+    /** The token of a login carries the nonce its browser was given */
+    @Test
+    public void testNonceOfThisLoginAccepted()
+    {
+        assertTrue(LoginBase.isNonce("n-0S6_WzA2Mj", "n-0S6_WzA2Mj"));
+    }
+
+    /** A token issued for another authorization request carries another nonce */
+    @Test
+    public void testOtherNonceRefused()
+    {
+        assertFalse(LoginBase.isNonce("n-0S6_WzA2Mj", "another"));
+        assertFalse(LoginBase.isNonce("n-0S6_WzA2Mj", "n-0S6_WzA2M"));
+    }
+
+    /** An absent nonce matches nothing: neither a token without the claim nor a login without the cookie's value passes */
+    @Test
+    public void testAbsentNonceRefused()
+    {
+        assertFalse(LoginBase.isNonce(null, "n-0S6_WzA2Mj"));
+        assertFalse(LoginBase.isNonce("n-0S6_WzA2Mj", null));
+        assertFalse(LoginBase.isNonce(null, null));
+        assertFalse(LoginBase.isNonce("", ""));
+    }
+
     @Test
     public void testAgentServiceIsRoot()
     {
