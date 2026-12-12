@@ -62,6 +62,9 @@ formal/auth/tracks-code.sh origin/develop
 - **ID tokens:**
   - **Trusted checks:** the two checks `JWTVerifier` makes are each provider's functions, and the model trusts what
     they check. `signed` covers the algorithm, the signature, the issuer and the audience. `verified` adds the dates.
+  - **Sessions (`Env.live`):** a login starts a session, named by the digest of its token. The cookie's token must be
+    that of a session in force: not logged out of, and not older than the limit (a week by default). Any other token
+    leaves the request anonymous, and is not refreshed.
   - **Expiry:** a signed token with `exp` is used as it is or, once expired, refreshed. A refresh needs a refresh
     token stored for the subject; without one, the filter answers `303`.
   - **The token in use must be verified.**
@@ -103,6 +106,7 @@ formal/auth/tracks-code.sh origin/develop
 | `loadWebID`, `loadFromURI`, `fetchDoc`, `Cache` | `WebIDFilter.loadWebID`, `loadWebIDFromURI`, `webIDModelCache` |
 | `Delegates` | the `On-Behalf-Of` branch of `WebIDFilter.authenticate` |
 | `Provider.signed`, `Provider.verified` | `JWTVerifier.verifySignature`, `verify` |
+| `Env.live` | `Sessions.isLive`, `start` (the callback), `end` (`SessionFilter`, the logout path), `alias` (a refresh) |
 | `current` | `IDTokenFilterBase.authenticate`'s expiry branch, `refreshIDToken` |
 | `token`, `accountRows`, `describe`, `accountModel`, `accountAgent`, `TokenCache` | `IDTokenFilterBase.authenticate`, `userAccountQuery` (`web.xml`), `oidcModelCache` |
 | `accountModelOf`, `hasAccount`, `Env.root` | `IDTokenFilterBase.authenticate`'s cache miss, `getRootAgentService`, `Application.getRootAdminDataspace` |
@@ -115,7 +119,7 @@ formal/auth/tracks-code.sh origin/develop
 | `AuthError.code` | `InvalidWebIDPublicKeyExceptionMapper`, `WebIDDelegationExceptionMapper`, `WebIDLoadingExceptionMapper`, `InternalURLExceptionMapper`, `TokenExpiredExceptionMapper` |
 
 The filters live in `server/filter/request/` and `server/filter/request/auth/`, the mappers in `server/mapper/auth/`,
-`JWTVerifier` in `server/util/` and `LoginBase` and the providers' `Login` in `resource/oauth2/`, all under
+`JWTVerifier` and `Sessions` in `server/util/`, `SessionFilter` in `server/filter/request/auth/` and `LoginBase` and the providers' `Login` in `resource/oauth2/`, all under
 `src/main/java/com/atomgraph/linkeddatahub/`.
 
 ## Results
@@ -133,6 +137,8 @@ Proven with no `sorry`, using only the axioms `propext` and `Quot.sound`:
 | `revocation_waits_for_cache` | A cached principal's document is the one read, whatever the document now says |
 | `auth_never_403` | Authentication answers `400`, `303` or `500`, never `403`: that status stays the decision's (`LdhAcl.decide_forbidden_iff`) |
 | `token_sound` | A token identity needs a signed token and, after any refresh, a verified one: the agent comes from the cached model for its issuer and subject, or from `userAccountQuery` over the dataspace's admin dataset or the root's |
+| `ended_session_anonymous` | The token of a session that was logged out of, is older than the limit, or that no login started establishes no agent, and is not refreshed |
+| `session_is_the_tokens` | A token that authenticates is that of a session in force: ending a session ends it for every copy of its token |
 | `accountAgent_sound` | On a cache miss, the agent is the `sioc:account_of` of a bound account, as any admin graph states it |
 | `legacy_account_first` | An account the dataspace made before accounts moved to root stands: the root's is not read |
 | `account_from_own_or_root` | On a cache miss, the agent is a `sioc:account_of` stated in the dataspace's admin dataset or the root's, never another dataspace's: no other dataspace's owner can point a subject's account at an agent of theirs |
@@ -233,6 +239,12 @@ The ID token path is not replayed. It needs a provider's signed tokens.
   with an error instead, the request is refused with `502`, or `504` on a read timeout, before any agent is found.
 - **What the token checks check:** the JWT's algorithm, signature, issuer, audience and dates. They are auth0's and
   the provider's, behind `Provider.signed` and `Provider.verified`.
+- **How the token reaches the cookie, and how it leaves:** the callback hands the browser a one-time code, which the
+  origin it returns to redeems for an `HttpOnly` cookie, and a `POST` to the logout path ends the session of the
+  cookie's token (`SessionFilter`). The model has their effect on `live` only, and takes the cookie as the request
+  carries it. Both answer with a redirect before the chain runs.
+- **A refreshed token as its session's.** The token a refresh returns is in force with the session it was refreshed
+  in, for the requests the platform sends on for the agent. The model checks the cookie's token only.
 - **Expiry of the caches:** a day for WebID documents (`webIDCacheExpiration`), and the token's lifetime for
   accounts. The model takes each cache as it is when the request arrives.
 - **Order:**

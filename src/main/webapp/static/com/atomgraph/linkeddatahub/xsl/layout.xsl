@@ -633,6 +633,17 @@ WHERE
                             <xsl:with-param name="role" select="'menuitem'"/>
                         </xsl:apply-templates>
                     </xsl:for-each>
+                    <!-- an agent with an OAuth account can end the login this browser holds; the server removes the cookie,
+                         which scripts cannot read. A certificate is not something to log out of -->
+                    <xsl:if test="$foaf:Agent//foaf:account">
+                        <form method="post" action="{resolve-uri('oauth2/logout', lds:base())}">
+                            <button type="submit" class="ac-menu-item" role="menuitem">
+                                <xsl:value-of>
+                                    <xsl:apply-templates select="key('resources', 'logout', document('translations.rdf'))" mode="ac:label"/>
+                                </xsl:value-of>
+                            </button>
+                        </form>
+                    </xsl:if>
                 </div>
             </div>
     </xsl:template>

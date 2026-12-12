@@ -1,8 +1,12 @@
 ## [Unreleased]
 ### Migration
+- Every OAuth login made before the upgrade ends with it: an ID token now authenticates only while the session its login started is in force, and those logins started none. Agents log in again; nothing is to be configured. A deployment with its own compose file may add `OIDC_SESSION_MAX_AGE` (seconds; a week by default)
+- A stylesheet or script of a deployment that read the `LinkedDataHub.id_token` cookie, or the `#id_token=` fragment a login returned with, no longer can: the cookie is `HttpOnly` and the fragment is gone
 - A deployment with its own compose file mounts `config/fuseki/config.ttl` into the `class-stats` service (`/fuseki/config.ttl`), as `docker-compose.yml` does; without it the service counts every folder under `fuseki/` that holds a `DB2`, as before
 
 ### Security
+- An OAuth login is a session that ends. A login starts a session, kept on the server by the digest of its ID token, and a token authenticates only while its session is in force: until the agent logs out (a `Log out` item in the account menu, a `POST` to `oauth2/logout` on any dataspace) or the session is older than `OIDC_SESSION_MAX_AGE` (a week by default). An expired token of any age was refreshed with the refresh token stored for its subject, so a copy of a token authenticated for as long as that subject kept logging in, and the platform had no logout
+- The ID token cookie is set by the server, `HttpOnly`, `Secure` and `SameSite=Lax`, for the origin the browser returns to: a login returns with a one-time code (`ldh-session`, redeemable once within a minute) that this origin redeems for the cookie, where it returned with the token in the URL fragment for the page's script to store in a cookie any script could read. A link carrying a token in its fragment no longer logs a browser in
 - An OAuth login checks the ID token's `nonce`: the authorize redirect keeps the nonce it sends the provider in a `LinkedDataHub.nonce` cookie (`HttpOnly`, `Secure`, `SameSite=Lax`), and the callback accepts only a token that carries it, answers `400` to any other, and removes the cookie. The nonce was sent and compared with nothing, so the callback accepted a token issued for another authorization request. Found by the authentication model, `formal/auth/`
 
 ### Added

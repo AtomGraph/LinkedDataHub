@@ -127,6 +127,7 @@ import com.atomgraph.linkeddatahub.server.model.impl.Dispatcher;
 import com.atomgraph.linkeddatahub.server.security.AgentContext;
 import com.atomgraph.linkeddatahub.server.security.AuthorizationContext;
 import com.atomgraph.linkeddatahub.server.util.MessageBuilder;
+import com.atomgraph.linkeddatahub.server.util.Sessions;
 import com.atomgraph.linkeddatahub.server.util.URLValidator;
 import com.atomgraph.linkeddatahub.vocabulary.ACL;
 import com.atomgraph.linkeddatahub.vocabulary.FOAF;
@@ -200,6 +201,9 @@ import java.io.FileOutputStream;
 import java.io.UnsupportedEncodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.time.Duration;
+import java.time.Clock;
+import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.Locale;
@@ -335,6 +339,7 @@ public class Application extends ResourceConfig
     private final boolean enableWebIDSignUp;
     private final String oidcRefreshTokensPropertiesPath;
     private final Properties oidcRefreshTokens;
+    private final Sessions sessions;
     private final URI contextDatasetURI;
     // SPARQL access to the dataspace descriptions, and the only thing here that knows where they are
     // kept. Reads are served from memory; a change is stored before it is published. A deployment
@@ -708,6 +713,19 @@ public class Application extends ResourceConfig
                 if (log.isErrorEnabled()) log.error("Cannot read .properties file with OIDC refresh tokens: {}", ex);
                 throw new IllegalStateException(ex);
             }
+        }
+
+        // the OAuth logins in force, kept beside the refresh tokens so they outlive a restart as those do. A session is in force
+        // for OIDC_SESSION_MAX_AGE seconds after its login, a week by default
+        try
+        {
+            Duration sessionMaxAge = Duration.ofSeconds(Long.parseLong(System.getProperty("com.atomgraph.linkeddatahub.oidcSessionMaxAge", "604800")));
+            this.sessions = new Sessions(oidcRefreshTokensPropertiesPath != null ? Path.of(oidcRefreshTokensPropertiesPath + ".sessions") : null, sessionMaxAge, Clock.systemUTC());
+        }
+        catch (IOException ex)
+        {
+            if (log.isErrorEnabled()) log.error("Cannot read the file with OIDC sessions: {}", ex);
+            throw new IllegalStateException(ex);
         }
 
         if (notificationAddressString != null)
@@ -1285,6 +1303,7 @@ public class Application extends ResourceConfig
         register(OriginFilter.class);
         register(OntologyFilter.class);
         register(ProxiedWebIDFilter.class);
+        register(com.atomgraph.linkeddatahub.server.filter.request.auth.SessionFilter.class);
         register(ProxyRequestFilter.class);
         register(AuthorizationFilter.class);
         Integer contentLimit = getMaxContentLength();
@@ -3048,6 +3067,16 @@ public class Application extends ResourceConfig
         return enableWebIDSignUp;
     }
     
+    /**
+     * Returns the OAuth logins in force: an ID token authenticates only as long as its login's session is.
+     *
+     * @return sessions
+     */
+    public Sessions getSessions()
+    {
+        return sessions;
+    }
+
     /**
      * Gets refresh token from persistent storage.
      * 

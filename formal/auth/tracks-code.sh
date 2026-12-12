@@ -21,6 +21,8 @@ sources=(
   src/main/java/com/atomgraph/linkeddatahub/server/filter/request/auth/ProxiedWebIDFilter.java
   src/main/java/com/atomgraph/linkeddatahub/server/filter/request/auth/IDTokenFilterBase.java
   src/main/java/com/atomgraph/linkeddatahub/server/util/JWTVerifier.java
+  src/main/java/com/atomgraph/linkeddatahub/server/util/Sessions.java
+  src/main/java/com/atomgraph/linkeddatahub/server/filter/request/auth/SessionFilter.java
   src/main/java/com/atomgraph/linkeddatahub/resource/oauth2/AuthorizeBase.java
   src/main/java/com/atomgraph/linkeddatahub/resource/oauth2/LoginBase.java
   src/main/java/com/atomgraph/linkeddatahub/resource/oauth2/google/Login.java
