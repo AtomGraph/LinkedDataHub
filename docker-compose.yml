@@ -190,8 +190,11 @@ services:
   # counts the instances per class of every dataset whose files changed since its last count, before fuseki opens them,
   # into the statistics each dataspace's /.well-known/void serves. The platform keeps them current as documents are
   # written; this repairs what went past it - `make load`'s bulk loader, an update sent straight to fuseki - and runs
-  # with no query timeout, so a large store is counted whole. A restart without writes skips every dataset. The script
-  # and its update are in the image: this file mounts nothing from the platform's source tree
+  # with no query timeout, so a large store is counted whole. A restart without writes skips every dataset. Only the
+  # datasets fuseki serves are counted - those config.ttl declares and those created at runtime - not a folder kept
+  # beside them, such as a previous store. A store built beside the live one is counted before it is swapped in with
+  # `sh /class-stats.sh <dataset dir>` in this image, so that fuseki does not wait for its count. The script and its
+  # update are in the image: this file mounts nothing from the platform's source tree
   class-stats:
     build:
       context: .
@@ -201,6 +204,7 @@ services:
     environment:
       - JAVA_OPTIONS=-Xmx1024m
     volumes:
+      - ./config/fuseki/config.ttl:/fuseki/config.ttl:ro
       - ./fuseki:/fuseki/databases
     entrypoint: [ "sh", "/class-stats.sh" ]
   egress: # forward proxy for the triplestores' outbound requests: refuses loopback, private and link-local destinations

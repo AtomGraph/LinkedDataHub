@@ -1,7 +1,21 @@
 ## [Unreleased]
+### Migration
+- A deployment with its own compose file mounts `config/fuseki/config.ttl` into the `class-stats` service (`/fuseki/config.ttl`), as `docker-compose.yml` does; without it the service counts every folder under `fuseki/` that holds a `DB2`, as before
+
+### Security
+- An OAuth login checks the ID token's `nonce`: the authorize redirect keeps the nonce it sends the provider in a `LinkedDataHub.nonce` cookie (`HttpOnly`, `Secure`, `SameSite=Lax`), and the callback accepts only a token that carries it, answers `400` to any other, and removes the cookie. The nonce was sent and compared with nothing, so the callback accepted a token issued for another authorization request. Found by the authentication model, `formal/auth/`
+
+### Added
+- `class-stats.sh <dataset dir>…` in the `atomgraph/linkeddatahub-fuseki` image counts the given datasets only, wherever they are, and fails when a count does: a store bulk-loaded beside the live one is counted before it is swapped in, so `fuseki` does not wait for the `class-stats` service to count it. On a 13 GB store that wait was 6 minutes of downtime at every swap
+
+### Changed
+- The `class-stats` service counts the datasets `fuseki` serves, those `config.ttl` declares and those the admin API created, where it counted every folder under `fuseki/`: a previous store kept beside the live one for a rollback is no longer counted while `fuseki` waits
+
 ### Fixed
+- A document whose version commit GitHub failed to serve (a `5xx` response) was left unrecorded until its next write, and its TimeGate answered `500` meanwhile: the request is now retried, up to three times with a growing delay, as a rate-limited one is
 - A query joining more than ten solutions with a `SERVICE` naming a dataspace of the same deployment failed with `400`: nginx rate limited the triplestore's calls, one per solution, as an external client's. They now carry the proxy secret in `Rate-Limit-Exempt` (`LDH_DELEGATION_PROXY_SECRET` on the `fuseki` service); a deployment with its own compose file adds that variable
 - A large static file, such as the icon font or the client stylesheet, is no longer cut short when the frontend Varnish store is full of small pages, which left pages without icons and their blocks unrendered: a fetch may evict up to 1000 cached objects to make room for it (`nuke_limit`), not 50
+- A request to a host that matches no dataspace got its `404` as a bare property list with no `body` element and Web-Client's stylesheets; it is now a page of the platform: the design system's stylesheets, the wordmark, the error as the alert block a dataspace shows, and the footer, all resolved against the servlet context
 
 ## [6.7.1] - 2026-12-07
 ### Fixed

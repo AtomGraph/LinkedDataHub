@@ -284,23 +284,26 @@ exclude-result-prefixes="#all">
         </head>
     </xsl:template>
 
-    <xsl:template match="rdf:RDF[lds:origin()] | srx:sparql[lds:origin()]" mode="ac:Stylesheets">
+    <!-- a request that matched no dataspace (an unknown host) has no origin, and its error page is still a page of
+         this platform: the kit resolves against the servlet context then, which every request has -->
+    <xsl:template match="rdf:RDF | srx:sparql" mode="ac:Stylesheets">
+        <xsl:param name="base" select="(lds:origin(), $ac:contextUri)[1]" as="xs:anyURI"/>
         <xsl:param name="load-rdfa-editor" select="exists($foaf:Agent//@rdf:about)" as="xs:boolean"/>
-        <xsl:param name="load-yasqe" select="true()" as="xs:boolean"/>
+        <xsl:param name="load-yasqe" select="exists(lds:origin())" as="xs:boolean"/>
 
         <xsl:if test="$load-rdfa-editor">
-            <link href="{resolve-uri('static/com/atomgraph/linkeddatahub/css/rdfa-editor.css', lds:origin())}" rel="stylesheet" type="text/css"/>
+            <link href="{resolve-uri('static/com/atomgraph/linkeddatahub/css/rdfa-editor.css', $base)}" rel="stylesheet" type="text/css"/>
         </xsl:if>
         <xsl:if test="$load-yasqe">
-            <link href="{resolve-uri('static/css/yasqe.css', lds:origin())}" rel="stylesheet" type="text/css"/>
+            <link href="{resolve-uri('static/css/yasqe.css', $base)}" rel="stylesheet" type="text/css"/>
         </xsl:if>
         <!-- design system: fonts (vendored), tokens, components (app.css imports core.css, which imports controls.css and overlays.css), m3 skin -->
-        <link href="{resolve-uri('static/com/atomgraph/linkeddatahub/css/fonts.css', lds:origin())}" rel="stylesheet" type="text/css"/>
-        <link href="{resolve-uri('static/com/atomgraph/linkeddatahub/css/colors_and_type.css', lds:origin())}" rel="stylesheet" type="text/css"/>
-        <link href="{resolve-uri('static/com/atomgraph/linkeddatahub/css/app.css', lds:origin())}" rel="stylesheet" type="text/css"/>
-        <link href="{resolve-uri('static/com/atomgraph/linkeddatahub/css/retro.css', lds:origin())}" rel="stylesheet" type="text/css"/>
+        <link href="{resolve-uri('static/com/atomgraph/linkeddatahub/css/fonts.css', $base)}" rel="stylesheet" type="text/css"/>
+        <link href="{resolve-uri('static/com/atomgraph/linkeddatahub/css/colors_and_type.css', $base)}" rel="stylesheet" type="text/css"/>
+        <link href="{resolve-uri('static/com/atomgraph/linkeddatahub/css/app.css', $base)}" rel="stylesheet" type="text/css"/>
+        <link href="{resolve-uri('static/com/atomgraph/linkeddatahub/css/retro.css', $base)}" rel="stylesheet" type="text/css"/>
         <!-- LDH's app layer over the design kits: CSR state-token styling, LDH-only components, documented divergences - loaded last so it wins the ties it is written to win -->
-        <link href="{resolve-uri('static/com/atomgraph/linkeddatahub/css/ldh.css', lds:origin())}" rel="stylesheet" type="text/css"/>
+        <link href="{resolve-uri('static/com/atomgraph/linkeddatahub/css/ldh.css', $base)}" rel="stylesheet" type="text/css"/>
     </xsl:template>
 
     <!-- SCRIPT -->
@@ -444,6 +447,17 @@ exclude-result-prefixes="#all">
             <div class="ldh-header-actions">
                 <xsl:apply-templates select="." mode="ldh:HeaderActions"/>
             </div>
+        </div>
+    </xsl:template>
+
+    <!-- no dataspace matched the request: the wordmark alone. The address bar, the dataspace menu and the account
+         actions all read a dataspace -->
+    <xsl:template match="rdf:RDF[not($lds:origin)] | srx:sparql[not($lds:origin)]" mode="ac:Header" priority="1">
+        <div class="ldh-header" role="banner">
+            <a class="ldh-wordmark" href="{$ac:contextUri}">
+                <span class="mark"></span>
+                <span>LinkedDataHub</span>
+            </a>
         </div>
     </xsl:template>
 
@@ -678,6 +692,31 @@ WHERE
     <xsl:template match="*" mode="ldh:SignUp"/>
     
     <!-- BODY -->
+
+    <!-- no dataspace matched the request (an unknown host): the same frame around the content body, which for an error
+         response is its block. No tab strip and no pane state, since no client stylesheet runs on this page. Without this
+         rule document.xsl's error shell, written for a pane the client fills, became the whole page: a div and no body -->
+    <xsl:template match="rdf:RDF[not($lds:origin)] | srx:sparql[not($lds:origin)]" mode="ac:AppShell" priority="1">
+        <body>
+            <div id="visible-body">
+                <xsl:apply-templates select="." mode="ac:Header"/>
+
+                <div id="tab-body" role="main">
+                    <div id="tab-content" class="ldh-panes">
+                        <div class="ldh-pane is-active">
+                            <div class="document-body" about="{ac:absolute-path(ldh:base-uri(.))}">
+                                <xsl:apply-templates select="." mode="ldh:ContentBody"/>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <xsl:apply-templates select="." mode="ac:Footer">
+                    <xsl:with-param name="base" select="$ac:contextUri"/>
+                </xsl:apply-templates>
+            </div>
+        </body>
+    </xsl:template>
 
     <xsl:template match="rdf:RDF[$lds:origin] | srx:sparql[$lds:origin]" mode="ac:AppShell" priority="1">
         <body>
@@ -923,40 +962,45 @@ WHERE
     <!-- FOOTER -->
     
     <xsl:template match="rdf:RDF | srx:sparql" mode="ac:Footer">
+        <!-- the labels come through ldh:translations() rather than a document() relative to this stylesheet: the system
+             stylesheet, which renders a request that matched no dataspace, is compiled from a file: URI, and the server's
+             resolver answers a non-HTTP URI with an empty document -->
+        <xsl:param name="base" select="lds:base()" as="xs:anyURI"/>
+
         <div class="ldh-footer" role="contentinfo">
             <div class="cols">
                 <div class="col brand-col">
-                    <a class="ldh-wordmark" href="{lds:base()}">
+                    <a class="ldh-wordmark" href="{$base}">
                         <span class="mark"></span>
                         <span>LinkedDataHub</span>
                     </a>
-                    <p><xsl:value-of select="ac:label(key('resources', 'footer-tagline', document('translations.rdf')))"/></p>
+                    <p><xsl:value-of select="ac:label(key('resources', 'footer-tagline', ldh:translations()))"/></p>
                 </div>
                 <div class="col">
-                    <p class="ftitle"><xsl:value-of select="ac:label(key('resources', 'about', document('translations.rdf')))"/></p>
+                    <p class="ftitle"><xsl:value-of select="ac:label(key('resources', 'about', ldh:translations()))"/></p>
                     <a href="https://linkeddatahub.com" target="_blank">LinkedDataHub</a>
                     <a href="https://atomgraph.com" target="_blank">AtomGraph</a>
                 </div>
                 <div class="col">
-                    <p class="ftitle"><xsl:value-of select="ac:label(key('resources', 'resources', document('translations.rdf')))"/></p>
-                    <a href="https://docs.linkeddatahub.com/" target="_blank"><xsl:value-of select="ac:label(key('resources', 'documentation', document('translations.rdf')))"/></a>
-                    <a href="https://www.youtube.com/channel/UCtrdvnVjM99u9hrjESwfCeg" target="_blank"><xsl:value-of select="ac:label(key('resources', 'screencasts', document('translations.rdf')))"/></a>
+                    <p class="ftitle"><xsl:value-of select="ac:label(key('resources', 'resources', ldh:translations()))"/></p>
+                    <a href="https://docs.linkeddatahub.com/" target="_blank"><xsl:value-of select="ac:label(key('resources', 'documentation', ldh:translations()))"/></a>
+                    <a href="https://www.youtube.com/channel/UCtrdvnVjM99u9hrjESwfCeg" target="_blank"><xsl:value-of select="ac:label(key('resources', 'screencasts', ldh:translations()))"/></a>
                 </div>
                 <div class="col">
-                    <p class="ftitle"><xsl:value-of select="ac:label(key('resources', 'support', document('translations.rdf')))"/></p>
-                    <a href="https://groups.io/g/linkeddatahub" target="_blank"><xsl:value-of select="ac:label(key('resources', 'mailing-list', document('translations.rdf')))"/></a>
-                    <a href="https://github.com/AtomGraph/LinkedDataHub/issues" target="_blank"><xsl:value-of select="ac:label(key('resources', 'report-issues', document('translations.rdf')))"/></a>
-                    <a href="mailto:support@linkeddatahub.com"><xsl:value-of select="ac:label(key('resources', 'contact-support', document('translations.rdf')))"/></a>
+                    <p class="ftitle"><xsl:value-of select="ac:label(key('resources', 'support', ldh:translations()))"/></p>
+                    <a href="https://groups.io/g/linkeddatahub" target="_blank"><xsl:value-of select="ac:label(key('resources', 'mailing-list', ldh:translations()))"/></a>
+                    <a href="https://github.com/AtomGraph/LinkedDataHub/issues" target="_blank"><xsl:value-of select="ac:label(key('resources', 'report-issues', ldh:translations()))"/></a>
+                    <a href="mailto:support@linkeddatahub.com"><xsl:value-of select="ac:label(key('resources', 'contact-support', ldh:translations()))"/></a>
                 </div>
                 <div class="col">
-                    <p class="ftitle"><xsl:value-of select="ac:label(key('resources', 'follow-us', document('translations.rdf')))"/></p>
+                    <p class="ftitle"><xsl:value-of select="ac:label(key('resources', 'follow-us', ldh:translations()))"/></p>
                     <a href="https://twitter.com/atomgraphhq" target="_blank">@atomgraphhq</a>
                     <a href="https://github.com/AtomGraph" target="_blank">github.com/AtomGraph</a>
                 </div>
             </div>
             <div class="legal">
                 <span>© <xsl:value-of select="format-date(current-date(), '[Y]')"/> AtomGraph · LinkedDataHub</span>
-                <span><xsl:value-of select="lds:base()"/></span>
+                <span><xsl:value-of select="$base"/></span>
             </div>
         </div>
     </xsl:template>
