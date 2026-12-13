@@ -34,6 +34,7 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.apache.jena.query.Query;
 import org.apache.jena.query.QueryFactory;
 import org.apache.jena.sparql.syntax.ElementService;
@@ -60,6 +61,7 @@ public class ServiceTargetsTest
 
     private static final URI PEOPLE = URI.create("https://people.example/");
     private static final URI MOUNTED = URI.create("https://people.example/services/shop-db/endpoints/1/sparql");
+    private static final URI PARTNER = URI.create("https://93.184.216.34/sparql");
     private static final String AGENT = "https://admin.example/acl/agents/1/#this";
     private static final Instant NOW = Instant.parse("2026-11-22T12:00:00Z");
     private static final String HOST = "example";
@@ -91,6 +93,12 @@ public class ServiceTargetsTest
     private ServiceTargets delegating()
     {
         return new ServiceTargets(uri -> byOrigin.get(uri.resolve("/")), uri -> MountImpl.matches(MOUNTED, uri), new URLValidator(true), HOST, AGENT, secretary.getPrivate(), Clock.fixed(NOW, ZoneOffset.UTC));
+    }
+
+    private ServiceTargets trusting(URI endpoint)
+    {
+        return new ServiceTargets(uri -> byOrigin.get(uri.resolve("/")), uri -> MountImpl.matches(MOUNTED, uri), uri -> endpoint.equals(ServiceTargets.withoutQuery(uri)),
+            new URLValidator(true), HOST, AGENT, secretary.getPrivate(), Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     private static List<String> targets(Query query)
@@ -143,12 +151,76 @@ public class ServiceTargetsTest
     }
 
     @Test
-    public void testAPublicHttpsTargetIsMarkedTooTheStoreDecidesWhetherToSendIt()
+    public void testAListedHttpsTargetIsMarkedTooTheStoreDecidesWhetherToSendIt()
     {
         // the Fuseki module sends the identity only where the server asks for a client certificate
-        String target = targets(delegating().rewrite(QueryFactory.create("SELECT * { SERVICE <https://93.184.216.34/sparql> { ?s ?p ?o } }"))).get(0);
+        String target = targets(trusting(PARTNER).rewrite(QueryFactory.create("SELECT * { SERVICE <https://93.184.216.34/sparql> { ?s ?p ?o } }"))).get(0);
 
         assertEquals(AGENT, params(target).get(ServiceDelegation.ON_BEHALF_OF));
+    }
+
+    @Test
+    public void testAQueryNamingATargetThatIsNotTrustedIsRunAsAnAnonymousAgents()
+    {
+        ServiceTargets.Decision decision = delegating().decide(QueryFactory.create("SELECT * { SERVICE <https://93.184.216.34/sparql> { ?s ?p ?o } }"));
+
+        assertFalse(decision.asAsker());
+        assertEquals("https://93.184.216.34/sparql", targets(decision.query()).get(0));
+    }
+
+    /** What the asker may read at a dataspace would be sent on to the other target: neither is told who asked */
+    @Test
+    public void testOneTargetThatIsNotTrustedTakesTheAskerOffEveryTarget()
+    {
+        ServiceTargets.Decision decision = delegating().decide(QueryFactory.create("""
+            SELECT * {
+              SERVICE <https://people.example/sparql> { ?s <http://schema.org/email> ?e }
+              SERVICE <https://93.184.216.34/sparql> { ?x <http://schema.org/email> ?e }
+            }"""));
+
+        assertFalse(decision.asAsker());
+        assertEquals(List.of("https://people.example/sparql", "https://93.184.216.34/sparql"), targets(decision.query()));
+    }
+
+    @Test
+    public void testAQueryAmongTrustedTargetsIsRunAsItsAsker()
+    {
+        ServiceTargets.Decision decision = trusting(PARTNER).decide(QueryFactory.create("""
+            SELECT * {
+              SERVICE <https://people.example/sparql> { ?s <http://schema.org/email> ?e }
+              SERVICE <https://people.example/services/shop-db/endpoints/1/sparql> { ?o <http://schema.org/email> ?e }
+              SERVICE <https://93.184.216.34/sparql?default-graph-uri=urn%3Ag> { ?x <http://schema.org/email> ?e }
+            }"""));
+
+        assertTrue(decision.asAsker());
+        targets(decision.query()).forEach(target -> assertEquals(AGENT, params(target).get(ServiceDelegation.ON_BEHALF_OF)));
+    }
+
+    /** Whose access a query is run with does not depend on delegation: the endpoint's own patterns are answered for that agent */
+    @Test
+    public void testWithDelegationOffAQueryNamingATargetThatIsNotTrustedIsStillRunAsAnAnonymousAgents()
+    {
+        ServiceTargets targets = new ServiceTargets(uri -> byOrigin.get(uri.resolve("/")), uri -> MountImpl.matches(MOUNTED, uri), new URLValidator(true), HOST, AGENT, null, Clock.fixed(NOW, ZoneOffset.UTC));
+
+        assertFalse(targets.decide(QueryFactory.create("SELECT * { ?s ?p ?o SERVICE <https://93.184.216.34/sparql> { ?s ?p ?o } }")).asAsker());
+        assertTrue(targets.decide(QueryFactory.create("SELECT * { ?s ?p ?o SERVICE <https://people.example/sparql> { ?s ?p ?o } }")).asAsker());
+    }
+
+    @Test
+    public void testAnAnonymousQueryAndAQueryWithoutServiceAreRunAsAsked()
+    {
+        assertTrue(anonymous().decide(QueryFactory.create("SELECT * { SERVICE <https://93.184.216.34/sparql> { ?s ?p ?o } }")).asAsker());
+        assertTrue(delegating().decide(QueryFactory.create("SELECT * { ?s ?p ?o }")).asAsker());
+    }
+
+    @Test
+    public void testTrustedEndpointsAreListedByCommasOrSpaces()
+    {
+        assertEquals(Set.of(), com.atomgraph.linkeddatahub.Application.trustedServiceEndpoints(null));
+        assertEquals(Set.of(), com.atomgraph.linkeddatahub.Application.trustedServiceEndpoints(" "));
+        assertEquals(Set.of(URI.create("https://a.example/sparql"), URI.create("https://b.example/sparql")),
+            com.atomgraph.linkeddatahub.Application.trustedServiceEndpoints("https://a.example/sparql, https://b.example/sparql"));
+        assertThrows(IllegalArgumentException.class, () -> com.atomgraph.linkeddatahub.Application.trustedServiceEndpoints("sparql"));
     }
 
     @Test
@@ -248,7 +320,9 @@ public class ServiceTargetsTest
         // here; the store reaches it through the deployment's front door, never at that address
         URLValidator refusing = mock(URLValidator.class);
         when(refusing.validateRemote(any())).thenThrow(new InternalURLException(URI.create("https://remote.example/"), "127.0.0.1"));
-        ServiceTargets targets = new ServiceTargets(uri -> byOrigin.get(uri.resolve("/")), uri -> MountImpl.matches(MOUNTED, uri), refusing, HOST, AGENT, secretary.getPrivate(), Clock.fixed(NOW, ZoneOffset.UTC));
+        // it is another deployment: trusted with what this one's agents may read only because this one lists it
+        ServiceTargets targets = new ServiceTargets(uri -> byOrigin.get(uri.resolve("/")), uri -> MountImpl.matches(MOUNTED, uri),
+            uri -> URI.create("https://remote.example:4443/sparql").equals(ServiceTargets.withoutQuery(uri)), refusing, HOST, AGENT, secretary.getPrivate(), Clock.fixed(NOW, ZoneOffset.UTC));
 
         String target = targets(targets.rewrite(QueryFactory.create("SELECT * { SERVICE <https://remote.example:4443/sparql> { ?s ?p ?o } }"))).get(0);
 
@@ -279,7 +353,7 @@ public class ServiceTargetsTest
     @Test
     public void testNestedServicesAreDecidedAndMarkedToo()
     {
-        Query rewritten = delegating().rewrite(QueryFactory.create("""
+        Query rewritten = trusting(PARTNER).rewrite(QueryFactory.create("""
             SELECT * {
               { SELECT ?s { SERVICE <https://people.example/sparql> { ?s a <http://schema.org/Person> } } }
               FILTER NOT EXISTS { SERVICE <https://93.184.216.34/sparql> { ?s <http://schema.org/email> ?e } }
@@ -289,6 +363,15 @@ public class ServiceTargetsTest
         String serialized = rewritten.toString();
         assertTrue(serialized.contains("<https://people.example/sparql?ldh-on-behalf-of="), serialized);
         assertTrue(serialized.contains("<https://93.184.216.34/sparql?ldh-on-behalf-of="), serialized);
+
+        // a target that is not trusted, in a filter, takes the asker off the sub-query's target too
+        ServiceTargets.Decision decision = delegating().decide(QueryFactory.create("""
+            SELECT * {
+              { SELECT ?s { SERVICE <https://people.example/sparql> { ?s a <http://schema.org/Person> } } }
+              FILTER NOT EXISTS { SERVICE <https://93.184.216.34/sparql> { ?s <http://schema.org/email> ?e } }
+            }"""));
+        assertFalse(decision.asAsker());
+        assertFalse(decision.query().toString().contains("ldh-on-behalf-of"), decision.query().toString());
 
         assertThrows(InternalURLException.class, () -> anonymous().rewrite(QueryFactory.create("""
             SELECT * { FILTER NOT EXISTS { SERVICE <http://10.0.0.5:3030/admin/> { ?s ?p ?o } } }""")));

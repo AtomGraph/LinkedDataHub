@@ -127,6 +127,7 @@ import com.atomgraph.linkeddatahub.server.model.impl.Dispatcher;
 import com.atomgraph.linkeddatahub.server.security.AgentContext;
 import com.atomgraph.linkeddatahub.server.security.AuthorizationContext;
 import com.atomgraph.linkeddatahub.server.util.MessageBuilder;
+import com.atomgraph.linkeddatahub.server.util.Sessions;
 import com.atomgraph.linkeddatahub.server.util.URLValidator;
 import com.atomgraph.linkeddatahub.vocabulary.ACL;
 import com.atomgraph.linkeddatahub.vocabulary.FOAF;
@@ -172,9 +173,11 @@ import java.security.cert.Certificate;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.ServiceLoader;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 import jakarta.mail.Authenticator;
 import jakarta.mail.PasswordAuthentication;
 import javax.net.ssl.KeyManagerFactory;
@@ -200,6 +203,9 @@ import java.io.FileOutputStream;
 import java.io.UnsupportedEncodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.time.Duration;
+import java.time.Clock;
+import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.Locale;
@@ -326,6 +332,9 @@ public class Application extends ResourceConfig
     private final PrivateKey secretaryPrivateKey;
     // opt-in: the triplestore delegates a marked SERVICE call only with LinkedDataHub's Fuseki module (the fuseki image)
     private final boolean serviceDelegation = Boolean.getBoolean("com.atomgraph.linkeddatahub.serviceDelegation");
+    // the SPARQL endpoints, beside the deployment's own, trusted with what its agents may read: a query naming any other
+    // SERVICE target is run as an anonymous agent's
+    private final Set<URI> trustedServiceEndpoints = trustedServiceEndpoints(System.getProperty("com.atomgraph.linkeddatahub.trustedServiceEndpoints"));
     private final List<Locale> supportedLanguages;
     private final ExpiringMap<String, UnionGraph> ontologyGraphs = ExpiringMap.builder().maxSize(1000).expirationPolicy(ExpirationPolicy.ACCESSED).expiration(1, TimeUnit.HOURS).build(); // assembled ontology imports-closure union graphs, keyed by ontology URI; evicted entries are transparently rebuilt by OntologyFilter on the next cache miss
     private final ExpiringMap<URI, Model> webIDmodelCache = ExpiringMap.builder().expiration(Long.parseLong(System.getProperty("com.atomgraph.linkeddatahub.webIDCacheExpiration", "86400")), TimeUnit.SECONDS).build(); // TTL (seconds) configurable via WEBID_CACHE_EXPIRATION; a lower value bounds how long a revoked WebID stays cached
@@ -335,6 +344,7 @@ public class Application extends ResourceConfig
     private final boolean enableWebIDSignUp;
     private final String oidcRefreshTokensPropertiesPath;
     private final Properties oidcRefreshTokens;
+    private final Sessions sessions;
     private final URI contextDatasetURI;
     // SPARQL access to the dataspace descriptions, and the only thing here that knows where they are
     // kept. Reads are served from memory; a change is stored before it is published. A deployment
@@ -708,6 +718,19 @@ public class Application extends ResourceConfig
                 if (log.isErrorEnabled()) log.error("Cannot read .properties file with OIDC refresh tokens: {}", ex);
                 throw new IllegalStateException(ex);
             }
+        }
+
+        // the OAuth logins in force, kept beside the refresh tokens so they outlive a restart as those do. A session is in force
+        // for OIDC_SESSION_MAX_AGE seconds after its login, a week by default
+        try
+        {
+            Duration sessionMaxAge = Duration.ofSeconds(Long.parseLong(System.getProperty("com.atomgraph.linkeddatahub.oidcSessionMaxAge", "604800")));
+            this.sessions = new Sessions(oidcRefreshTokensPropertiesPath != null ? Path.of(oidcRefreshTokensPropertiesPath + ".sessions") : null, sessionMaxAge, Clock.systemUTC());
+        }
+        catch (IOException ex)
+        {
+            if (log.isErrorEnabled()) log.error("Cannot read the file with OIDC sessions: {}", ex);
+            throw new IllegalStateException(ex);
         }
 
         if (notificationAddressString != null)
@@ -1285,6 +1308,7 @@ public class Application extends ResourceConfig
         register(OriginFilter.class);
         register(OntologyFilter.class);
         register(ProxiedWebIDFilter.class);
+        register(com.atomgraph.linkeddatahub.server.filter.request.auth.SessionFilter.class);
         register(ProxyRequestFilter.class);
         register(AuthorizationFilter.class);
         Integer contentLimit = getMaxContentLength();
@@ -2413,6 +2437,39 @@ public class Application extends ResourceConfig
     }
 
     /**
+     * Returns the SPARQL endpoints, beside this deployment's own dataspaces and mounts, that are trusted with what its
+     * agents may read (<code>SERVICE_TRUSTED_ENDPOINTS</code>): a query whose <code>SERVICE</code> targets are all trusted
+     * is run with its asker's access, and any other as an anonymous agent's.
+     *
+     * @return endpoint URIs, without query strings
+     */
+    public Set<URI> getTrustedServiceEndpoints()
+    {
+        return trustedServiceEndpoints;
+    }
+
+    /**
+     * Parses a comma-separated list of endpoint URIs.
+     *
+     * @param value the list, or null
+     * @return the URIs, none for null or blank
+     * @throws IllegalArgumentException if an entry is not an absolute URI
+     */
+    public static Set<URI> trustedServiceEndpoints(String value)
+    {
+        if (value == null || value.isBlank()) return Set.of();
+
+        Set<URI> endpoints = new HashSet<>();
+        for (String entry : value.trim().split("[,\\s]+"))
+        {
+            URI uri = URI.create(entry);
+            if (!uri.isAbsolute() || uri.getRawAuthority() == null) throw new IllegalArgumentException("A trusted SERVICE endpoint must be an absolute URI: " + entry);
+            endpoints.add(uri);
+        }
+        return Set.copyOf(endpoints);
+    }
+
+    /**
      * Returns the root admin dataspace: the one holding the secretary's WebID, whose store only the instance's operator
      * controls. Every new agent is created there, so its URI outlives any other dataspace and no other dataspace's owner
      * can rewrite it.
@@ -3048,6 +3105,16 @@ public class Application extends ResourceConfig
         return enableWebIDSignUp;
     }
     
+    /**
+     * Returns the OAuth logins in force: an ID token authenticates only as long as its login's session is.
+     *
+     * @return sessions
+     */
+    public Sessions getSessions()
+    {
+        return sessions;
+    }
+
     /**
      * Gets refresh token from persistent storage.
      * 

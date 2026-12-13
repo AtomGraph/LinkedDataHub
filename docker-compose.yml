@@ -74,6 +74,12 @@ services:
       # module) to make on their behalf where the target asks for a client certificate. Off with a stock Fuseki, which
       # would send the marker on as it is
       - SERVICE_DELEGATION=${SERVICE_DELEGATION:-true}
+      # how long after its login an OAuth session is in force, in seconds (a week when not set): from then on its ID token
+      # authenticates nothing and is not refreshed
+      - OIDC_SESSION_MAX_AGE=${OIDC_SESSION_MAX_AGE:-}
+      # the SPARQL endpoints, beside this deployment's own dataspaces and mounts, trusted with what its agents may read,
+      # separated by commas: a query naming any other SERVICE target is answered as an anonymous agent's
+      - SERVICE_TRUSTED_ENDPOINTS=${SERVICE_TRUSTED_ENDPOINTS:-}
       - ENABLE_SITEMAP=${ENABLE_SITEMAP:-} # opt-in: /sitemap.xml queries every public document of the dataspace
       - COMPOSE_PROFILES=${COMPOSE_PROFILES:-} # the "assistant" profile also makes the UI offer the assistant (entrypoint.sh)
       - EGRESS_PROXY=${EGRESS_PROXY:-egress:3128} # the platform's own SPARQL SERVICE (PATCH, imports) goes through egress too
@@ -269,7 +275,7 @@ services:
     volumes:
       - varnish_frontend_cache:/var/lib/varnish
     entrypoint: varnishd
-    command: [ "-F", "-f", "/etc/varnish/default.vcl", "-a", "http=:6060,HTTP", "-a", "proxy=:8443,PROXY", "-p", "feature=+http2", "-s", "file,/var/lib/varnish/storage.bin,${VARNISH_FRONTEND_STORAGE:-3G}", "-t", "86400" ] # -F: foreground, -f: config, -a: listeners, -p: http2, -s: storage (keep it below the container's mem_limit, which the mapped file counts against), -t: TTL
+    command: [ "-F", "-f", "/etc/varnish/default.vcl", "-a", "http=:6060,HTTP", "-a", "proxy=:8443,PROXY", "-p", "feature=+http2", "-s", "file,/var/lib/varnish/storage.bin,${VARNISH_FRONTEND_STORAGE:-3G}", "-t", "86400", "-p", "nuke_limit=1000" ] # -F: foreground, -f: config, -a: listeners, -p: http2, -s: storage (keep it below the container's mem_limit, which the mapped file counts against), -t: TTL, -p: nuke_limit - the cached objects a fetch may evict to make room; at the default 50, a full store of small pages cut the icon font and the client stylesheet short
   varnish-admin:
     image: varnish:7.7.3
     user: root # otherwise the varnish user does not have permissions to the mounted folder which is owner by root

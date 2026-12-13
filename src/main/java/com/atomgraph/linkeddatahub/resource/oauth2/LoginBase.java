@@ -23,6 +23,7 @@ import com.atomgraph.linkeddatahub.listener.EMailListener;
 import com.atomgraph.linkeddatahub.model.Service;
 import static com.atomgraph.linkeddatahub.resource.admin.SignUp.AGENT_PATH;
 import static com.atomgraph.linkeddatahub.resource.admin.SignUp.AUTHORIZATION_PATH;
+import com.atomgraph.linkeddatahub.server.filter.request.auth.SessionFilter;
 import com.atomgraph.linkeddatahub.server.filter.response.CacheInvalidationFilter;
 import com.atomgraph.linkeddatahub.server.util.MessageBuilder;
 import com.atomgraph.linkeddatahub.server.util.Skolemizer;
@@ -46,13 +47,16 @@ import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.Cookie;
 import jakarta.ws.rs.core.Form;
 import jakarta.ws.rs.core.HttpHeaders;
+import jakarta.ws.rs.core.NewCookie;
 import jakarta.ws.rs.core.Request;
 import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.core.UriBuilder;
 import jakarta.ws.rs.core.UriInfo;
 import java.io.IOException;
 import java.io.UnsupportedEncodingException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Base64;
 import java.util.GregorianCalendar;
 import java.util.Map;
@@ -132,15 +136,15 @@ public abstract class LoginBase
     /**
      * Handles OAuth2 callback from the authorization server.
      * Exchanges authorization code for access and ID tokens, creates or reuses user agent and account,
-     * and redirects back to the original referer with the ID token.
+     * starts the login's session, and redirects back to the original referer with a code its origin redeems for the cookie.
      *
      * @param code authorization code from OAuth provider
      * @param state state parameter for CSRF protection
      * @param error error code if authorization failed
-     * @return redirect response to original referer with ID token in URL fragment
+     * @return redirect response to the original referer with a one-time code for the ID token
      */
     @GET
-    public Response get(@QueryParam("code") String code, @QueryParam("state") String state, @QueryParam("error") String error) // TO-DO: verify state by matching against state generated in Authorize
+    public Response get(@QueryParam("code") String code, @QueryParam("state") String state, @QueryParam("error") String error)
     {
         if (error != null)
         {
@@ -152,6 +156,9 @@ public abstract class LoginBase
         Cookie stateCookie = getHttpHeaders().getCookies().get(AuthorizeBase.COOKIE_NAME);
         if (stateCookie == null) throw new BadRequestException("OAuth '" + AuthorizeBase.COOKIE_NAME + "' cookie not set");
         if (!state.equals(stateCookie.getValue())) throw new BadRequestException("OAuth 'state' parameter failed to validate");
+        // asked for before the code is spent: without the nonce this browser was given, no token can be accepted
+        Cookie nonceCookie = getHttpHeaders().getCookies().get(AuthorizeBase.NONCE_COOKIE_NAME);
+        if (nonceCookie == null) throw new BadRequestException("OAuth '" + AuthorizeBase.NONCE_COOKIE_NAME + "' cookie not set");
         
         Form form = new Form().
             param("grant_type", "authorization_code").
@@ -179,6 +186,12 @@ public abstract class LoginBase
             {
                 if (log.isErrorEnabled()) log.error("Failed to verify ID token for subject '{}'", jwt.getSubject());
                 throw new InternalServerErrorException("ID token verification failed");
+            }
+            // the token must be the one issued for the authorization request this browser made
+            if (!isNonce(jwt.getClaim("nonce").asString(), nonceCookie.getValue()))
+            {
+                if (log.isErrorEnabled()) log.error("ID token for subject '{}' does not carry the nonce of this login", jwt.getSubject());
+                throw new BadRequestException("OAuth 'nonce' failed to validate");
             }
 
             if (response.containsKey("refresh_token"))
@@ -300,10 +313,46 @@ public abstract class LoginBase
             // the referer from the state cookie is checked again before redirecting
             URI originalReferer = AuthorizeBase.checkReferer(getSystem(), getEndUserDataspace().getBaseURI(), getReferer(stateCookie.getValue()));
 
-            // Pass ID token in URL fragment for client-side cookie setting (works uniformly across all domains)
-            URI redirectUri = URI.create(originalReferer + "#id_token=" + idToken);
-            return Response.seeOther(redirectUri).build();
+            // the login is in force from here on, until it is logged out of or older than the limit
+            try
+            {
+                getSystem().getSessions().start(idToken);
+            }
+            catch (IOException ex)
+            {
+                if (log.isErrorEnabled()) log.error("Error storing the OAuth session", ex);
+                throw new InternalServerErrorException(ex);
+            }
+            // the browser goes back with a code, not the token: the page it returns to may be on another origin than this
+            // callback, and only that origin can set the cookie so that the page's scripts cannot read it (SessionFilter)
+            URI redirectUri = UriBuilder.fromUri(originalReferer).queryParam(SessionFilter.SESSION_PARAM, getSystem().getSessions().issueCode(idToken)).build();
+            // a nonce is for one login: the cookie is removed, so the same callback cannot be answered twice
+            NewCookie spentNonce = new NewCookie.Builder(AuthorizeBase.NONCE_COOKIE_NAME).
+                value("").
+                path("/").
+                maxAge(0).
+                secure(true).
+                httpOnly(true).
+                sameSite(NewCookie.SameSite.LAX).
+                build();
+            return Response.seeOther(redirectUri).cookie(spentNonce).build();
         }
+    }
+
+    /**
+     * Tells whether an ID token's <code>nonce</code> claim is the nonce the authorize redirect gave the browser.
+     * A token without the claim, or a login without the cookie's value, is refused: an absent nonce matches nothing.
+     *
+     * @param claim the token's <code>nonce</code> claim, or null if it has none
+     * @param expected the nonce cookie's value, or null
+     * @return true if both are present and equal
+     */
+    public static boolean isNonce(String claim, String expected)
+    {
+        if (claim == null || expected == null || expected.isEmpty()) return false;
+
+        // compared in constant time
+        return MessageDigest.isEqual(claim.getBytes(StandardCharsets.UTF_8), expected.getBytes(StandardCharsets.UTF_8));
     }
 
     /**

@@ -24,6 +24,10 @@
         <rdfs:label xml:lang="en-US">Login with ORCID</rdfs:label>
         <rdfs:label xml:lang="es-ES">Entrar con ORCID</rdfs:label>
     </rdf:Description>
+    <rdf:Description rdf:nodeID="logout">
+        <rdfs:label xml:lang="en-US">Log out</rdfs:label>
+        <rdfs:label xml:lang="es-ES">Salir</rdfs:label>
+    </rdf:Description>
     <rdf:Description rdf:nodeID="root">
         <rdfs:label xml:lang="en-US">Root</rdfs:label>
         <rdfs:label xml:lang="es-ES">Raíz</rdfs:label>
