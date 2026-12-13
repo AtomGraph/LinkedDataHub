@@ -586,8 +586,8 @@ public class ResponseHeadersFilterTest
     }
 
     /**
-     * While a commit of the document is on its way the latest Memento is an older state: no link, and the response is not
-     * stored, as the entity tag does not change when the commit lands.
+     * While a commit of the document is on its way the latest Memento is an older state: no link. The response stays
+     * cacheable: the cache is purged when the commit ends.
      */
     @Test
     public void testNoLatestMementoWhileACommitIsPending() throws IOException
@@ -599,7 +599,8 @@ public class ResponseHeadersFilterTest
         filter.filter(request, response);
 
         assertFalse(link().contains("memento"));
-        assertTrue(headers.getFirst(HttpHeaders.CACHE_CONTROL).toString().contains("no-store"));
+        Object cacheControl = headers.getFirst(HttpHeaders.CACHE_CONTROL);
+        assertTrue(cacheControl == null || !cacheControl.toString().contains("no-store"));
         verify(versioningService, never()).getLatestMemento(any(), any(), any());
     }
 

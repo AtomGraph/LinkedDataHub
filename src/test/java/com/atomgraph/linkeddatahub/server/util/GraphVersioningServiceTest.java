@@ -336,6 +336,33 @@ public class GraphVersioningServiceTest
     }
 
     /**
+     * The listener is told of each commit that ends, successful or failed, once it is no longer pending: the application
+     * purges the document's cached responses then, as they were made without the link to the commit.
+     */
+    @Test
+    public void testTheListenerIsToldWhenACommitEnds() throws Exception
+    {
+        URI doc = URI.create("https://localhost:4443/doc/");
+        GitHubClient client = mock(GitHubClient.class);
+        when(client.putFile(anyString(), any(byte[].class), anyString(), anyString())).
+            thenReturn(new GitHubClient.Commit("abc123", "def456")).
+            thenThrow(new IllegalStateException("repository unreachable"));
+        GraphVersioningService service = new GraphVersioningService(Map.of("https://localhost:4443/", new GraphVersioningService.Repository(client, "graphs")));
+        java.util.concurrent.BlockingQueue<Boolean> pendingWhenTold = new java.util.concurrent.LinkedBlockingQueue<>();
+        service.setCommitEndedListener(graph ->
+        {
+            assertEquals(doc, graph);
+            pendingWhenTold.add(service.isCommitPending(graph));
+        });
+
+        service.commitAsync(serviceContext(doc), "https://localhost:4443/", BASE, doc, "https://localhost:4443/agent#this", "PUT");
+        assertEquals(Boolean.FALSE, pendingWhenTold.poll(5, TimeUnit.SECONDS), "told of a successful commit, after it stopped being pending");
+
+        service.commitAsync(serviceContext(doc), "https://localhost:4443/", BASE, doc, "https://localhost:4443/agent#this", "PATCH");
+        assertEquals(Boolean.FALSE, pendingWhenTold.poll(5, TimeUnit.SECONDS), "told of a failed one too");
+    }
+
+    /**
      * An application without a versioning repository schedules nothing, so nothing about its graphs is ever pending or
      * failed: its TimeGate keeps answering as before.
      */

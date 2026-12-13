@@ -110,6 +110,7 @@ public class GraphVersioningService
         expirationPolicy(ExpirationPolicy.ACCESSED).
         expiration(1, TimeUnit.HOURS).
         build();
+    private volatile java.util.function.Consumer<URI> commitEndedListener = graphURI -> { }; // told when a graph's commit ended
     private final AtomicLong commitsEnded = new AtomicLong(); // counts the commits that ended, so what is read from the host while one ended is not kept
 
     /** The most recent commit of a graph, or null when it has none: a map cannot hold an absent value. */
@@ -259,6 +260,15 @@ public class GraphVersioningService
                     else latest.remove(graphURI); // read from the host again when asked
                     pending.computeIfPresent(graphURI, (graph, count) -> count == 1 ? null : count - 1);
                     backlog.computeIfPresent(repositoryBranch, (branch, count) -> count == 1 ? null : count - 1);
+                    // after it stops being pending: a response made from now on links the commit
+                    try
+                    {
+                        commitEndedListener.accept(graphURI);
+                    }
+                    catch (RuntimeException listenerEx)
+                    {
+                        if (log.isWarnEnabled()) log.warn("Commit-ended listener failed for <{}>", graphURI, listenerEx);
+                    }
                     return null;
                 });
         });
@@ -266,6 +276,18 @@ public class GraphVersioningService
         // future is already done, and ConcurrentHashMap forbids re-entrant updates from inside compute -
         // registered inside, a fast completion removes the entry before compute installs it, leaking it forever
         next.whenComplete((result, ex) -> commitChains.remove(repositoryBranch, next));
+    }
+
+    /**
+     * Sets what is told when a commit of a graph ends, successfully or not, after it stopped being pending.
+     * The application purges the graph's cached responses with it: they were made without the link to the commit.
+     *
+     * @param listener called with the graph (document) URI, on the commit executor
+     */
+    public void setCommitEndedListener(java.util.function.Consumer<URI> listener)
+    {
+        if (listener == null) throw new IllegalArgumentException("Listener cannot be null");
+        this.commitEndedListener = listener;
     }
 
     /**

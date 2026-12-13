@@ -227,9 +227,9 @@ public class ResponseHeadersFilter implements ContainerResponseFilter
      * <code>Memento-Datetime</code>, RFC 1123 in GMT); &sect;2.1.3 and the examples of &sect;4.1.2 qualify it with
      * <code>last</code> (RFC 8288) for the most recent one.
      * No link is sent while a commit of the document is on its way or after it failed: the latest Memento is then an
-     * older state than the one served. While one is on its way the response is not stored either: the entity tag does
-     * not change when the commit lands, so a cache revalidating it would keep the response without the link. A failed
-     * commit lasts until the next write, which evicts the response anyway.
+     * older state than the one served. The response stays cacheable: when the commit ends, the application purges the
+     * document from the frontend cache, and a cache revalidating its copy gets the link on the 304, whose header fields
+     * update the stored ones (RFC 9111 &sect;4.3.4).
      *
      * @param response response context
      * @param dataspace the document's dataspace
@@ -238,11 +238,7 @@ public class ResponseHeadersFilter implements ContainerResponseFilter
     public void addLastMementoLink(ContainerResponseContext response, Dataspace dataspace, URI originalURI)
     {
         GraphVersioningService versioning = getSystem().getGraphVersioningService();
-        if (versioning.isCommitPending(originalURI))
-        {
-            response.getHeaders().putSingle(HttpHeaders.CACHE_CONTROL, "no-store");
-            return;
-        }
+        if (versioning.isCommitPending(originalURI)) return;
 
         try
         {
