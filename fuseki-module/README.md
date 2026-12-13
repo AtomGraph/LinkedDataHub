@@ -12,7 +12,9 @@ refused it. Each dataspace decides its own access; what was missing is the askin
 ## How
 
 1. **The platform marks the call** (`ServiceTargets`, `ServiceDelegation` in the platform). Before the query goes to
-   the store, every `https` `SERVICE` IRI gets three parameters: `ldh-on-behalf-of` (the agent's WebID),
+   the store, and only if every `SERVICE` target it names is trusted with what the deployment's agents may read (a
+   dataspace or a mount of the deployment, or an endpoint listed in `SERVICE_TRUSTED_ENDPOINTS`; any other query is
+   answered as an anonymous agent's, and nothing is marked), every `https` `SERVICE` IRI gets three parameters: `ldh-on-behalf-of` (the agent's WebID),
    `ldh-expires` (seconds since the epoch, five minutes on) and `ldh-signature` (base64url `SHA256withRSA` with the
    secretary's private key over `target \n agent \n expires`). Any marker a query author wrote is removed first.
 2. **The store delegates the call** (this module). `DelegatingServiceExecutor` sits in Jena's `SERVICE` chain. For a

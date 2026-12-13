@@ -1,10 +1,10 @@
 /-
 What each endpoint of a federated query is sent.
 
-Delegation settles who a `SERVICE` call is made as. It does not settle whose query it is. A query is run with the
-access of the agent whose request carries it, and that agent need not have written it: a view or a chart in a
-document runs its query for whoever opens the document, and so does a query an assistant wrote for the person it
-answers. The author of a query is no input to anything in `Marker.lean`, `Call.lean` or `Door.lean`.
+Delegation settles who a `SERVICE` call is made as. It does not settle whose query it is. A query is asked by the
+agent whose request carries it, and that agent need not have written it: a view or a chart in a document runs its
+query for whoever opens the document, and so does a query an assistant wrote for the person it answers. This file is
+the engine, run with one agent's access; which agent that is, the platform decides (`Rule.lean`).
 
 The engine evaluates a group's legs in order and calls a `SERVICE` once per solution of what precedes it, with that
 solution's values in the query it sends. So what an earlier leg returned to the asker is sent to every later target.
@@ -82,7 +82,8 @@ section Counterexample
 
 /-- The asker `iri 1`; a guarded endpoint `iri 10`, which asks for a certificate; another endpoint `iri 11`, which
 asks nothing. -/
-private def dep : Deployment := ⟨fun _ => false, fun _ => false, fun _ => false, fun _ => false, fun _ => true, fun _ => false⟩
+private def dep : Deployment :=
+  ⟨fun _ => false, fun _ => false, fun _ => false, fun _ => false, fun _ => true, fun _ => false, fun t => t == .iri 10⟩
 
 private def modl : Module := ⟨.ready 7, fun t => t == .iri 10⟩
 
@@ -92,11 +93,12 @@ private def world : World :=
 
 private def query : List Leg := [.service (.iri 10), .service (.iri 11)]
 
-/-- **A query the asker did not write carries their reading out.** The endpoint `iri 10` returns `42` to the agent
+/-- **Run with its asker's access, a query the asker did not write carries their reading out.** The endpoint `iri 10` returns `42` to the agent
 `iri 1` alone. A query naming it and then a second endpoint, run by `iri 1`, sends `42` to the second, which was not
 told who asked and whose operator may be anyone, the query's author included. With delegation off the first endpoint
 is called anonymously, returns nothing, and nothing is sent on: delegation is what extends the reach of such a query
-from the asking dataspace to every dataspace that admits the asker. -/
+from the asking dataspace to every dataspace that admits the asker. This is why the platform does not run such a
+query with its asker's access (`Rule.lean`, `foreign_query_closed`). -/
 theorem delegated_read_leaves :
     (∀ c vs, c ≠ some (.iri 1) → world.answer (.iri 10) c vs = []) ∧
     (run world (caller ⟨dep, some 7⟩ modl (some (.iri 1)) 0 1) (some (.iri 1)) query []).1 =
