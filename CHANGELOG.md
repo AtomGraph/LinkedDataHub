@@ -12,6 +12,7 @@
 - An OAuth login checks the ID token's `nonce`: the authorize redirect keeps the nonce it sends the provider in a `LinkedDataHub.nonce` cookie (`HttpOnly`, `Secure`, `SameSite=Lax`), and the callback accepts only a token that carries it, answers `400` to any other, and removes the cookie. The nonce was sent and compared with nothing, so the callback accepted a token issued for another authorization request. Found by the authentication model, `formal/auth/`
 
 ### Added
+- The Assistant shows which values of an answer the plan service could not find in the plan's result: a number or a date the service wrapped in `mark` is underlined, and a line under the answer says what the underline means. The mark is stored with the answer and drawn again from the store. The answers request now names the execution (`execution`, the `wa:id` of the result) when the service states it, so a service that supports it reads the whole result it holds where the rows sent are the first 60; a service that does not ignores the field
 - `class-stats.sh <dataset dir>…` in the `atomgraph/linkeddatahub-fuseki` image counts the given datasets only, wherever they are, and fails when a count does: a store bulk-loaded beside the live one is counted before it is swapped in, so `fuseki` does not wait for the `class-stats` service to count it. On a 13 GB store that wait was 6 minutes of downtime at every swap
 - A versioned document links its latest Memento, `rel="last memento"` with its `datetime` (RFC 7089 §2.2.4), and a Memento the one before it, `rel="prev memento"`. No latest Memento is linked while a commit of the document is pending or after it failed; when a commit ends, the document is purged from the frontend cache so the next response links it
 
@@ -21,6 +22,7 @@
 - The namespace ontology seeded for a new dataspace no longer carries `owl:versionInfo "1.0-SNAPSHOT"`, which nothing maintained
 
 ### Fixed
+- The Assistant sent a question without the dataspace's ontology when it was asked before the page had read its own document, whose response is what names the ontology: the plan was then written as for an unknown endpoint, and its explorations found nothing. A question now waits for that document, for ten seconds at most
 - A document whose version commit GitHub failed to serve (a `5xx` response) was left unrecorded until its next write, and its TimeGate answered `500` meanwhile: the request is now retried, up to three times with a growing delay, as a rate-limited one is
 - Right after a commit, the TimeGate asked for the most recent version (no `Accept-Datetime`) could redirect to the one before it, as GitHub lists a file's commits seconds after making them; it now selects the commit the platform made
 - Writes that go to the store directly rather than through the document resource are versioned too: an imported package's ontology copy in the admin, an OAuth login's agent, authorization and account documents, an access request, and an import's provenance
