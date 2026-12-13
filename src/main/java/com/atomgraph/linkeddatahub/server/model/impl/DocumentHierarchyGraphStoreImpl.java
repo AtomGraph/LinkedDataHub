@@ -380,15 +380,18 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
             noStore.setNoStore(true);
 
             // commits are made after the write's response: while one of this document is on its way the history does
-            // not hold its current state, and the most recent Memento would be an older one. The client is asked to
-            // come back instead; a failed commit is said, as the history will not catch up until the next write
+            // not hold its current state, and the most recent Memento would be an older one. The two cases are told
+            // apart by status: a pending commit is temporary, so the client is asked to come back (503 with
+            // Retry-After, RFC 9110 15.6.4 and 10.2.3); a failed one is not - the history will not catch up until the
+            // next write, so waiting does not help - and is a server-side failure to record the version (500, with no
+            // Retry-After). Neither is stored
             if (getSystem().getGraphVersioningService().isCommitPending(getURI()))
                 return Response.status(Response.Status.SERVICE_UNAVAILABLE).
                     header(HttpHeaders.RETRY_AFTER, Math.max(1, Math.min(COMMIT_RETRY_AFTER_MAX, getSystem().getGraphVersioningService().getCommitBacklog(getDataspace().getURI())))).
                     cacheControl(noStore).
                     build();
             if (getSystem().getGraphVersioningService().isCommitFailed(getURI()))
-                throw new InternalServerErrorException("The latest change of document <" + getURI() + "> could not be recorded in its version history");
+                return getCommitFailedResponse(noStore);
 
             GitHubClient.CommitInfo commit = getSystem().getGraphVersioningService().
                 getMemento(getDataspace().getURI(), getDataspace().getBaseURI(), getURI(), datetime).
@@ -444,6 +447,24 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
             rb.header("Memento-Datetime", TimeMapWriter.RFC_1123_GMT.format(graphVersion.datetime().atZone(ZoneId.of("GMT"))));
 
         return rb.build();
+    }
+
+    /**
+     * Returns the TimeGate's answer when the last commit of the document failed: <code>500</code>, saying why in plain
+     * text, with no <code>Retry-After</code>, which tells it apart from the <code>503</code> of a commit still on its
+     * way. The history holds no version of the current state until a later write is committed.
+     *
+     * @param cacheControl cache control of the response
+     * @return response
+     */
+    public Response getCommitFailedResponse(CacheControl cacheControl)
+    {
+        return Response.status(Response.Status.INTERNAL_SERVER_ERROR).
+            type(jakarta.ws.rs.core.MediaType.TEXT_PLAIN_TYPE).
+            entity("The latest change of document <" + getURI() + "> could not be recorded in its version history. " +
+                "No version holds its current state; the next write of the document is recorded anew.").
+            cacheControl(cacheControl).
+            build();
     }
 
     /**

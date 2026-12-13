@@ -69,7 +69,10 @@ formal/http/tracks-code.sh origin/develop
   branch's reconciles run one at a time, and each commits the graph the store has when it runs: a version is a
   snapshot then, not one per write. A reconcile can fail and leave the file as it was. The TimeGate answers `503`
   with `Retry-After` while a reconcile of the document is queued or running and `500` when the last one failed, so a
-  redirect without a datetime is always to the document's graph.
+  redirect without a datetime is always to the document's graph. Its newest version is the commit the last reconcile
+  made, as `GraphVersioningService` records it when the reconcile ends, not the head of `listCommits`, which GitHub
+  updates seconds later. A read of the document links that same version, `rel="last memento"`, and no version in the
+  states the TimeGate does not redirect in.
 
 ## Mapping to the code
 
@@ -94,6 +97,7 @@ formal/http/tracks-code.sh origin/develop
 | `members`, `revisions` | `GraphVersioningService.toTimeMap`'s `prov:hadMember` and `prov:wasRevisionOf` |
 | `Versioning.step` | `VersioningFilter` (`server/filter/response/`), which queues a reconcile after a write that succeeds, and `commitAsync` and `reconcile`, which run a branch's one at a time; `queued` and `failed` are `GraphVersioningService`'s `pending` and `failed` |
 | `Versioning.timeGate` | `DocumentHierarchyGraphStoreImpl.get` with `?timegate` and no `Accept-Datetime`: `503` while `isCommitPending`, `500` when `isCommitFailed`, else the `302` |
+| `Versioning.lastMemento` | `ResponseHeadersFilter.addLastMementoLink` (`server/filter/response/`): no link while `isCommitPending`, none when `getLatestMemento` is empty after a failed commit, else the commit `commitAsync` recorded when the reconcile ended |
 | `versionFile` | `GraphVersioningService.path` |
 
 `DocumentHierarchyGraphStoreImpl` lives in `server/model/impl/`, all of them under
@@ -124,6 +128,8 @@ Proven with no `sorry`, using only the axioms `propext`, `Quot.sound` and, throu
 | `mem_revisions` | Each Memento is a revision of the one before it in the history, and of nothing else |
 | `drained_is_current` | Whatever writes and reconciles follow, whenever none is queued and the last one succeeded the newest version is the document's graph |
 | `timeGate_current` | A TimeGate that redirects a document written since versioning began redirects to its graph, never to an older version |
+| `lastMemento_current` | A read of a document written since versioning began that links a latest version links its graph, never an older version |
+| `lastMemento_timeGate` | A read links a latest version exactly when the TimeGate redirects, and to the same version |
 | `versionFile_root_collides`, `versionFile_inj` | The root document and a top-level document named `root` share a version file; no two other documents do |
 
 The invariants are hypotheses the ACL model's theorems take; it proves them of its authorized writes through these.

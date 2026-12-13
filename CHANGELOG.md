@@ -13,12 +13,18 @@
 
 ### Added
 - `class-stats.sh <dataset dir>…` in the `atomgraph/linkeddatahub-fuseki` image counts the given datasets only, wherever they are, and fails when a count does: a store bulk-loaded beside the live one is counted before it is swapped in, so `fuseki` does not wait for the `class-stats` service to count it. On a 13 GB store that wait was 6 minutes of downtime at every swap
+- A versioned document links its latest Memento, `rel="last memento"` with its `datetime` (RFC 7089 §2.2.4), and a Memento the one before it, `rel="prev memento"`. No latest Memento is linked while a commit of the document is pending or after it failed; when a commit ends, the document is purged from the frontend cache so the next response links it
 
 ### Changed
 - The `class-stats` service counts the datasets `fuseki` serves, those `config.ttl` declares and those the admin API created, where it counted every folder under `fuseki/`: a previous store kept beside the live one for a rollback is no longer counted while `fuseki` waits
+- The TimeGate tells a failed commit from a pending one: `503` with `Retry-After` while the commit is on its way, `500` with the reason in plain text and no `Retry-After` once it failed, until the next write is committed
+- The namespace ontology seeded for a new dataspace no longer carries `owl:versionInfo "1.0-SNAPSHOT"`, which nothing maintained
 
 ### Fixed
 - A document whose version commit GitHub failed to serve (a `5xx` response) was left unrecorded until its next write, and its TimeGate answered `500` meanwhile: the request is now retried, up to three times with a growing delay, as a rate-limited one is
+- Right after a commit, the TimeGate asked for the most recent version (no `Accept-Datetime`) could redirect to the one before it, as GitHub lists a file's commits seconds after making them; it now selects the commit the platform made
+- Writes that go to the store directly rather than through the document resource are versioned too: an imported package's ontology copy in the admin, an OAuth login's agent, authorization and account documents, an access request, and an import's provenance
+- `/ns?version=…`, `/ns?timemap` and `/ns?timegate` answer `404`, where they answered with the current ontology: the endpoint is not versioned
 - A query joining more than ten solutions with a `SERVICE` naming a dataspace of the same deployment failed with `400`: nginx rate limited the triplestore's calls, one per solution, as an external client's. They now carry the proxy secret in `Rate-Limit-Exempt` (`LDH_DELEGATION_PROXY_SECRET` on the `fuseki` service); a deployment with its own compose file adds that variable
 - A large static file, such as the icon font or the client stylesheet, is no longer cut short when the frontend Varnish store is full of small pages, which left pages without icons and their blocks unrendered: a fetch may evict up to 1000 cached objects to make room for it (`nuke_limit`), not 50
 - A request to a host that matches no dataspace got its `404` as a bare property list with no `body` element and Web-Client's stylesheets; it is now a page of the platform: the design system's stylesheets, the wordmark, the error as the alert block a dataspace shows, and the footer, all resolved against the servlet context

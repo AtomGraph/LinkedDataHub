@@ -155,6 +155,46 @@ public class PackageServiceTest
         assertTrue(docURI.toString().endsWith("/"), docURI.toString());
     }
 
+    /**
+     * A package ontology is copied into the admin's store directly, not through the document resource whose writes the
+     * response filter commits: the copy is committed by the service itself, so that a versioned admin's history holds
+     * it as delivered.
+     */
+    @Test
+    public void testMaterializedOntologyIsCommitted()
+    {
+        URI pkgURI = URI.create("https://packages.example.org/a#this");
+        model.createResource(pkgURI.toString()).addProperty(com.atomgraph.linkeddatahub.vocabulary.LDS.ontology, model.createResource(A_NS_URI.toString()));
+
+        Model ontology = ModelFactory.createDefaultModel();
+        ontology.createResource(A_NS_URI.toString()).addProperty(RDF.type, org.apache.jena.vocabulary.OWL.Ontology);
+        com.atomgraph.client.util.jena.PrefixGraphRepository repository = org.mockito.Mockito.mock(com.atomgraph.client.util.jena.PrefixGraphRepository.class);
+        when(repository.get(A_NS_URI.toString())).thenReturn(ontology.getGraph());
+        com.atomgraph.linkeddatahub.model.Service adminService = org.mockito.Mockito.mock(com.atomgraph.linkeddatahub.model.Service.class);
+        com.atomgraph.linkeddatahub.client.GraphStoreClient store = org.mockito.Mockito.mock(com.atomgraph.linkeddatahub.client.GraphStoreClient.class);
+        com.atomgraph.linkeddatahub.model.ServiceContext serviceContext = org.mockito.Mockito.mock(com.atomgraph.linkeddatahub.model.ServiceContext.class);
+        when(serviceContext.getGraphStoreClient()).thenReturn(store);
+        GraphVersioningService versioning = org.mockito.Mockito.mock(GraphVersioningService.class);
+        com.atomgraph.linkeddatahub.Application system = org.mockito.Mockito.mock(com.atomgraph.linkeddatahub.Application.class);
+        when(system.getRepository()).thenReturn(repository);
+        when(system.getServiceContext(adminService)).thenReturn(serviceContext);
+        when(system.getGraphVersioningService()).thenReturn(versioning);
+        when(system.getSecretaryWebIDURI()).thenReturn(URI.create("https://admin.example.org/acl/agents/secretary/#this"));
+        when(endUserApp.getAdminDataspace()).thenReturn(adminApp);
+        when(adminApp.getService()).thenReturn(adminService);
+        when(adminApp.getUriBuilder()).thenAnswer(inv -> UriBuilder.fromUri("https://admin.example.org/"));
+        when(adminApp.getBaseURI()).thenReturn(URI.create("https://admin.example.org/"));
+
+        PackageService packages = spy(new PackageService(system));
+        doReturn(false).when(packages).containsGraph(endUserApp, URI.create("https://admin.example.org/ontologies/a/"));
+
+        packages.materialize(List.of(asPackage(pkgURI)), endUserApp);
+
+        URI docURI = URI.create("https://admin.example.org/ontologies/a/");
+        org.mockito.Mockito.verify(store).putModel(org.mockito.ArgumentMatchers.eq(docURI.toString()), org.mockito.ArgumentMatchers.any(Model.class));
+        org.mockito.Mockito.verify(versioning).commitAsync(system, adminApp, docURI, "https://admin.example.org/acl/agents/secretary/#this", "PUT");
+    }
+
     private com.atomgraph.linkeddatahub.dataspaces.model.Package asPackage(URI uri)
     {
         return new PackageImpl(model.createResource(uri.toString()).asNode(), (EnhGraph)model);

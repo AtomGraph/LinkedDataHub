@@ -937,6 +937,19 @@ public class Application extends ResourceConfig
             }
 
             graphVersioningService = new com.atomgraph.linkeddatahub.server.util.GraphVersioningService(this::getContextModel, verifiedClient); // the descriptions as they are when asked: a dataspace described later is versioned too
+            // a document's cached responses were made without the link to its latest version while the commit was on its way
+            graphVersioningService.setCommitEndedListener(graphURI ->
+            {
+                if (getFrontendProxy() == null) return;
+                try (jakarta.ws.rs.core.Response response = com.atomgraph.linkeddatahub.server.filter.response.CacheInvalidationFilter.xkeyPurge(getClient(), getFrontendProxy(), graphURI.toString()))
+                {
+                    if (log.isDebugEnabled()) log.debug("XKEY-PURGE of <{}> after its commit ended returned status {}", graphURI, response.getStatus());
+                }
+                catch (RuntimeException ex)
+                {
+                    if (log.isWarnEnabled()) log.warn("XKEY-PURGE of <{}> after its commit ended failed", graphURI, ex);
+                }
+            });
             servletConfig.getServletContext().setAttribute(com.atomgraph.linkeddatahub.server.util.GraphVersioningService.class.getName(), graphVersioningService); // used in GraphVersioningListener to shut down its executor
 
 
@@ -1755,7 +1768,7 @@ public class Application extends ResourceConfig
      */
     public void submitImport(CSVImport csvImport, com.atomgraph.linkeddatahub.dataspaces.model.Dataspace app, Service service, Service adminService, String baseURI, GraphStoreClient gsc)
     {
-        new ImportExecutor(importThreadPool).start(service, adminService, this, baseURI, gsc, csvImport);
+        new ImportExecutor(importThreadPool, app).start(service, adminService, this, baseURI, gsc, csvImport);
     }
 
     /**
@@ -1770,7 +1783,7 @@ public class Application extends ResourceConfig
      */
     public void submitImport(RDFImport rdfImport, com.atomgraph.linkeddatahub.dataspaces.model.Dataspace app, Service service, Service adminService, String baseURI, GraphStoreClient gsc)
     {
-        new ImportExecutor(importThreadPool).start(service, adminService, this, baseURI, gsc, rdfImport);
+        new ImportExecutor(importThreadPool, app).start(service, adminService, this, baseURI, gsc, rdfImport);
     }
     
     /**
