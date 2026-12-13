@@ -93,11 +93,13 @@ fi
 
 if grep -i '^Link:' <<< "$headers" | grep -q 'rel="last memento"'; then
     echo "DEBUG: the commit ended before the read" # it can only be the new version, checked below
-else
-    grep -qi '^Cache-Control:.*no-store' <<< "$headers" # not stored while the commit is on its way
+elif grep -qi '^Cache-Control:.*no-store' <<< "$headers"; then
+    # the response stays cacheable while the commit is on its way: the cache is purged when it ends (checked below)
+    echo "DEBUG: the document is sent no-store while its commit is on its way"
+    exit 1
 fi
 
-# once the commit ends, the new version is linked
+# once the commit ends, the new version is linked, also through the frontend cache that held the response without it
 
 sha2=""
 for i in $(seq 1 60); do
