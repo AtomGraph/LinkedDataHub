@@ -214,6 +214,9 @@ public abstract class IDTokenFilterBase extends AuthenticationFilter
         // claims are read only from a token whose signature verifies
         if (!verifySignature(jwt)) return null;
         if (jwt.getExpiresAt() == null) return null; // an ID token always carries exp (OpenID Connect Core 1.0, 2)
+        // a token authenticates only while the login it came from is in force: not logged out of, and not older than the
+        // limit. Otherwise it is no credential, whoever presents it and whether or not the provider would refresh it
+        if (!getSystem().getSessions().isLive(jwtString)) return null;
 
         if (jwt.getExpiresAt().before(new Date()))
         {
@@ -222,6 +225,8 @@ public abstract class IDTokenFilterBase extends AuthenticationFilter
             {
                 if (log.isDebugEnabled()) log.debug("ID token for subject '{}' has expired at {}, refreshing it", jwt.getSubject(), jwt.getExpiresAt());
                 jwt = refreshIDToken(refreshToken);
+                // the refreshed token is its session's too: it is sent on with the requests the platform makes for the agent
+                getSystem().getSessions().alias(jwtString, jwt.getToken());
             }
             else
             {

@@ -140,17 +140,18 @@ theorem auth_never_403 (e : AuthError) : e.code ≠ 403 := by
 token in use, its refresh if it had expired, fully verified, dates included: the account model the cache holds for
 its issuer and subject, or else the one `userAccountQuery` returns over the dataspace's admin dataset or the root's. -/
 theorem token_sound {V : Vocab} {name : Node → String} {admin : String} {fs root : FinStore} {pv : Provider}
-    {tc : TokenCache} {t : Token} {a : Node} {tc' : TokenCache} (h : token V name admin fs root pv tc t = .ok (a, tc')) :
-    pv.signed t = true ∧ t.hasExp = true ∧ ∃ t', current pv t = .ok t' ∧ pv.verified t' = true ∧
+    {live : Token → Bool} {tc : TokenCache} {t : Token} {a : Node} {tc' : TokenCache}
+    (h : token V name admin fs root pv live tc t = .ok (a, tc')) :
+    pv.signed t = true ∧ t.hasExp = true ∧ live t = true ∧ ∃ t', current pv t = .ok t' ∧ pv.verified t' = true ∧
       ∃ m, (tc (admin, name t'.iss, name t'.sub) = some m ∨
               (tc (admin, name t'.iss, name t'.sub) = none ∧ m = accountModelOf V fs root t'.iss t'.sub)) ∧
         accountAgent V m t'.sub = .ok a := by
   unfold token at h
-  by_cases hs : (!pv.signed t || !t.hasExp) = true
+  by_cases hs : (!pv.signed t || !t.hasExp || !live t) = true
   · simp [hs] at h
   simp only [hs, if_false] at h
   simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false] at hs
-  refine ⟨hs.1, hs.2, ?_⟩
+  refine ⟨hs.1.1, hs.1.2, hs.2, ?_⟩
   rcases hc : current pv t with t' | _ | e
   · simp only [hc] at h
     cases hv : pv.verified t'
@@ -177,17 +178,22 @@ theorem token_sound {V : Vocab} {name : Node → String} {admin : String} {fs ro
   · simp [hc] at h
   · simp [hc] at h
 
-/-- **An expired token is as good as any other of its subject.** Two tokens the provider signed, both expired, of one
-subject are authenticated alike: neither is used, the refresh token stored for the subject is, and that is keyed by the
-subject alone. So a token of any age authenticates for as long as a refresh token is stored, and nothing ends that:
-no request removes a refresh token, and the filter's `logout`, which would delete the cookie in the browser that
-asks, is called by nothing. -/
-theorem expired_token_any {V : Vocab} {name : Node → String} {admin : String} {fs root : FinStore} {pv : Provider}
-    {tc : TokenCache} {t₁ t₂ : Token} (h₁ : pv.signed t₁ = true) (h₂ : pv.signed t₂ = true)
-    (e₁ : t₁.hasExp = true) (e₂ : t₂.hasExp = true) (x₁ : t₁.expired = true) (x₂ : t₂.expired = true)
-    (hs : t₁.sub = t₂.sub) :
-    token V name admin fs root pv tc t₁ = token V name admin fs root pv tc t₂ := by
-  simp [token, current, h₁, h₂, e₁, e₂, x₁, x₂, hs]
+/-- **A token authenticates only while its login is in force.** The token of a session that was logged out of, or is
+older than the limit, or that no login here started, establishes no agent: it is not used and it is not refreshed,
+whatever the provider signed and whatever refresh token is stored for its subject. Until sessions were kept, an
+expired token of any age was refreshed with the subject's refresh token, so a copy of a token authenticated for as
+long as its subject kept logging in, and nothing ended it. -/
+theorem ended_session_anonymous {V : Vocab} {name : Node → String} {admin : String} {fs root : FinStore}
+    {pv : Provider} {live : Token → Bool} {tc : TokenCache} {t : Token} (h : live t = false) :
+    token V name admin fs root pv live tc t = .anon := by
+  simp [token, h]
+
+/-- **Ending a session ends it for every copy of its token.** Two requests carrying the same token are authenticated
+alike: whether a token is in force is a fact of the token, not of the browser that presents it. -/
+theorem session_is_the_tokens {V : Vocab} {name : Node → String} {admin : String} {fs root : FinStore}
+    {pv : Provider} {live : Token → Bool} {tc : TokenCache} {t : Token} {a : Node} {tc' : TokenCache}
+    (h : token V name admin fs root pv live tc t = .ok (a, tc')) : live t = true :=
+  (token_sound h).2.2.1
 
 /-- **On a cache miss, the agent is an account's `sioc:account_of`, from any admin graph.** `userAccountQuery` finds
 an account stated in one graph with the subject, the issuer and an agent; `DESCRIBE` then takes the triples about
@@ -261,7 +267,7 @@ private def legacyB : FinStore :=
   [(.iri 51, [⟨.iri 43, .iri 4, .iri 21⟩, ⟨.iri 43, .iri 5, .iri 20⟩, ⟨.iri 43, .iri 6, .iri 42⟩])]
 
 private def envOf (admin : String) (agents root : FinStore) : Env :=
-  ⟨vocab, web, [pv], fun n => match n with | .iri k => toString k | _ => "", admin, agents, root⟩
+  ⟨vocab, web, [pv], fun n => match n with | .iri k => toString k | _ => "", admin, agents, root, fun _ => true⟩
 
 private def req : Request := ⟨true, none, .none, some tok, .iri 60⟩
 

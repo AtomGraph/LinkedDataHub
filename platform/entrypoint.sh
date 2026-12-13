@@ -1181,6 +1181,12 @@ if [ -n "$WEBID_CACHE_EXPIRATION" ]; then
     export CATALINA_OPTS="$CATALINA_OPTS -Dcom.atomgraph.linkeddatahub.webIDCacheExpiration=$WEBID_CACHE_EXPIRATION"
 fi
 
+# how long after its login an OAuth session is in force, in seconds (a week by default): from then on its ID token
+# authenticates nothing and is not refreshed
+if [ -n "$OIDC_SESSION_MAX_AGE" ]; then
+    export CATALINA_OPTS="$CATALINA_OPTS -Dcom.atomgraph.linkeddatahub.oidcSessionMaxAge=$OIDC_SESSION_MAX_AGE"
+fi
+
 if [ -n "$JWKS_CACHE_EXPIRATION" ]; then
     export CATALINA_OPTS="$CATALINA_OPTS -Dcom.atomgraph.linkeddatahub.jwksCacheExpiration=$JWKS_CACHE_EXPIRATION"
 fi

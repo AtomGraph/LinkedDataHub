@@ -7,7 +7,8 @@ How the agent is established: the request filters that run before the authorizat
   WebID if the document's first `webIDQuery` row is the WebID with the certificate's key. An `On-Behalf-Of` principal
   then replaces the agent, if the principal's own document says the agent `acl:delegates` it.
 * `IDTokenFilterBase`, once per configured provider, reads the `LinkedDataHub.id_token` cookie: a token the provider
-  verifies, refreshed if it has expired, names an account by its issuer and subject, and the account names the agent.
+  verifies, of a login in force, refreshed if it has expired, names an account by its issuer and subject, and the
+  account names the agent.
 * The first filter that sets an agent wins. A request for a mounted URI (`lds:Mount`) is a request like any other:
   authenticated here, then authorized as any other request.
 
@@ -305,10 +306,11 @@ def current (pv : Provider) (t : Token) : Out Token :=
     else .err .tokenExpired
   else .ok t
 
-/-- `IDTokenFilterBase.authenticate`, in its order of checks. -/
-def token (V : Vocab) (name : Node → String) (admin : String) (fs root : FinStore) (pv : Provider) (tc : TokenCache) (t : Token) :
-    Out (Node × TokenCache) :=
-  if !pv.signed t || !t.hasExp then .anon
+/-- `IDTokenFilterBase.authenticate`, in its order of checks. The cookie's token must be that of a login in force
+(`live`) before it is used or refreshed. -/
+def token (V : Vocab) (name : Node → String) (admin : String) (fs root : FinStore) (pv : Provider)
+    (live : Token → Bool) (tc : TokenCache) (t : Token) : Out (Node × TokenCache) :=
+  if !pv.signed t || !t.hasExp || !live t then .anon
   else match current pv t with
   | .anon => .anon
   | .err e => .err e
@@ -354,6 +356,9 @@ structure Env where
   /-- The root admin dataset, the one holding the secretary's WebID, which `getRootAgentService` queries: every account
   made since accounts moved there. -/
   root : FinStore
+  /-- `Sessions.isLive`: the token is that of an OAuth login in force. A login starts a session, named by its token;
+  logging out ends it, and so does the limit on its age. -/
+  live : Token → Bool
 
 /-- The caches, shared by every request and every dataspace. -/
 structure State where
@@ -369,7 +374,7 @@ def tokens (env : Env) (tc : TokenCache) (path : Node) (idToken : Option Token) 
     else match idToken with
     | none => .anon
     | some t =>
-      match token env.V env.name env.admin env.agents env.root pv tc t with
+      match token env.V env.name env.admin env.agents env.root pv env.live tc t with
       | .anon => tokens env tc path idToken pvs
       | .err e => .err e
       | .ok a => .ok a

@@ -74,6 +74,9 @@ services:
       # module) to make on their behalf where the target asks for a client certificate. Off with a stock Fuseki, which
       # would send the marker on as it is
       - SERVICE_DELEGATION=${SERVICE_DELEGATION:-true}
+      # how long after its login an OAuth session is in force, in seconds (a week when not set): from then on its ID token
+      # authenticates nothing and is not refreshed
+      - OIDC_SESSION_MAX_AGE=${OIDC_SESSION_MAX_AGE:-}
       # the SPARQL endpoints, beside this deployment's own dataspaces and mounts, trusted with what its agents may read,
       # separated by commas: a query naming any other SERVICE target is answered as an anonymous agent's
       - SERVICE_TRUSTED_ENDPOINTS=${SERVICE_TRUSTED_ENDPOINTS:-}
