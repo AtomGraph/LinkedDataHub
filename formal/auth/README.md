@@ -124,6 +124,10 @@ The filters live in `server/filter/request/` and `server/filter/request/auth/`, 
 `JWTVerifier` and `Sessions` in `server/util/`, `SessionFilter` in `server/filter/request/auth/` and `LoginBase` and the providers' `Login` in `resource/oauth2/`, all under
 `src/main/java/com/atomgraph/linkeddatahub/`.
 
+`LoginBase.get` queues a version commit of each document a login writes (the agent, its authorization, the account)
+on a versioned dataspace. The commit runs after the login has answered and records what the store already has, so it
+changes no login, account or delegation of this model, which stands.
+
 ## Results
 
 Proven with no `sorry`, using only the axioms `propext` and `Quot.sound`:
