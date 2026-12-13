@@ -3,12 +3,14 @@
 - A deployment with its own compose file mounts `config/fuseki/config.ttl` into the `class-stats` service (`/fuseki/config.ttl`), as `docker-compose.yml` does; without it the service counts every folder under `fuseki/` that holds a `DB2`, as before
 
 ### Added
+- The Assistant shows which values of an answer the plan service could not find in the plan's result: a number or a date the service wrapped in `mark` is underlined, and a line under the answer says what the underline means. The mark is stored with the answer and drawn again from the store. The answers request now names the execution (`execution`, the `wa:id` of the result) when the service states it, so a service that supports it reads the whole result it holds where the rows sent are the first 60; a service that does not ignores the field
 - `class-stats.sh <dataset dir>…` in the `atomgraph/linkeddatahub-fuseki` image counts the given datasets only, wherever they are, and fails when a count does: a store bulk-loaded beside the live one is counted before it is swapped in, so `fuseki` does not wait for the `class-stats` service to count it. On a 13 GB store that wait was 6 minutes of downtime at every swap
 
 ### Changed
 - The `class-stats` service counts the datasets `fuseki` serves, those `config.ttl` declares and those the admin API created, where it counted every folder under `fuseki/`: a previous store kept beside the live one for a rollback is no longer counted while `fuseki` waits
 
 ### Fixed
+- The Assistant sent a question without the dataspace's ontology when it was asked before the page had read its own document, whose response is what names the ontology: the plan was then written as for an unknown endpoint, and its explorations found nothing. A question now waits for that document, for ten seconds at most
 - A query joining more than ten solutions with a `SERVICE` naming a dataspace of the same deployment failed with `400`: nginx rate limited the triplestore's calls, one per solution, as an external client's. They now carry the proxy secret in `Rate-Limit-Exempt` (`LDH_DELEGATION_PROXY_SECRET` on the `fuseki` service); a deployment with its own compose file adds that variable
 - A request to a host that matches no dataspace got its `404` as a bare property list with no `body` element and Web-Client's stylesheets; it is now a page of the platform: the design system's stylesheets, the wordmark, the error as the alert block a dataspace shows, and the footer, all resolved against the servlet context
 

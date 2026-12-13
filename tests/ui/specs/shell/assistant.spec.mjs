@@ -15,7 +15,7 @@
 // the model's wording, and their requests are ones the ldh-* family answers with one operation.
 import { randomUUID } from 'node:crypto';
 import { test, expect } from '../../lib/console.mjs';
-import { goto } from '../../lib/settle.mjs';
+import { goto, hydrated } from '../../lib/settle.mjs';
 import { ldh } from '../../lib/fixtures.mjs';
 import { adminBase, endUserBase } from '../../lib/stack.mjs';
 import { CONTENT_MODE, inMode } from '../../lib/mode.mjs';
@@ -344,6 +344,86 @@ test('an answer is XHTML: its list and links are drawn, anything else is not, an
     expect(JSON.parse(line.slice(line.indexOf('"'), line.lastIndexOf('"^^') + 1))).toBe(canonical);
 
     // and drawn the same way from the store
+    await page.reload();
+    await assertAnswer(cards(chatOf(page, chatUri)).last());
+});
+
+test('a question asked before the page has read its document waits for it, and the plan request carries the dataspace\'s ontology', { tag: '@owner' }, async ({ page }) => {
+    await requireAssistant();
+    const requests = await declinePlans(page);
+    // the page's own read of the document is held: its response is what names the dataspace's ontology, and a reader who
+    // types fast, or a script, asks before it has arrived. Only the first read is held - the chat's first question reads
+    // the document again to write itself into it
+    let release, reads = 0;
+    const held = new Promise(resolve => { release = resolve; });
+    await page.route(url => url.href.split('?')[0] === scratch.container, async route => {
+        const request = route.request();
+        if (request.method() === 'GET' && (request.headers()['accept'] ?? '').includes('application/rdf+xml') && reads++ === 0) await held;
+        await route.continue();
+    });
+
+    await page.goto(inMode(scratch.container, CONTENT_MODE), { waitUntil: 'domcontentloaded' });
+    await hydrated(page);
+    await button(page).click();
+    const chat = chatOf(page, await ephemeral(page).locator('.ldh-chat').getAttribute('data-chat'));
+    await composer(chat).fill('Which documents are here?');
+    await composer(chat).press('Enter');
+
+    // nothing goes to the plan service while the document is still on its way
+    await page.waitForTimeout(1_500);
+    expect(requests).toHaveLength(0);
+
+    release();
+    await expect.poll(() => requests.length, { timeout: 30_000 }).toBe(1);
+    expect(requests[0].ontology).toBe(`${endUserBase}ns#`);
+    expect(requests[0].question).toBe('Which documents are here?');
+});
+
+test('a value the service did not find in the result is underlined and explained, stored with the answer, and the request names the execution', { tag: '@owner' }, async ({ page }) => {
+    await requireAssistant();
+    // the plan service answered by the spec: a SELECT that returned one row with 14, and an answer that says 15 - which
+    // the service has marked, as it marks a number or a date it looked up in the result and did not find there
+    const plan = `<wa:plan xmlns:wa="${WA}"><wa:summary>Counts the customers.</wa:summary><wa:operations><wa:operation name="SELECT"/></wa:operations><SELECT xmlns="${WA}"><endpoint>${endUserBase}sparql</endpoint><query>SELECT (COUNT(*) AS ?customers) WHERE { ?customer ?p ?o }</query></SELECT></wa:plan>`;
+    const execution = `<wa:execution xmlns:wa="${WA}"><wa:id>marked</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="SELECT" depth="0" outcome="complete" elapsed="300"/></wa:steps><wa:result><sparql xmlns="http://www.w3.org/2005/sparql-results#"><head><variable name="customers"/></head><results><result><binding name="customers"><literal>14</literal></binding></result></results></sparql></wa:result></wa:execution>`;
+    const answer = `<div xmlns="${XHTML}"><p>There are <mark>15</mark> customers.</p></div>`;
+    let asked;
+    await page.route(/\/webalgebra\/plans$/, route => route.fulfill({ status: 200, contentType: 'application/xml', body: plan }));
+    await page.route(/\/webalgebra$/, route => route.fulfill({ status: 202, contentType: 'application/xml', body: `<wa:execution xmlns:wa="${WA}"><wa:id>marked</wa:id></wa:execution>` }));
+    await page.route(/\/webalgebra\/marked\/result$/, route => route.fulfill({ status: 200, contentType: 'application/xml', body: execution }));
+    await page.route(/\/webalgebra\/answers$/, route => {
+        asked = route.request().postDataJSON();
+        return route.fulfill({ status: 200, contentType: 'application/xml', body: `<wa:answer xmlns:wa="${WA}" checked="result" rows="1" unmatched="1">${answer}</wa:answer>` });
+    });
+
+    await goto(page, inMode(scratch.container, CONTENT_MODE));
+    await button(page).click();
+    const chatUri = await ephemeral(page).locator('.ldh-chat').getAttribute('data-chat');
+    await composer(chatOf(page, chatUri)).fill('How many customers are there?');
+    await composer(chatOf(page, chatUri)).press('Enter');
+
+    // the marked value where the answer has it, and one line after the answer saying what the marking means
+    const assertAnswer = async card => {
+        const drawn = card.locator('> .ldh-chat-answer');
+        await expect(drawn).toBeVisible({ timeout: 30_000 });
+        await expect(drawn.locator('> p').first()).toHaveText('There are 15 customers.');
+        await expect(drawn.locator('mark')).toHaveText(['15']);
+        await expect(drawn.locator('> p.ldh-chat-answer-note')).toHaveCount(1);
+        await expect(drawn.locator('> p.ldh-chat-answer-note')).not.toBeEmpty();
+    };
+    await assertAnswer(cards(chatOf(page, chatUri)).last());
+    await expect(cards(chatOf(page, chatUri)).last()).toHaveAttribute('data-turn', /#turn-/, { timeout: 30_000 });
+
+    // the service was told which execution the answer is of, beside the rows it was sent
+    expect(asked.execution).toBe('marked');
+    expect(asked.rows).toEqual([{ customers: '14' }]);
+
+    // stored with its mark and without the card's line about it
+    const ntriples = (await ldh(['get', '--accept', 'application/n-triples', scratch.container])).stdout;
+    const line = ntriples.split('\n').find(l => l.includes('<https://w3id.org/atomgraph/linkeddatahub#answer>'));
+    expect(line).toBeDefined();
+    expect(JSON.parse(line.slice(line.indexOf('"'), line.lastIndexOf('"^^') + 1))).toBe(answer);
+
+    // and drawn the same way from the store, the line with it
     await page.reload();
     await assertAnswer(cards(chatOf(page, chatUri)).last());
 });
