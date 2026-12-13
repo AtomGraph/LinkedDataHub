@@ -22,6 +22,8 @@ import java.net.URI;
 import java.security.PrivateKey;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import org.apache.jena.graph.Node;
@@ -55,7 +57,15 @@ import org.apache.jena.sparql.syntax.syntaxtransform.QueryTransformOps;
  *       target's own access control decides, as it does for a direct request; where it does not ask, the call stays
  *       anonymous. The same holds for a dataspace of another deployment.</li>
  * </ul>
- * Sub-queries and <code>EXISTS</code> patterns are rewritten too.
+ * A query is run with its asker's access only when every target it names is trusted with what the asker may read: a
+ * dataspace or a mounted URI of this deployment, or an endpoint the deployment lists ({@link #isTrusted(URI)}). A query
+ * that names any other target is run as an anonymous agent's ({@link Decision#asAsker()}): no target is marked, and the
+ * endpoint answers its own patterns with what everyone may read. The engine sends a <code>SERVICE</code> the values of
+ * what precedes it, and a query is run for whoever's request carries it, who need not have written it (a view or a chart
+ * runs for whoever opens its document) - so what the asker may read would otherwise reach whichever endpoint the query's
+ * author named.
+ * <p>
+ * Sub-queries and <code>EXISTS</code> patterns are decided and rewritten too.
  *
  * @author Martynas Jusevičius {@literal <martynas@atomgraph.com>}
  */
@@ -69,6 +79,7 @@ public class ServiceTargets
 
     private final Function<URI, Dataspace> dataspaces;
     private final Predicate<URI> mounted;
+    private final Predicate<URI> listed;
     private final URLValidator validator;
     private final String host;
     private final String agent;
@@ -76,17 +87,34 @@ public class ServiceTargets
     private final Clock clock;
 
     /**
-     * Constructs the decision for one query.
+     * Constructs the decision for one query, on a deployment that lists no trusted endpoint.
      *
      * @param dataspaces the dataspace of this deployment a URI belongs to, or <code>null</code> for none
      * @param mounted whether a URI, its query string aside, is mounted on this deployment
      * @param validator the deployment's URL validator
      * @param host the deployment's host: a target on it or its subdomains is reached through the deployment's front door
-     * @param agent the WebID of the agent who asked, or <code>null</code> for an anonymous query or delegation off
+     * @param agent the WebID of the agent who asked, or <code>null</code> for an anonymous query
      * @param key the secretary's private key, or <code>null</code> for delegation off
      * @param clock the clock the markers expire by
      */
     public ServiceTargets(Function<URI, Dataspace> dataspaces, Predicate<URI> mounted, URLValidator validator, String host, String agent, PrivateKey key, Clock clock)
+    {
+        this(dataspaces, mounted, uri -> false, validator, host, agent, key, clock);
+    }
+
+    /**
+     * Constructs the decision for one query.
+     *
+     * @param dataspaces the dataspace of this deployment a URI belongs to, or <code>null</code> for none
+     * @param mounted whether a URI, its query string aside, is mounted on this deployment
+     * @param listed whether a URI, its query string aside, is an endpoint the deployment trusts with what its agents may read
+     * @param validator the deployment's URL validator
+     * @param host the deployment's host: a target on it or its subdomains is reached through the deployment's front door
+     * @param agent the WebID of the agent who asked, or <code>null</code> for an anonymous query
+     * @param key the secretary's private key, or <code>null</code> for delegation off
+     * @param clock the clock the markers expire by
+     */
+    public ServiceTargets(Function<URI, Dataspace> dataspaces, Predicate<URI> mounted, Predicate<URI> listed, URLValidator validator, String host, String agent, PrivateKey key, Clock clock)
     {
         if (dataspaces == null) throw new IllegalArgumentException("Dataspace lookup cannot be null");
         if (mounted == null) throw new IllegalArgumentException("Mount lookup cannot be null");
@@ -99,6 +127,42 @@ public class ServiceTargets
         this.agent = agent;
         this.key = key;
         this.clock = clock;
+        if (listed == null) throw new IllegalArgumentException("Trusted endpoint lookup cannot be null");
+        this.listed = listed;
+    }
+
+    /**
+     * A query's decision.
+     *
+     * @param query the query the store runs
+     * @param asAsker whether it is run with its asker's access; false when an agent asked and it names a target that is
+     *        not trusted, and it is run as an anonymous agent's
+     */
+    public record Decision(Query query, boolean asAsker) { }
+
+    /**
+     * Decides every <code>SERVICE</code> target of the query, and whose access it is run with.
+     *
+     * @param query query as the client sent it
+     * @return the query the store runs, and whether it is run with its asker's access
+     * @throws BadRequestException if a target is a variable, or a dataspace not named by its endpoint
+     * @throws com.atomgraph.linkeddatahub.server.exception.InternalURLException if a target is an internal address
+     */
+    public Decision decide(Query query)
+    {
+        if (query == null) throw new IllegalArgumentException("Query cannot be null");
+
+        // every target is decided before any is marked: one that is not trusted takes the asker off all of them
+        AtomicBoolean allTrusted = new AtomicBoolean(true);
+        transform(query, (el, service) ->
+        {
+            if (!isTrusted(URI.create(accepted(service)))) allTrusted.set(false);
+            return service;
+        });
+
+        boolean asAsker = agent == null || allTrusted.get();
+        String asker = asAsker ? agent : null;
+        return new Decision(transform(query, (el, service) -> marked(service, accepted(service), asker)), asAsker);
     }
 
     /**
@@ -108,18 +172,22 @@ public class ServiceTargets
      * @return the query the store runs
      * @throws BadRequestException if a target is a variable, or a dataspace not named by its endpoint
      * @throws com.atomgraph.linkeddatahub.server.exception.InternalURLException if a target is an internal address
+     * @see #decide(Query)
      */
     public Query rewrite(Query query)
     {
-        if (query == null) throw new IllegalArgumentException("Query cannot be null");
+        return decide(query).query();
+    }
 
+    private static Query transform(Query query, BiFunction<ElementService, Node, Node> targets)
+    {
         ElementTransform transform = new ElementTransformCopyBase()
         {
 
             @Override
             public Element transform(ElementService el, Node service, Element subElt)
             {
-                Node target = target(service);
+                Node target = targets.apply(el, service);
                 if (target.equals(service) && subElt == el.getElement()) return el;
                 return new ElementService(target, subElt, el.getSilent());
             }
@@ -130,12 +198,26 @@ public class ServiceTargets
     }
 
     /**
-     * Decides one <code>SERVICE</code> target and returns what the store is to call.
+     * Decides one <code>SERVICE</code> target, as the only one of its query, and returns what the store is to call.
      *
      * @param service the target as the query names it
-     * @return the target without an author's marker, with the platform's when delegating
+     * @return the target without an author's marker, with the platform's when delegating to a trusted target
      */
     public Node target(Node service)
+    {
+        String accepted = accepted(service);
+        return marked(service, accepted, isTrusted(URI.create(accepted)) ? agent : null);
+    }
+
+    /**
+     * Checks one <code>SERVICE</code> target and returns it without an author's marker.
+     *
+     * @param service the target as the query names it
+     * @return the target IRI without the marker's parameters
+     * @throws BadRequestException if the target is a variable, or a dataspace not named by its endpoint
+     * @throws com.atomgraph.linkeddatahub.server.exception.InternalURLException if the target is an internal address
+     */
+    protected String accepted(Node service)
     {
         if (!service.isURI()) throw new BadRequestException("A SERVICE target must be an IRI: " + service + " cannot be decided before the query runs");
 
@@ -148,17 +230,54 @@ public class ServiceTargets
         if (dataspace != null)
         {
             URI endpoint = dataspace.getBaseURI().resolve(SPARQL_PATH);
-            URI withoutQuery = URI.create(target.getScheme() + "://" + target.getRawAuthority() + target.getRawPath());
-            if (!endpoint.equals(withoutQuery)) throw new BadRequestException("A dataspace is federated through its SPARQL endpoint <" + endpoint + ">, not <" + target + ">");
+            if (!endpoint.equals(withoutQuery(target))) throw new BadRequestException("A dataspace is federated through its SPARQL endpoint <" + endpoint + ">, not <" + target + ">");
         }
         // an https target on the deployment's domain - its own origins, or another deployment under it - is reached through the
         // front door, as the platform's own requests are (ClientUriRewriteFilter) and the store's module routes them, never at
         // the address the name has on the internal network; a plain http one the store would call there itself
         else if (!mounted && !(isOnDomain(target) && "https".equalsIgnoreCase(target.getScheme()))) getValidator().validateRemote(target);
 
-        if (agent != null && key != null && "https".equalsIgnoreCase(target.getScheme()))
-            return NodeFactory.createURI(ServiceDelegation.mark(stripped, agent, clock.instant().plus(MARKER_TTL), key));
+        return stripped;
+    }
+
+    /**
+     * Returns what the store is to call for an accepted target: marked with the agent the query is run as, on an
+     * <code>https</code> target with delegation on.
+     *
+     * @param service the target as the query names it
+     * @param stripped the target without an author's marker
+     * @param asker the WebID of the agent the query is run as, or <code>null</code> for an anonymous agent
+     * @return the target without an author's marker, with the platform's when delegating
+     */
+    protected Node marked(Node service, String stripped, String asker)
+    {
+        if (asker != null && key != null && "https".equalsIgnoreCase(URI.create(stripped).getScheme()))
+            return NodeFactory.createURI(ServiceDelegation.mark(stripped, asker, clock.instant().plus(MARKER_TTL), key));
         return stripped.equals(service.getURI()) ? service : NodeFactory.createURI(stripped);
+    }
+
+    /**
+     * Tells whether a target is trusted with what the deployment's agents may read: a mounted URI or a dataspace of this
+     * deployment, each behind its own access rule, or an endpoint the deployment lists. Only a query whose targets are
+     * all trusted is run with its asker's access.
+     *
+     * @param target an accepted target, without the marker's parameters
+     * @return true if trusted
+     */
+    public boolean isTrusted(URI target)
+    {
+        return getMounted().test(target) || getDataspaces().apply(target) != null || getListed().test(target);
+    }
+
+    /**
+     * Returns the URI without its query string and fragment: its scheme, authority and path.
+     *
+     * @param uri URI
+     * @return URI without query string
+     */
+    public static URI withoutQuery(URI uri)
+    {
+        return URI.create(uri.getScheme() + "://" + uri.getRawAuthority() + uri.getRawPath());
     }
 
     /**
@@ -191,6 +310,16 @@ public class ServiceTargets
     public Predicate<URI> getMounted()
     {
         return mounted;
+    }
+
+    /**
+     * Returns the lookup of whether a URI is an endpoint the deployment lists as trusted.
+     *
+     * @return trusted endpoint predicate
+     */
+    public Predicate<URI> getListed()
+    {
+        return listed;
     }
 
     /**

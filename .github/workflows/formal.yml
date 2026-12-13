@@ -85,6 +85,10 @@ jobs:
       - name: Build the dataspaces model
         working-directory: formal/dataspaces
         run: lake build
+      # the federation model requires the authentication model's, by path
+      - name: Build the federation model
+        working-directory: formal/federation
+        run: lake build
       # lake build only warns on sorry; the READMEs' "no sorry" claim is checked here
       - name: Every theorem is proven
         run: |
@@ -102,3 +106,4 @@ jobs:
           formal/xslt/tracks-code.sh "${{ github.event.pull_request.base.sha }}"
           formal/uploads/tracks-code.sh "${{ github.event.pull_request.base.sha }}"
           formal/dataspaces/tracks-code.sh "${{ github.event.pull_request.base.sha }}"
+          formal/federation/tracks-code.sh "${{ github.event.pull_request.base.sha }}"
