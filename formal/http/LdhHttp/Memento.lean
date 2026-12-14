@@ -270,6 +270,40 @@ theorem timeGate_current {G : Type} {store newest : Option G} {v : Versioning G}
       cases ha
       exact drained_is_current h hw hq hf'
 
+/-! ## The latest-version link -/
+
+/-- The `rel="last memento"` link `ResponseHeadersFilter.addLastMementoLink` puts on a read of the document (RFC 7089
+§2.2.4): none while a reconcile is queued or running or after the last one failed, else the newest version. The
+version it names is the commit the last reconcile made, which `GraphVersioningService` records when the reconcile
+ends, not the head of the history as `listCommits` lists it seconds later. -/
+def Versioning.lastMemento {G : Type} (v : Versioning G) : Option (Option G) :=
+  if v.queued ≠ 0 ∨ v.failed then none else some v.newest
+
+/-- **The latest-version link never names an older version.** From the state versioning begins in, whatever writes
+and reconciles follow, a read of a document written since then that links a latest version links its graph: a client
+that follows the link to cite the version it read cites the document as the store has it. -/
+theorem lastMemento_current {G : Type} {store newest : Option G} {v : Versioning G} {g : Option G}
+    (h : Versioning.Reach ⟨store, 0, newest, false, false⟩ v) (hw : v.written = true)
+    (hl : v.lastMemento = some g) : g = v.store := by
+  unfold Versioning.lastMemento at hl
+  by_cases hc : v.queued ≠ 0 ∨ v.failed = true
+  · simp only [hc, if_true] at hl; cases hl
+  · simp only [hc, if_false, Option.some.injEq] at hl
+    simp only [not_or, ne_eq, Decidable.not_not, Bool.not_eq_true] at hc
+    subst hl
+    exact drained_is_current h hw hc.1 hc.2
+
+/-- **The link and the TimeGate agree.** A read links a latest version exactly when the TimeGate redirects, and to
+the same version. -/
+theorem lastMemento_timeGate {G : Type} (v : Versioning G) (g : Option G) :
+    v.lastMemento = some g ↔ v.timeGate = .memento g := by
+  unfold Versioning.lastMemento Versioning.timeGate
+  by_cases hq : v.queued ≠ 0
+  · simp [hq]
+  · by_cases hf : v.failed = true
+    · simp [hq, hf]
+    · simp [hq, hf]
+
 /-! ## The version file -/
 
 /-- `GraphVersioningService.path`, on the document's path below the base as segments, without the trailing slash:

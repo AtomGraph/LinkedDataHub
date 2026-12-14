@@ -84,8 +84,7 @@ does is its own server's.
 ## Not modelled yet
 
 - **Federation:** a query in one dataspace reaching another (`SERVICE`) gets at most what the asker could read there
-  directly. Today a `SERVICE` leg reaches the other dataspace anonymously; with identity delegation (LinkedDataHub
-  #568, not built) it would be exactly what the asker may read.
+  directly. That is the federation model's (`../federation/`): `service_as_asker`, `service_answered_as_direct`.
 - **A service whose resources have no documents** (`ldh:dereferenceable false`): a resource is read from its document,
   or by a `DESCRIBE` on its service, and following links keeps to that service. The client's part is the client
   model's (`../client/`).

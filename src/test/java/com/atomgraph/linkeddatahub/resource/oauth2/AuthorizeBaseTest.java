@@ -16,20 +16,30 @@
 package com.atomgraph.linkeddatahub.resource.oauth2;
 
 import com.atomgraph.linkeddatahub.Application;
+import com.atomgraph.linkeddatahub.dataspaces.model.Dataspace;
+import com.atomgraph.linkeddatahub.dataspaces.model.EndUserDataspace;
+import jakarta.ws.rs.core.NewCookie;
+import jakarta.ws.rs.core.Response;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.Set;
 import org.apache.jena.rdf.model.ResourceFactory;
+import org.glassfish.jersey.uri.UriComponent;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 
 /**
  * Unit tests for the OAuth referer check: the login sends the ID token to the referer, so only this instance's
@@ -133,6 +143,61 @@ public class AuthorizeBaseTest
 
         assertNull(LoginBase.getReferer(Base64.getEncoder().encodeToString("abc123".getBytes(StandardCharsets.UTF_8))));
         assertNull(LoginBase.getReferer("not base64!"));
+    }
+
+    /** The nonce the provider is asked to put into the ID token is the one the browser is given to check it by */
+    @Test
+    public void testNonceSentIsNonceKept()
+    {
+        Response response = authorize().get(null);
+
+        NewCookie nonceCookie = response.getCookies().get(AuthorizeBase.NONCE_COOKIE_NAME);
+        assertNotNull(nonceCookie);
+        assertTrue(nonceCookie.isHttpOnly());
+        assertTrue(nonceCookie.isSecure());
+        assertFalse(nonceCookie.getValue().isEmpty());
+        assertEquals(nonceCookie.getValue(), UriComponent.decodeQuery(response.getLocation(), true).getFirst("nonce"));
+    }
+
+    /** Every login gets a nonce of its own */
+    @Test
+    public void testNonceDiffersPerLogin()
+    {
+        String first = authorize().get(null).getCookies().get(AuthorizeBase.NONCE_COOKIE_NAME).getValue();
+        String second = authorize().get(null).getCookies().get(AuthorizeBase.NONCE_COOKIE_NAME).getValue();
+
+        assertNotEquals(first, second);
+    }
+
+    private AuthorizeBase authorize()
+    {
+        lenient().when(system.getBaseURI()).thenReturn(BASE);
+        EndUserDataspace endUser = mock(EndUserDataspace.class);
+        lenient().when(endUser.getBaseURI()).thenReturn(BASE);
+        Dataspace dataspace = mock(Dataspace.class);
+        lenient().when(dataspace.canAs(EndUserDataspace.class)).thenReturn(true);
+        lenient().when(dataspace.as(EndUserDataspace.class)).thenReturn(endUser);
+
+        return new AuthorizeBase(null, dataspace, system, "client-abc")
+        {
+            @Override
+            protected URI getAuthorizeEndpoint()
+            {
+                return URI.create("https://accounts.example.com/authorize");
+            }
+
+            @Override
+            protected String getScope()
+            {
+                return "openid";
+            }
+
+            @Override
+            protected Class<?> getLoginClass()
+            {
+                return com.atomgraph.linkeddatahub.resource.oauth2.google.Login.class;
+            }
+        };
     }
 
 }

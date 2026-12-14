@@ -49,6 +49,10 @@ import org.slf4j.LoggerFactory;
  *   <dd>the deployment's host; it and its subdomains are its own origins</dd>
  *   <dt><code>LDH_DELEGATION_PROXY_HOST</code>, <code>LDH_DELEGATION_PROXY_PORT</code></dt>
  *   <dd>where the own origins are reached from inside the network (nginx's client-certificate listener)</dd>
+ *   <dt><code>LDH_DELEGATION_PROXY_SECRET</code></dt>
+ *   <dd>the secret that listener exempts from its rate limits (the deployment's <code>PROXY_SECRET</code>), sent with
+ *       calls to the own origins; optional, and without it a join of more solutions than the listener's burst is
+ *       refused part way</dd>
  * </dl>
  * The keystore is read at the first marked call, not at start: the platform makes it, and starts after the store.
  * Without a keystore configured the module still runs and drops every marker before the call, so a marked query never
@@ -119,7 +123,7 @@ public class DelegationModule implements FusekiAutoModule
                     server = (X509Certificate)CertificateFactory.getInstance("X.509").generateCertificate(in);
                 }
                 Routes routes = new Routes(required("LDH_DELEGATION_HOST"), required("LDH_DELEGATION_PROXY_HOST"),
-                    Integer.parseInt(required("LDH_DELEGATION_PROXY_PORT")), secretary, password, server);
+                    Integer.parseInt(required("LDH_DELEGATION_PROXY_PORT")), optional("LDH_DELEGATION_PROXY_SECRET"), secretary, password, server);
                 X509Certificate certificate = (X509Certificate)secretary.getCertificate(alias);
                 log.info("SERVICE calls the platform marked are made on behalf of their agent, as {}, where the target asks for a client certificate",
                     certificate.getSubjectX500Principal());
@@ -136,6 +140,12 @@ public class DelegationModule implements FusekiAutoModule
             String value = env.apply(name);
             if (value == null || value.isBlank()) throw new IllegalStateException(name + " is not set, and LDH_DELEGATION_KEYSTORE is");
             return value;
+        }
+
+        private String optional(String name)
+        {
+            String value = env.apply(name);
+            return value == null || value.isBlank() ? null : value;
         }
 
         private static boolean isKey(KeyStore store, String alias)

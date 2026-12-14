@@ -1,6 +1,7 @@
 /-
 The assistant's answer, `ldh:ChatAnswer` (client/chat.xsl): an XHTML fragment a model wrote, kept to paragraphs, lists,
-emphasis, code and http(s) links. An element it keeps is rebuilt in the XHTML namespace with no attribute but a
+emphasis, code, http(s) links, and the `mark` the plan service wraps a value in that it did not find in the plan's
+result. An element it keeps is rebuilt in the XHTML namespace with no attribute but a
 link's `href`; one it does not know is unwrapped to its content; script and its kin go whole.
 
 * `chat_inert`: nothing an answer renders to runs, whatever the model wrote.
@@ -9,7 +10,7 @@ import LdhXslt.Sanitize
 
 namespace LdhXslt
 
-def chatKept : List String := ["p", "ul", "ol", "li", "strong", "em", "code"]
+def chatKept : List String := ["p", "ul", "ol", "li", "strong", "em", "code", "mark"]
 
 def chatDropped : List String := ["script", "style", "iframe", "object", "embed", "template", "noscript"]
 

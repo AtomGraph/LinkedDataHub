@@ -477,6 +477,7 @@ export async function teardown() {
     await ldh(['delete', fixtures.seriesDocument], { allowFailure: true });
     await ldh(['delete', fixtures.serviceDocument], { allowFailure: true });
     await ldh(['delete', fixtures.describingDocument], { allowFailure: true });
+    await ldh(['delete', fixtures.contextDocument], { allowFailure: true });
     await ldh(['delete', fixtures.remoteHost], { allowFailure: true });
     // Only once the preflight has resolved the remote dataspace: a teardown that runs before it
     // (UI_TESTS_SKIP_SEED, or a run that failed earlier in the preflight) has nothing to remove there.

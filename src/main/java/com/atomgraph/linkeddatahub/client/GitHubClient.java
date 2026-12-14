@@ -61,6 +61,10 @@ public class GitHubClient
     public static final String AUTHOR_EMAIL = "noreply@linkeddatahub.invalid";
     /** Maximum retries on rate-limited requests */
     public static final int MAX_RETRIES = 2;
+    /** Maximum retries on requests GitHub fails to serve (a <code>5xx</code> response) */
+    public static final int MAX_SERVER_ERROR_RETRIES = 3;
+    /** Delay before the first retry of a request GitHub failed to serve, multiplied by the attempt number on subsequent ones */
+    public static final long SERVER_ERROR_RETRY_DELAY_MILLIS = 1000;
     /** Maximum retries on conflicting writes */
     public static final int MAX_CONFLICT_RETRIES = 3;
     /** Delay before the first conflict retry, multiplied by the attempt number on subsequent ones */
@@ -74,8 +78,28 @@ public class GitHubClient
     private final String authorization;
     private final String owner, repo, branch;
 
-    /** Result of a file commit: the commit SHA and the file's new blob SHA */
-    public record Commit(String commitSha, String blobSha) { }
+    /**
+     * Result of a file commit: the commit SHA, the file's new blob SHA and the commit's committer datetime.
+     *
+     * @param commitSha commit SHA
+     * @param blobSha the file's blob SHA
+     * @param datetime committer datetime, or null if the response did not carry it
+     */
+    public record Commit(String commitSha, String blobSha, Instant datetime)
+    {
+
+        /**
+         * Constructs a commit result without a datetime.
+         *
+         * @param commitSha commit SHA
+         * @param blobSha the file's blob SHA
+         */
+        public Commit(String commitSha, String blobSha)
+        {
+            this(commitSha, blobSha, null);
+        }
+
+    }
 
     /**
      * Constructs a client for one repository branch.
@@ -129,7 +153,11 @@ public class GitHubClient
                 if (response.getStatus() == Response.Status.OK.getStatusCode() || response.getStatus() == Response.Status.CREATED.getStatusCode())
                 {
                     JsonObject result = response.readEntity(JsonObject.class);
-                    return new Commit(result.getJsonObject("commit").getString("sha"), result.getJsonObject("content").getString("sha"));
+                    JsonObject commit = result.getJsonObject("commit");
+                    // the committer date, which is what getCommitDate() reads and a Memento's Memento-Datetime is
+                    Instant datetime = commit.containsKey("committer") && commit.getJsonObject("committer").containsKey("date") ?
+                        Instant.parse(commit.getJsonObject("committer").getString("date")) : null;
+                    return new Commit(commit.getString("sha"), result.getJsonObject("content").getString("sha"), datetime);
                 }
 
                 if (response.getStatus() == Response.Status.CONFLICT.getStatusCode() && attempt < MAX_CONFLICT_RETRIES)
@@ -259,6 +287,37 @@ public class GitHubClient
     }
 
     /**
+     * Returns the most recent commit that touched a file on the branch, with one request rather than the file's whole
+     * history. Unlike {@link #listCommits(String)}, a failed request is not taken for a file without commits.
+     *
+     * @param path file path within the repository
+     * @return the most recent commit, or empty if the file has no history
+     * @throws RuntimeException if the request fails
+     */
+    public Optional<CommitInfo> getLatestCommit(String path)
+    {
+        try (Response response = invoke(() -> endpoint.path("repos/{owner}/{repo}/commits").
+                queryParam("path", path).
+                queryParam("sha", branch).
+                queryParam("per_page", 1).
+                resolveTemplate("owner", owner).resolveTemplate("repo", repo).
+                request(GITHUB_JSON).
+                header(HttpHeaders.AUTHORIZATION, authorization).
+                buildGet()))
+        {
+            if (response.getStatus() != Response.Status.OK.getStatusCode())
+                throw new RuntimeException("GitHub listing of the commits of '" + path + "' in " + owner + "/" + repo + " failed with status " + response.getStatus());
+
+            JsonArray array = response.readEntity(JsonArray.class);
+            if (array.isEmpty()) return Optional.empty();
+
+            JsonObject commit = array.get(0).asJsonObject();
+            JsonObject author = commit.getJsonObject("commit").getJsonObject("author");
+            return Optional.of(new CommitInfo(commit.getString("sha"), Instant.parse(author.getString("date")), author.getString("name")));
+        }
+    }
+
+    /**
      * Returns the committer datetime of a commit.
      *
      * @param sha commit SHA
@@ -343,21 +402,35 @@ public class GitHubClient
     }
 
     /**
-     * Invokes a request, retrying a bounded number of times when GitHub rate-limits it (429, or 403 with <code>Retry-After</code>).
+     * Invokes a request, retrying a bounded number of times when GitHub rate-limits it (429, or 403 with <code>Retry-After</code>)
+     * and when GitHub fails to serve it (a <code>5xx</code> response, which is the server's fault and usually passes).
+     * A write that GitHub applied before failing to answer is sent again with the SHA it has replaced, which GitHub
+     * answers with a conflict: the caller's conflict handling then re-reads the SHA.
      */
     private Response invoke(Supplier<Invocation> invocation)
     {
         Response response = invocation.get().invoke();
 
-        for (int retry = 0; retry < MAX_RETRIES && isRateLimited(response); retry++)
+        for (int rateLimited = 0, serverErrors = 0; ; )
         {
-            long delaySeconds = retryAfter(response);
-            response.close();
-            if (log.isWarnEnabled()) log.warn("GitHub rate limit hit on {}/{}, retrying after {}s", owner, repo, delaySeconds);
+            long delayMillis;
+            if (isRateLimited(response) && rateLimited < MAX_RETRIES)
+            {
+                delayMillis = retryAfter(response) * 1000;
+                rateLimited++;
+                if (log.isWarnEnabled()) log.warn("GitHub rate limit hit on {}/{}, retrying after {}s", owner, repo, delayMillis / 1000);
+            }
+            else if (isServerError(response) && serverErrors < MAX_SERVER_ERROR_RETRIES)
+            {
+                delayMillis = serverErrorRetryDelayMillis * ++serverErrors;
+                if (log.isWarnEnabled()) log.warn("GitHub answered {} on {}/{}, retrying after {}ms", response.getStatus(), owner, repo, delayMillis);
+            }
+            else return response;
 
+            response.close();
             try
             {
-                Thread.sleep(delaySeconds * 1000);
+                Thread.sleep(delayMillis);
             }
             catch (InterruptedException ex)
             {
@@ -367,9 +440,15 @@ public class GitHubClient
 
             response = invocation.get().invoke();
         }
-
-        return response;
     }
+
+    private boolean isServerError(Response response)
+    {
+        return response.getStatusInfo().getFamily() == Response.Status.Family.SERVER_ERROR;
+    }
+
+    /** Delay before the first retry of a request GitHub failed to serve; a test shortens it */
+    long serverErrorRetryDelayMillis = SERVER_ERROR_RETRY_DELAY_MILLIS;
 
     private boolean isRateLimited(Response response)
     {

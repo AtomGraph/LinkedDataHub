@@ -207,10 +207,23 @@ public class CacheInvalidationFilter implements ContainerResponseFilter
      */
     public Response xkeyPurge(URI proxyURI, String tag)
     {
+        return xkeyPurge(getClient(), proxyURI, tag);
+    }
+
+    /**
+     * Purges responses tagged with a surrogate key from a proxy cache, with a given client: usable outside a request.
+     *
+     * @param client HTTP client
+     * @param proxyURI proxy URI
+     * @param tag xkey tag
+     * @return response from proxy
+     */
+    public static Response xkeyPurge(Client client, URI proxyURI, String tag)
+    {
         if (proxyURI == null) throw new IllegalArgumentException("Proxy URI cannot be null");
         if (tag == null) throw new IllegalArgumentException("Tag cannot be null");
 
-        return getClient().target(proxyURI).request().
+        return client.target(proxyURI).request().
             header(XKEY_PURGE_HEADER_NAME, tag).
             method(XKEY_PURGE_METHOD, Response.class);
     }

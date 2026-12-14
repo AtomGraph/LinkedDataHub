@@ -24,6 +24,10 @@
         <rdfs:label xml:lang="en-US">Login with ORCID</rdfs:label>
         <rdfs:label xml:lang="es-ES">Entrar con ORCID</rdfs:label>
     </rdf:Description>
+    <rdf:Description rdf:nodeID="logout">
+        <rdfs:label xml:lang="en-US">Log out</rdfs:label>
+        <rdfs:label xml:lang="es-ES">Salir</rdfs:label>
+    </rdf:Description>
     <rdf:Description rdf:nodeID="root">
         <rdfs:label xml:lang="en-US">Root</rdfs:label>
         <rdfs:label xml:lang="es-ES">Raíz</rdfs:label>
@@ -1891,6 +1895,10 @@
     <rdf:Description rdf:nodeID="chat-step-value">
         <rdfs:label xml:lang="en-US">Resolved to</rdfs:label>
         <rdfs:label xml:lang="es-ES">Resuelto como</rdfs:label>
+    </rdf:Description>
+    <rdf:Description rdf:nodeID="chat-values-unmatched">
+        <rdfs:label xml:lang="en-US">The underlined values were not found in the result</rdfs:label>
+        <rdfs:label xml:lang="es-ES">Los valores subrayados no se encontraron en el resultado</rdfs:label>
     </rdf:Description>
     <rdf:Description rdf:nodeID="chat-not-saved">
         <rdfs:label xml:lang="en-US">The conversation could not be saved</rdfs:label>
