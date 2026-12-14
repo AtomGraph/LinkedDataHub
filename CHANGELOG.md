@@ -15,25 +15,40 @@
 - The Assistant shows which values of an answer the plan service could not find in the plan's result: a number or a date the service wrapped in `mark` is underlined, and a line under the answer says what the underline means. The mark is stored with the answer and drawn again from the store. The answers request now names the execution (`execution`, the `wa:id` of the result) when the service states it, so a service that supports it reads the whole result it holds where the rows sent are the first 60; a service that does not ignores the field
 - `class-stats.sh <dataset dir>…` in the `atomgraph/linkeddatahub-fuseki` image counts the given datasets only, wherever they are, and fails when a count does: a store bulk-loaded beside the live one is counted before it is swapped in, so `fuseki` does not wait for the `class-stats` service to count it. On a 13 GB store that wait was 6 minutes of downtime at every swap
 - A versioned document links its latest Memento, `rel="last memento"` with its `datetime` (RFC 7089 §2.2.4), and a Memento the one before it, `rel="prev memento"`. No latest Memento is linked while a commit of the document is pending or after it failed; when a commit ends, the document is purged from the frontend cache so the next response links it
+- A package stylesheet is checked against the package contract when the platform copies it, and each breach is logged with its line; nothing is refused yet (`PackageContract`, `PACKAGE-CONTRACT.md`)
+- The contract: templates only in the open modes, names in the package's own namespace, no globals or imports, no `ixsl:` at all, no I/O, no run-time code, no literal ids, `xsl:next-match` in collecting modes
+- The contract's `markup` rule: a package stylesheet writes no element or attribute the page runs, computes no element or attribute name, and neither parses nodes from a string nor copies them from the data
+- The contract's `claims` rule: where one rule wins, a package rule matches by a term of its own, and two imported packages that match by the same term in the same mode are logged
+- A package ontology's axioms about another vocabulary's terms are its claims: a claim on a term of the platform's or of RDF, RDFS, OWL or XSD is logged, and so is a term two imported packages claim (`PackageOntologyContract`)
+- The contract's `failure` rule: a package stylesheet does not end the transformation (`xsl:message terminate`, `error()`)
+- `ldh:TreeParentsLoad`, an open mode: the relation a tree is climbed over to reveal a node
+- `ul.ldh-tree[data-tree-reveal]` is opened down to the node it names, which is marked and scrolled into view (`client/tree.xsl`)
+- `ldh:action` and `ldh:Action`: a package declares what a resource of a class offers to have done, as a Web-Algebra `ldh:plan`
+- Actions render as a menu in the block header where the reader may write and the dataspace has an executor; a click dry-runs the plan, shows and checks its writes, and applies it once confirmed (`client/action.xsl`)
+- `client/webalgebra.xsl`: the executor client, shared by the assistant and the actions
+- An action takes arguments declared as a SPIN template's (`spin:constraint` with `spl:Argument`); the dialog asks for them before the dry run and binds each by its predicate's local name
+- The taxonomy package offers Move concept and Merge concepts, each with a concept argument
 
 ### Changed
 - The `class-stats` service counts the datasets `fuseki` serves, those `config.ttl` declares and those the admin API created, where it counted every folder under `fuseki/`: a previous store kept beside the live one for a rollback is no longer counted while `fuseki` waits
 - The TimeGate tells a failed commit from a pending one: `503` with `Retry-After` while the commit is on its way, `500` with the reason in plain text and no `Retry-After` once it failed, until the next write is committed
 - The namespace ontology seeded for a new dataspace no longer carries `owl:versionInfo "1.0-SNAPSHOT"`, which nothing maintained
+- `ldh:ContentColumn` collects: every package's column for a document is placed, and a rule in it ends with `xsl:next-match`
+- `ldh:TreeChildrenLoad` returns the predicates that link a node to its children; the platform builds and runs the query
+- The drawer's document tree descends and activates through the generic tree operations
+- The work a rendered element schedules is sealed and named for what it does: the walk is `ldh:Hydrate` (was `ldh:RenderRow`) and the mode it asks is `ldh:HydrationHook` (was `ldh:RowHook`), both in `client/block.xsl` with the view injection. Every caller starts an element's jobs through `ldh:hydrate`, or takes them from `ldh:hydration-jobs`. A hook reads what it needs off the element and the page, so a caller renders what a hook needs before it hydrates: the query block's View tab writes its view and its Create footer into the results container
+- `ldh:plan` applies to an `ldh:Action` as well as a `ldh:ChatTurn`
+- An action's confirmation shows its plan as the assistant does, as the tree of its operations above the writes; the renderer moves to `client/webalgebra.xsl`
+- A plan's operation tree starts folded under its step count, in the action dialog and the assistant alike
+- An action's confirmation lists its writes in the reader's words: a verb (Update, Delete, Create, ...) and the document's title, the URI behind the link
+- The taxonomy package's Delete concept drops every link to the concept instead of re-parenting its narrower concepts, and its plans find documents in the data instead of in URIs
+- An action's `document` is the document it was clicked in, and a deleted document's reader goes to its container as the data names it
 
-### Fixed
-- The Assistant sent a question without the dataspace's ontology when it was asked before the page had read its own document, whose response is what names the ontology: the plan was then written as for an unknown endpoint, and its explorations found nothing. A question now waits for that document, for ten seconds at most
-- A document whose version commit GitHub failed to serve (a `5xx` response) was left unrecorded until its next write, and its TimeGate answered `500` meanwhile: the request is now retried, up to three times with a growing delay, as a rate-limited one is
-- Right after a commit, the TimeGate asked for the most recent version (no `Accept-Datetime`) could redirect to the one before it, as GitHub lists a file's commits seconds after making them; it now selects the commit the platform made
-- Writes that go to the store directly rather than through the document resource are versioned too: an imported package's ontology copy in the admin, an OAuth login's agent, authorization and account documents, an access request, and an import's provenance
-- `/ns?version=…`, `/ns?timemap` and `/ns?timegate` answer `404`, where they answered with the current ontology: the endpoint is not versioned
-- A query joining more than ten solutions with a `SERVICE` naming a dataspace of the same deployment failed with `400`: nginx rate limited the triplestore's calls, one per solution, as an external client's. They now carry the proxy secret in `Rate-Limit-Exempt` (`LDH_DELEGATION_PROXY_SECRET` on the `fuseki` service); a deployment with its own compose file adds that variable
-- A large static file, such as the icon font or the client stylesheet, is no longer cut short when the frontend Varnish store is full of small pages, which left pages without icons and their blocks unrendered: a fetch may evict up to 1000 cached objects to make room for it (`nuke_limit`), not 50
-- A request to a host that matches no dataspace got its `404` as a bare property list with no `body` element and Web-Client's stylesheets; it is now a page of the platform: the design system's stylesheets, the wordmark, the error as the alert block a dataspace shows, and the footer, all resolved against the servlet context
-
-## [6.7.1] - 2026-12-07
 ### Fixed
 - The `class-stats` service runs its script and SPARQL update from the `atomgraph/linkeddatahub-fuseki` image; `docker-compose.yml` no longer mounts `platform/class-stats.sh` and `platform/class-stats.ru`, so a deployment with its own compose file drops its copies and pins that image for `class-stats`
+- A typed resource saved in its inline form is drawn again with its property views and, where the dataspace has an executor, its actions menu: the redraw took the row's jobs as one at most, failed on the second the actions menu brought, and drew the row a second time into the element it had replaced. An object block naming such a resource starts both too, where it started neither
+- The query block's View tab renders its results: the view it builds outside the page was started without the block and results container it belongs to, which the walk that starts it dropped
+
 
 ## [6.7.0] - 2026-12-04
 ### Migration

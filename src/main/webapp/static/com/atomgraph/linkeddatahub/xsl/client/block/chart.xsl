@@ -101,7 +101,7 @@ exclude-result-prefixes="#all"
         <xsl:sequence select="(if (exists($numbers)) then $numbers else $names)[not(. = $category)]"/>
     </xsl:function>
 
-    <!-- the cache of the chart block an element sits in, as ldh:RowHook keyed it: by the block's @about -->
+    <!-- the cache of the chart block an element sits in, as ldh:HydrationHook keyed it: by the block's @about -->
     <xsl:function name="ldh:chart-cache" as="item()?">
         <xsl:param name="element" as="element()"/>
         <xsl:variable name="contents" select="ixsl:get(ixsl:window(), 'LinkedDataHub.contents')"/>
@@ -352,7 +352,7 @@ exclude-result-prefixes="#all"
 
     <!-- render chart block -->
     
-    <xsl:template match="*[@typeof = ('&ldh;ResultSetChart', '&ldh;GraphChart')][descendant::*[@property = '&spin;query'][@resource]][descendant::*[@property = '&ldh;chartType'][@resource]]" mode="ldh:RowHook" as="function(item()?) as map(*)">
+    <xsl:template match="*[@typeof = ('&ldh;ResultSetChart', '&ldh;GraphChart')][descendant::*[@property = '&spin;query'][@resource]][descendant::*[@property = '&ldh;chartType'][@resource]]" mode="ldh:HydrationHook" as="function(item()?) as map(*)">
         <xsl:param name="block" select="ancestor-or-self::div[contains-token(@class, 'block')][1]" as="element()"/>
         <xsl:param name="about" select="$block/@about" as="xs:anyURI"/>
         <!-- the resource the chart is shown about - the @about of the block it sits in, as a view's $about (block/view.xsl): for
