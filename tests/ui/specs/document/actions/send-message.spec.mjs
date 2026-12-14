@@ -63,6 +63,8 @@ test.describe('send message', { tag: '@owner' }, () => {
         await expect(write).toHaveClass(/is-flagged/);
         await expect(write.locator('a')).toHaveAttribute('href', new RegExp('^' + remote.inbox.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
         await expect(modal(page).locator('li.is-danger')).toHaveCount(0);
+        // the document the dialog says will be written: the plan names it with a fresh UUID
+        const listed = await write.locator('a').getAttribute('href');
 
         // a dry run: B's inbox is still empty
         expect(await inboxChildren(remote)).toEqual([]);
@@ -72,6 +74,9 @@ test.describe('send message', { tag: '@owner' }, () => {
 
         const delivered = await inboxChildren(remote);
         expect(delivered).toHaveLength(1);
+        // what was confirmed is what was written: Confirm applies the dry run's evaluation, where evaluating the plan
+        // again would have minted another name
+        expect(delivered[0]).toBe(listed);
         const copy = await triples(remote, delivered[0]);
         expect(copy).toContain(`<${AS}Note>`);
         expect(copy).toContain(`<${AS}content> ${JSON.stringify(content)}`);

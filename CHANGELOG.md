@@ -48,6 +48,7 @@
 - An action's confirmation lists its writes in the reader's words: a verb (Update, Delete, Create, ...) and the document's title, the URI behind the link
 - The taxonomy package's Delete concept drops every link to the concept instead of re-parenting its narrower concepts, and its plans find documents in the data instead of in URIs
 - An action's `document` is the document it was clicked in, and a deleted document's reader goes to its container as the data names it
+- Confirming an action applies the dry run the dialog showed, where it evaluated the plan again: the document written is the one listed, and a document changed since refuses its write
 
 ### Fixed
 - The `class-stats` service runs its script and SPARQL update from the `atomgraph/linkeddatahub-fuseki` image; `docker-compose.yml` no longer mounts `platform/class-stats.sh` and `platform/class-stats.ru`, so a deployment with its own compose file drops its copies and pins that image for `class-stats`

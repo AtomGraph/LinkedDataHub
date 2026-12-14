@@ -115,7 +115,11 @@ skos:Concept ldh:action :DeleteConcept .
     parameter, the proxy's own convention, read off the request URL), which delivers it on the reader's behalf:
     it is listed as sent to its target and flagged. This is the only way a plan writes outside `?base` and `?admin`;
   - everything else is listed.
-- The reader confirms, and the same plan is submitted again to be applied. The document is read again
+- The reader confirms, and the executor applies the dry run's evaluation as it is (`<wa:request apply="{its id}"/>`):
+  the writes made are the writes listed, under the preconditions the dry run read them at, so a document changed since
+  refuses its write. Submitting the plan again would be another evaluation, and a plan that mints a name (`StrUUID`)
+  would then write a document other than the one shown. Needs an executor that keeps a dry run (Web-Algebra after
+  2026-12-05). The document is read again
   after; its container, when the plan deleted it. A write refused mid-way (`409`) is told in the dialog with
   the executor's message; what was applied before it stands (atomicity is per document).
 - The executor acts as the reader: the platform's own ACL authorizes every write.
