@@ -24,6 +24,9 @@ inductive Answer where
   | platform
   /-- forwarded to the mount's target, at this URI -/
   | forwarded (to : Str)
+  /-- `308` to the URI with a slash appended: `DocumentHierarchyGraphStoreImpl.put` writes a document only at a URI
+  that ends in one -/
+  | redirect
   /-- a document read, or an existing one written -/
   | document
   /-- a document created -/
@@ -36,6 +39,9 @@ deriving DecidableEq, Repr
 
 def setDocs (docs : Docs) (id : Nat) (v : List Str) : Docs := fun j => if j = id then v else docs j
 
+/-- The URI ends in a slash. -/
+def slashed (u : Str) : Bool := u.getLast? == some '/'
+
 /-- A request by `a` with `meth` on `u`. `refuse` is whatever else the graph store refuses a create for. -/
 def step {Agent : Type} (D : Deployment) (allow : Decide Agent) (refuse : Str → Bool)
     (a : Agent) (meth : Method) (u : Str) (docs : Docs) : Answer × Docs :=
@@ -47,7 +53,9 @@ def step {Agent : Type} (D : Deployment) (allow : Decide Agent) (refuse : Str �
     if !allow ds a meth u then (.denied, docs)
     else match meth with
       | .put =>
-        if (docs ds.id).contains u then (.document, docs)
+        -- `!getURI().toString().endsWith("/")`, before every other check
+        if !slashed u then (.redirect, docs)
+        else if (docs ds.id).contains u then (.document, docs)
         else if refuse u then (.refused, docs)
         -- `existingModel == null && isUnderMountPoint(getURI())`
         else if D.mounts.any (fun m => isUnder m.point u) then (.underMount, docs)

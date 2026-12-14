@@ -18,10 +18,11 @@ sources=(
   $java/dataspaces/model/impl/MountImpl.java
   $java/server/filter/request/ApplicationFilter.java
   $java/server/model/impl/Dispatcher.java
+  $java/resource/Mount.java
 )
 # Application.java is transcribed method by method: only these count
-methods=(matchApp getAppByOrigin matchMount isUnderMountPoint)
-# DocumentHierarchyGraphStoreImpl: only the refusal of a document under a mount point
+methods=(matchApp getAppByOrigin matchMount isUnderMountPoint getNoCertClient)
+# DocumentHierarchyGraphStoreImpl: only the refusal of a document under a mount point and the redirect to a trailing slash
 store=$java/server/model/impl/DocumentHierarchyGraphStoreImpl.java
 
 changed=()
@@ -41,11 +42,18 @@ for method in "${methods[@]}"; do
   fi
 done
 
+mount_client_text() { # <revision>: the lines that build the mount's client and register filters on it
+  git show "$1:$java/Application.java" 2>/dev/null | grep -E "mountClient" || true
+}
+if [ "$(mount_client_text "$base")" != "$(mount_client_text "$head")" ]; then
+  changed+=("$java/Application.java (the mount's client)")
+fi
+
 refusal_text() { # <revision>
-  git show "$1:$store" 2>/dev/null | grep -B1 -A1 "isUnderMountPoint" || true
+  git show "$1:$store" 2>/dev/null | grep -E -B1 -A1 'isUnderMountPoint|endsWith\("/"\)' || true
 }
 if [ "$(refusal_text "$base")" != "$(refusal_text "$head")" ]; then
-  changed+=("$store (the refusal under a mount point)")
+  changed+=("$store (the refusal under a mount point, the redirect to a trailing slash)")
 fi
 
 [ ${#changed[@]} -eq 0 ] && exit 0
