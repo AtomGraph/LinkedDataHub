@@ -1114,6 +1114,12 @@ if [ -n "$SERVICE_DELEGATION" ]; then
     export CATALINA_OPTS="$CATALINA_OPTS -Dcom.atomgraph.linkeddatahub.serviceDelegation=$SERVICE_DELEGATION"
 fi
 
+# the SPARQL endpoints, beside the deployment's own dataspaces and mounts, trusted with what its agents may read, separated
+# by commas: a query naming any other SERVICE target is answered as an anonymous agent's
+if [ -n "$SERVICE_TRUSTED_ENDPOINTS" ]; then
+    export CATALINA_OPTS="$CATALINA_OPTS -Dcom.atomgraph.linkeddatahub.trustedServiceEndpoints=$SERVICE_TRUSTED_ENDPOINTS"
+fi
+
 # the secret nginx sends in the Proxy-Secret header; the Client-Cert header is accepted only with it.
 # Written to a file only this user can read, and removed from the environment, so the value stays out of
 # the JVM's environment, its command line and the startup log
@@ -1173,6 +1179,12 @@ fi
 
 if [ -n "$WEBID_CACHE_EXPIRATION" ]; then
     export CATALINA_OPTS="$CATALINA_OPTS -Dcom.atomgraph.linkeddatahub.webIDCacheExpiration=$WEBID_CACHE_EXPIRATION"
+fi
+
+# how long after its login an OAuth session is in force, in seconds (a week by default): from then on its ID token
+# authenticates nothing and is not refreshed
+if [ -n "$OIDC_SESSION_MAX_AGE" ]; then
+    export CATALINA_OPTS="$CATALINA_OPTS -Dcom.atomgraph.linkeddatahub.oidcSessionMaxAge=$OIDC_SESSION_MAX_AGE"
 fi
 
 if [ -n "$JWKS_CACHE_EXPIRATION" ]; then

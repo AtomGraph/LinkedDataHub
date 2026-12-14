@@ -40,6 +40,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -63,6 +64,7 @@ public class GitHubClientTest
     private String fileSha = null; // null = file does not exist on the fake server
     private byte[] fileContent = null;
     private int rateLimitResponses = 0; // number of upcoming requests to answer with 429
+    private int serverErrorResponses = 0; // number of upcoming requests to answer with 500
     private int conflictResponses = 0; // number of upcoming writes to answer with 409
     private int commitCount = 2; // number of commits in the fake file history
 
@@ -86,6 +88,7 @@ public class GitHubClientTest
         httpClient = ClientBuilder.newClient();
         gitHubClient = new GitHubClient(httpClient, URI.create("http://localhost:" + server.getAddress().getPort()),
             "test-token", "acme", "graphs", "main");
+        gitHubClient.serverErrorRetryDelayMillis = 1;
     }
 
     @AfterEach
@@ -110,6 +113,14 @@ public class GitHubClientTest
             rateLimitResponses--;
             exchange.getResponseHeaders().set("Retry-After", "0");
             exchange.sendResponseHeaders(429, -1);
+            exchange.close();
+            return;
+        }
+
+        if (serverErrorResponses > 0)
+        {
+            serverErrorResponses--;
+            exchange.sendResponseHeaders(500, -1);
             exchange.close();
             return;
         }
@@ -335,6 +346,30 @@ public class GitHubClientTest
         // a lost commit is the caller's to log: versioning is best-effort, but it must not be silent
         assertThrows(RuntimeException.class, () -> gitHubClient.putFile("graphs/doc.nt", "v2".getBytes(StandardCharsets.UTF_8), "PUT", "agent"));
         assertEquals(2 * (GitHubClient.MAX_CONFLICT_RETRIES + 1), received.size()); // probe + PUT per attempt
+    }
+
+    @Test
+    public void testRequestGitHubFailsToServeIsRetried()
+    {
+        serverErrorResponses = 2;
+
+        GitHubClient.Commit commit = gitHubClient.putFile("graphs/doc.nt", "v1".getBytes(StandardCharsets.UTF_8), "PUT", "agent");
+
+        assertNotNull(commit.commitSha());
+        assertEquals(0, serverErrorResponses, "both failures were answered and asked again");
+    }
+
+    @Test
+    public void testRequestGitHubKeepsFailingToServeFailsWhenRetriesAreExhausted()
+    {
+        gitHubClient.putFile("graphs/doc.nt", "v1".getBytes(StandardCharsets.UTF_8), "PUT", "agent");
+        received.clear();
+        serverErrorResponses = 100;
+
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> gitHubClient.getFileAtCommit("graphs/doc.nt", "commit-2"));
+
+        assertTrue(ex.getMessage().contains("failed with status 500"), ex.getMessage());
+        assertEquals(1 + GitHubClient.MAX_SERVER_ERROR_RETRIES, received.size(), "the request, then a bounded number of retries");
     }
 
     @Test

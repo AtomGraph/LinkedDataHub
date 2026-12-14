@@ -4679,6 +4679,10 @@ html[data-tweak-block-edges="flow"] .ldh-block:has(.ldh-edit-form) {
 .ldh-chat-answer > * + * { margin-top: var(--sp-2); }
 .ldh-chat-answer ul, .ldh-chat-answer ol { padding-left: var(--sp-5); }
 .ldh-chat-answer code { font-family: var(--font-mono); font-size: 0.9em; }
+/* a number or a date the service did not find in the plan's result: underlined, not filled, so it reads as a doubt
+   about the value and not as emphasis; the line under the answer says what the underline means */
+.ldh-chat-answer mark { background: none; color: inherit; text-decoration: underline wavy; text-decoration-color: var(--fg-muted); text-underline-offset: 3px; }
+.ldh-chat-answer > .ldh-chat-answer-note { font-size: var(--fs-sm); color: var(--fg-muted); }
 /* the trace: the steps under a disclosure whose summary is their count and the plan's time - open while the plan is
    being read or run, folded once the answer has been written. No marker; the meta line is the control */
 details.ldh-chat-trace > summary { font-family: var(--font-mono); font-size: 10px; letter-spacing: var(--tracking-wide); text-transform: uppercase; color: var(--fg-muted); cursor: pointer; list-style: none; }

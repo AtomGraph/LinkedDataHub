@@ -1,5 +1,20 @@
 ## [Unreleased]
+### Migration
+- Every OAuth login made before the upgrade ends with it: an ID token now authenticates only while the session its login started is in force, and those logins started none. Agents log in again; nothing is to be configured. A deployment with its own compose file may add `OIDC_SESSION_MAX_AGE` (seconds; a week by default)
+- A stylesheet or script of a deployment that read the `LinkedDataHub.id_token` cookie, or the `#id_token=` fragment a login returned with, no longer can: the cookie is `HttpOnly` and the fragment is gone
+- A deployment whose queries name another deployment's SPARQL endpoint with `SERVICE` and are to be answered there, or over its own non-public documents, for the agent who asks lists that endpoint in `SERVICE_TRUSTED_ENDPOINTS` (comma-separated, on the `linkeddatahub` service); a deployment with its own compose file adds the variable. Without it such a query is answered as an anonymous agent's
+- A deployment with its own compose file mounts `config/fuseki/config.ttl` into the `class-stats` service (`/fuseki/config.ttl`), as `docker-compose.yml` does; without it the service counts every folder under `fuseki/` that holds a `DB2`, as before
+
+### Security
+- An OAuth login is a session that ends. A login starts a session, kept on the server by the digest of its ID token, and a token authenticates only while its session is in force: until the agent logs out (a `Log out` item in the account menu, a `POST` to `oauth2/logout` on any dataspace) or the session is older than `OIDC_SESSION_MAX_AGE` (a week by default). An expired token of any age was refreshed with the refresh token stored for its subject, so a copy of a token authenticated for as long as that subject kept logging in, and the platform had no logout
+- The ID token cookie is set by the server, `HttpOnly`, `Secure` and `SameSite=Lax`, for the origin the browser returns to: a login returns with a one-time code (`ldh-session`, redeemable once within a minute) that this origin redeems for the cookie, where it returned with the token in the URL fragment for the page's script to store in a cookie any script could read. A link carrying a token in its fragment no longer logs a browser in
+- A query is answered with its asker's access only when every `SERVICE` target it names is trusted with what the deployment's agents may read: a dataspace or a mount of the deployment, or an endpoint listed in `SERVICE_TRUSTED_ENDPOINTS`. A query naming any other target is answered as an anonymous agent's: over the documents everyone may read, with no target told who asked. The store sends a `SERVICE` the values of what precedes it, and a query runs for whoever opens the document it is in, so a query's author could have what its openers may read, in that dataspace or in any that admits them, sent to an endpoint of their choosing. Found by the federation model, `formal/federation/`
+- An OAuth login checks the ID token's `nonce`: the authorize redirect keeps the nonce it sends the provider in a `LinkedDataHub.nonce` cookie (`HttpOnly`, `Secure`, `SameSite=Lax`), and the callback accepts only a token that carries it, answers `400` to any other, and removes the cookie. The nonce was sent and compared with nothing, so the callback accepted a token issued for another authorization request. Found by the authentication model, `formal/auth/`
+
 ### Added
+- The Assistant shows which values of an answer the plan service could not find in the plan's result: a number or a date the service wrapped in `mark` is underlined, and a line under the answer says what the underline means. The mark is stored with the answer and drawn again from the store. The answers request now names the execution (`execution`, the `wa:id` of the result) when the service states it, so a service that supports it reads the whole result it holds where the rows sent are the first 60; a service that does not ignores the field
+- `class-stats.sh <dataset dir>…` in the `atomgraph/linkeddatahub-fuseki` image counts the given datasets only, wherever they are, and fails when a count does: a store bulk-loaded beside the live one is counted before it is swapped in, so `fuseki` does not wait for the `class-stats` service to count it. On a 13 GB store that wait was 6 minutes of downtime at every swap
+- A versioned document links its latest Memento, `rel="last memento"` with its `datetime` (RFC 7089 §2.2.4), and a Memento the one before it, `rel="prev memento"`. No latest Memento is linked while a commit of the document is pending or after it failed; when a commit ends, the document is purged from the frontend cache so the next response links it
 - A package stylesheet is checked against the package contract when the platform copies it, and each breach is logged with its line; nothing is refused yet (`PackageContract`, `PACKAGE-CONTRACT.md`)
 - The contract: templates only in the open modes, names in the package's own namespace, no globals or imports, no `ixsl:` at all, no I/O, no run-time code, no literal ids, `xsl:next-match` in collecting modes
 - The contract's `markup` rule: a package stylesheet writes no element or attribute the page runs, computes no element or attribute name, and neither parses nodes from a string nor copies them from the data
@@ -20,6 +35,9 @@
 - The messaging package (`tests/packages/messaging`): Accept messages (an advertised `ldp:inbox` and an `acl:Append` grant on it), Send message and Reply, delivered by copy through the proxy
 
 ### Changed
+- The `class-stats` service counts the datasets `fuseki` serves, those `config.ttl` declares and those the admin API created, where it counted every folder under `fuseki/`: a previous store kept beside the live one for a rollback is no longer counted while `fuseki` waits
+- The TimeGate tells a failed commit from a pending one: `503` with `Retry-After` while the commit is on its way, `500` with the reason in plain text and no `Retry-After` once it failed, until the next write is committed
+- The namespace ontology seeded for a new dataspace no longer carries `owl:versionInfo "1.0-SNAPSHOT"`, which nothing maintained
 - `ldh:ContentColumn` collects: every package's column for a document is placed, and a rule in it ends with `xsl:next-match`
 - `ldh:TreeChildrenLoad` returns the predicates that link a node to its children; the platform builds and runs the query
 - The drawer's document tree descends and activates through the generic tree operations
@@ -33,8 +51,10 @@
 - Confirming an action applies the dry run the dialog showed, where it evaluated the plan again: the document written is the one listed, and a document changed since refuses its write
 
 ### Fixed
+- The `class-stats` service runs its script and SPARQL update from the `atomgraph/linkeddatahub-fuseki` image; `docker-compose.yml` no longer mounts `platform/class-stats.sh` and `platform/class-stats.ru`, so a deployment with its own compose file drops its copies and pins that image for `class-stats`
 - A typed resource saved in its inline form is drawn again with its property views and, where the dataspace has an executor, its actions menu: the redraw took the row's jobs as one at most, failed on the second the actions menu brought, and drew the row a second time into the element it had replaced. An object block naming such a resource starts both too, where it started neither
 - The query block's View tab renders its results: the view it builds outside the page was started without the block and results container it belongs to, which the walk that starts it dropped
+
 
 ## [6.7.0] - 2026-12-04
 ### Migration

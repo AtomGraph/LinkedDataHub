@@ -105,6 +105,8 @@ A document in a versioned application serves the three [RFC 7089](https://datatr
 
 The TimeMap is described with PROV-O (`prov:Entity` mementos, `prov:specializationOf` the original, `prov:generatedAtTime`, `prov:wasRevisionOf`). `application/link-format` is served only for `?timemap`; asking for it anywhere else answers `406`.
 
+A versioned document's own response links its latest Memento, `Link: <doc?version=<sha>>; rel="last memento"; datetime="…"`, and a Memento links the one before it with `rel="prev memento"` (the first Memento has none). A version is made by a commit after the write's response: while it is on its way the document links no latest Memento and is sent `Cache-Control: no-store`, and its TimeGate answers `503` with `Retry-After`. When the commit failed, the document links none either, and the TimeGate answers `500` with the reason and no `Retry-After`: no version holds the current state until the next write is committed. `/ns` is not a document and has no versions: `?version`, `?timemap` and `?timegate` on it answer `404`.
+
 ## Endpoints beyond documents
 
 | Path | Method | Access | Purpose |

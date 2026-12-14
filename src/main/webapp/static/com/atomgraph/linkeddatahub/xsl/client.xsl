@@ -216,19 +216,7 @@ WHERE
         <!-- create the RDFa editor state container (editor chrome initializes lazily, on the first editable region) -->
         <xsl:call-template name="rdfae:init-state"/>
 
-        <!-- handle OAuth ID token from URL fragment. ixsl:location() is window.location.toString(), so the
-             fragment arrives with the rest of the URL and the leading '#' is the separator, not part of it -->
-        <xsl:variable name="fragment" select="substring-after(ixsl:location(), '#')" as="xs:string"/>
-        <xsl:choose>
-            <xsl:when test="starts-with($fragment, 'id_token=')">
-                <xsl:variable name="id-token" select="substring-after($fragment, 'id_token=')" as="xs:string"/>
-                <xsl:variable name="href" select="xs:anyURI(substring-before(ixsl:location(), '#'))" as="xs:anyURI"/>
-                <!-- set cookie with id_token -->
-                <ixsl:set-property name="cookie" select="concat('LinkedDataHub.id_token=', $id-token, '; path=/; secure')" object="ixsl:page()"/>
-                <!-- do a full page refresh to reload with authenticated context -->
-                <xsl:sequence select="ixsl:call(ixsl:get(ixsl:window(), 'location'), 'replace', [ $href ])"/>
-            </xsl:when>
-            <xsl:otherwise>
+        <!-- an OAuth login's ID token is no business of the page: the server sets it as a cookie scripts cannot read -->
                 <!-- only show first time message for authenticated agents -->
                 <xsl:if test="$acl:agent and not(contains(ixsl:get(ixsl:page(), 'cookie'), 'LinkedDataHub.first-time-message'))">
                     <xsl:for-each select="ixsl:page()//body">
@@ -261,8 +249,6 @@ WHERE
                     <!-- this is the only flow where a server-rendered document body is already in the DOM, so stamp it here rather than have the shared response handler infer it from page state. Not for proxied URIs: ProxyRequestFilter bypasses rendering and returns the local shell, so no body for the external resource was rendered -->
                     <xsl:with-param name="server-rendered" select="not(ac:uri())"/>
                 </xsl:call-template>
-            </xsl:otherwise>
-        </xsl:choose>
     </xsl:template>
 
     <!-- TEMPLATES -->

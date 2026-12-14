@@ -78,7 +78,9 @@ the model.
 
 Of `DocumentHierarchyGraphStoreImpl` the model takes the staging and commit of files alone. What `patch()` checks of
 a document's graph (its types, containment and ownership) is `formal/http`'s, and a change there leaves this model as
-it stands: the document-only type rule of `patch()` is one such change.
+it stands: the document-only type rule of `patch()` is one such change. So is what `get()` answers for a version
+(`?version`, `?timemap`, `?timegate`), which is `formal/http`'s `Memento.lean`: a TimeGate after a failed commit
+answering `500` changes no staged or committed file.
 
 The decision `uploadReadable` transcribes moved from `AuthorizationFilter` into `Authorizer` when the SPARQL endpoint
 started answering from the graphs an agent may read (#570), unchanged: the ACL query never read the `$this` binding

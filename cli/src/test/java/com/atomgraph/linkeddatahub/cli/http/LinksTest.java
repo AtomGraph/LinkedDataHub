@@ -64,6 +64,16 @@ public class LinksTest
     }
 
     @Test
+    public void quotedDatetimeWithCommaIsNotSplit()
+    {
+        // RFC 7089 2.2.4: a memento link carries an RFC 1123 datetime, which contains a comma
+        String header = "<https://localhost:4443/d/?version=abc>; rel=\"last memento\"; datetime=\"Fri, 11 Dec 2026 13:21:41 GMT\", " +
+            "<https://localhost:4443/d/?timegate>; rel=\"timegate\"";
+        assertEquals(List.of(URI.create("https://localhost:4443/d/?timegate")), Links.targets(header, "timegate"));
+        assertEquals(List.of(URI.create("https://localhost:4443/d/?version=abc")), Links.targets(header, "memento"));
+    }
+
+    @Test
     public void unquotedAndMultipleRels()
     {
         assertEquals(List.of(URI.create("https://localhost:4443/tm")), Links.targets("<https://localhost:4443/tm>; rel=timemap", "timemap"));

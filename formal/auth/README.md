@@ -35,6 +35,7 @@ formal/auth/tracks-code.sh origin/develop
 | `LdhAuth/Theorems.lean` | What the WebID filter and the ID token filters guarantee, and two counterexamples |
 | `LdhAuth/Login.lean` | The OAuth callback's first login, and what it links an account to |
 | `LdhAuth/Gate.lean` | The server's answer with authentication in front of `LdhAcl.serveB`, and delegation as non-interference |
+| `LdhAuth/Enrolment.lean` | The delegation that signing up and the first login write into an agent's document, and which agent a first login makes the account's |
 | `LdhAuth/Proxy.lean` | The Linked Data proxy's outbound side: the credentials each hop carries, redirects, and the headers it forwards |
 | `Main.lean` | `ldh-auth`: the WebID filter over a request and WebID documents, for `tests/http/formal/` to replay against the server |
 
@@ -62,6 +63,9 @@ formal/auth/tracks-code.sh origin/develop
 - **ID tokens:**
   - **Trusted checks:** the two checks `JWTVerifier` makes are each provider's functions, and the model trusts what
     they check. `signed` covers the algorithm, the signature, the issuer and the audience. `verified` adds the dates.
+  - **Sessions (`Env.live`):** a login starts a session, named by the digest of its token. The cookie's token must be
+    that of a session in force: not logged out of, and not older than the limit (a week by default). Any other token
+    leaves the request anonymous, and is not refreshed.
   - **Expiry:** a signed token with `exp` is used as it is or, once expired, refreshed. A refresh needs a refresh
     token stored for the subject; without one, the filter answers `303`.
   - **The token in use must be verified.**
@@ -70,6 +74,9 @@ formal/auth/tracks-code.sh origin/develop
     subject (one made before accounts moved to root), and over the root admin dataset otherwise. The root is the
     admin dataspace holding the secretary's WebID; no other dataspace's admin dataset is read.
   - **The agent** is the `sioc:account_of` of the resource with the subject as `sioc:id`.
+- **The callback's nonce (`callback`, `nonceOk`):** the authorize redirect gives the browser a nonce in a cookie and
+  asks the provider to put it into the ID token. The callback accepts the token only when its `nonce` is the
+  cookie's, and writes nothing otherwise. The filters do not read the claim: a refreshed token carries none.
 - **The first login (`login`):**
   - A subject with no account, in the dataspace's admin dataset or the root's, gets an account of its own, in the
     root's. The dataspace's own admin dataset is only read.
@@ -100,19 +107,26 @@ formal/auth/tracks-code.sh origin/develop
 | `loadWebID`, `loadFromURI`, `fetchDoc`, `Cache` | `WebIDFilter.loadWebID`, `loadWebIDFromURI`, `webIDModelCache` |
 | `Delegates` | the `On-Behalf-Of` branch of `WebIDFilter.authenticate` |
 | `Provider.signed`, `Provider.verified` | `JWTVerifier.verifySignature`, `verify` |
+| `Env.live` | `Sessions.isLive`, `start` (the callback), `end` (`SessionFilter`, the logout path), `alias` (a refresh) |
 | `current` | `IDTokenFilterBase.authenticate`'s expiry branch, `refreshIDToken` |
 | `token`, `accountRows`, `describe`, `accountModel`, `accountAgent`, `TokenCache` | `IDTokenFilterBase.authenticate`, `userAccountQuery` (`web.xml`), `oidcModelCache` |
 | `accountModelOf`, `hasAccount`, `Env.root` | `IDTokenFilterBase.authenticate`'s cache miss, `getRootAgentService`, `Application.getRootAdminDataspace` |
 | `tokens` | `IDTokenFilterBase.filter`: the login and authorize URLs it skips |
+| `callback`, `nonceOk` | `LoginBase.get`, `isNonce`; the nonce and its cookie in `AuthorizeBase.get` |
 | `login`, `agentByMbox` | `LoginBase.get`, `isKnownSubject`, `userAccountExists`, `findAgentByEmail`, `getAgentService`, `agentQuery` (`web.xml`); the claims `getUserInfo` gives it (`google/Login`, `orcid/Login`) |
+| `loginAgent`, `enrolment` | `LoginBase.get`: the agent it links, and the `acl:delegates` it writes for a new agent and adds to an existing one's; `SignUp.post` writes the same for an agent with a certificate |
 | `Proxy.target`, `Proxy.delegate` | the `targets` function of `ProxyRequestFilter.filter`; `GraphStoreClient.delegate`, `WebIDDelegationFilter`, `IDTokenDelegationFilter` |
 | `Proxy.follow`, `Proxy.methods` | `RedirectingClient.invoke` |
 | `Proxy.forwarded` | `ProxyRequestFilter.FORWARDED_REQUEST_HEADERS` |
 | `AuthError.code` | `InvalidWebIDPublicKeyExceptionMapper`, `WebIDDelegationExceptionMapper`, `WebIDLoadingExceptionMapper`, `InternalURLExceptionMapper`, `TokenExpiredExceptionMapper` |
 
 The filters live in `server/filter/request/` and `server/filter/request/auth/`, the mappers in `server/mapper/auth/`,
-`JWTVerifier` in `server/util/` and `LoginBase` and the providers' `Login` in `resource/oauth2/`, all under
+`JWTVerifier` and `Sessions` in `server/util/`, `SessionFilter` in `server/filter/request/auth/` and `LoginBase` and the providers' `Login` in `resource/oauth2/`, all under
 `src/main/java/com/atomgraph/linkeddatahub/`.
+
+`LoginBase.get` queues a version commit of each document a login writes (the agent, its authorization, the account)
+on a versioned dataspace. The commit runs after the login has answered and records what the store already has, so it
+changes no login, account or delegation of this model, which stands.
 
 ## Results
 
@@ -129,14 +143,22 @@ Proven with no `sorry`, using only the axioms `propext` and `Quot.sound`:
 | `revocation_waits_for_cache` | A cached principal's document is the one read, whatever the document now says |
 | `auth_never_403` | Authentication answers `400`, `303` or `500`, never `403`: that status stays the decision's (`LdhAcl.decide_forbidden_iff`) |
 | `token_sound` | A token identity needs a signed token and, after any refresh, a verified one: the agent comes from the cached model for its issuer and subject, or from `userAccountQuery` over the dataspace's admin dataset or the root's |
+| `ended_session_anonymous` | The token of a session that was logged out of, is older than the limit, or that no login started establishes no agent, and is not refreshed |
+| `session_is_the_tokens` | A token that authenticates is that of a session in force: ending a session ends it for every copy of its token |
 | `accountAgent_sound` | On a cache miss, the agent is the `sioc:account_of` of a bound account, as any admin graph states it |
 | `legacy_account_first` | An account the dataspace made before accounts moved to root stands: the root's is not read |
 | `account_from_own_or_root` | On a cache miss, the agent is a `sioc:account_of` stated in the dataspace's admin dataset or the root's, never another dataspace's: no other dataspace's owner can point a subject's account at an agent of theirs |
 | `token_cache_per_dataspace` | A token is authenticated by its own dataspace's accounts and the root's: one used on another dataspace first leaves it anonymous where neither has an account for it |
 | `root_account_everywhere` | A root account authenticates the token on a dataspace with none of its own, as the root's agent; a dataspace's own account still wins there |
+| `nonce_binds_login` | The callback accepts a token only when its `nonce` is the nonce cookie's: one issued for this browser's own authorization request |
+| `nonce_needs_cookie`, `nonce_needs_claim` | Without the nonce cookie, or without the claim, no token logs in |
 | `unverified_email_ignored` | A first login whose provider has not verified the address it claims writes what a login with no address writes |
 | `verified_email_links` | A first login whose provider verified the address links the account to the root's agent with that `foaf:mbox` |
 | `legacy_subject_unchanged` | A first login of a subject the dataspace already has an account for writes nothing to root, so no second agent is made |
+| `login_links_loginAgent` | The account a first login writes is the account of `loginAgent`: the root's agent with the verified mailbox, else a new one, whatever the issuer |
+| `login_agent_local` | A first login's agent is the deployment's own: a new agent, or one its root admin dataset already gives that mailbox |
+| `enrolled_delegates` | A document that holds what enrolling an agent wrote says the secretary delegates it, with or without a key of the agent's |
+| `certificate_agent_linked_by_email` | An agent made with a certificate, with no account, is the agent of a first login at any issuer whose provider verified the agent's mailbox |
 | `serve_unauthenticated` | A request that fails authentication changes nothing |
 | `delegation_noninterference` | Two requests authenticated as the same agent get the same answer to every request, however the agent was established |
 | `delegation_needs_write` | A delegation is put in force by an authorized write of the principal's document |
@@ -153,7 +175,7 @@ Proven with no `sorry`, using only the axioms `propext` and `Quot.sound`:
 request's method would send a write's credentials on to the read a `303` turns it into, which is how the proxy behaved
 until each hop was given its own method.
 
-Two of these were counterexamples, proven of the code as it was, until the fix that turned each into the theorem it
+Three of these were counterexamples, proven of the code as it was, until the fix that turned each into the theorem it
 names:
 
 - `token_cache_crosses_dataspaces`, now `token_cache_per_dataspace`: the cache was keyed by the issuer and subject
@@ -165,8 +187,11 @@ names:
   `foaf:mbox` the provider's email claim named, whether or not the provider had verified it, and Google's claims did
   not even carry `email_verified`, a boolean that `getUserInfo` dropped. An unverified address is now no address: it
   links nothing, and it becomes no new agent's `foaf:mbox`, which a later verified login would link to.
+- `nonce_unchecked`, now `nonce_binds_login`: the authorize redirect sent the provider a nonce it kept nowhere, and
+  nothing read the token's claim, so the callback accepted a token issued for any authorization request. The nonce
+  is now kept in a cookie and the callback compares the claim with it.
 
-Neither is replayed by the HTTP tests: both take ID tokens a provider signed, and the suite has no provider.
+None is replayed by the HTTP tests: all take ID tokens a provider signed, and the suite has no provider.
 
 ## Delegation (roadmap step 5)
 
@@ -183,6 +208,15 @@ What they do not say is which caller the request names. Two things decide that:
   WebID its delegate (`delegation_needs_write`). That is the agent's owner and the admin role.
 
 Scoped `acl:delegates` would narrow the first. Neither is a property of this layer to fix.
+
+## Linking by email
+
+`certificate_agent_linked_by_email` is `verified_email_links` said of the case that matters most. The issuer is no
+input to `loginAgent`: a first login at any provider that verified an address is the login of the agent with that
+mailbox, however the agent was made and whatever it can do, the owner included. So whoever holds a mailbox at any
+configured provider holds its agent, and the weakest provider's check of an address is the one that counts. That is
+the design, not a fault of the code: linking only by issuer and subject would need another way for an agent to add a
+login to itself.
 
 ## Replaying the model against the server
 
@@ -224,8 +258,12 @@ The ID token path is not replayed. It needs a provider's signed tokens.
   with an error instead, the request is refused with `502`, or `504` on a read timeout, before any agent is found.
 - **What the token checks check:** the JWT's algorithm, signature, issuer, audience and dates. They are auth0's and
   the provider's, behind `Provider.signed` and `Provider.verified`.
-- **The nonce:** it is generated by the authorize redirect and never checked, by the callback or by the filters. In
-  the model it is a field of `Token` that no definition reads.
+- **How the token reaches the cookie, and how it leaves:** the callback hands the browser a one-time code, which the
+  origin it returns to redeems for an `HttpOnly` cookie, and a `POST` to the logout path ends the session of the
+  cookie's token (`SessionFilter`). The model has their effect on `live` only, and takes the cookie as the request
+  carries it. Both answer with a redirect before the chain runs.
+- **A refreshed token as its session's.** The token a refresh returns is in force with the session it was refreshed
+  in, for the requests the platform sends on for the agent. The model checks the cookie's token only.
 - **Expiry of the caches:** a day for WebID documents (`webIDCacheExpiration`), and the token's lifetime for
   accounts. The model takes each cache as it is when the request arrives.
 - **Order:**
@@ -235,8 +273,8 @@ The ID token path is not replayed. It needs a provider's signed tokens.
     The model takes a list.
 - **Literal matching:** `webIDQuery` matches the key's literals by value in Jena's in-memory graph. The model matches
   them as terms, and the replay sends the key as `WebIDFilter` writes it.
-- **Writes other than the account:** the agent document, the authorization and the `acl:delegates` the first login
-  writes. `login` models only the triples the token path reads.
+- **Writes other than the account and the delegation:** the rest of the agent document and the authorization the
+  first login writes. `login` models the triples the token path reads, and `enrolment` the one the WebID filter reads.
 - **The read-allowed dataspace shortcut, and what the proxy is allowed to do:** both are past authentication, and the
   ACL model's. `Proxy.lean` covers only what the proxy sends.
 - **The proxy's responses:** which body is re-serialized and which relayed, and the headers it returns, among them the

@@ -12,7 +12,9 @@ refused it. Each dataspace decides its own access; what was missing is the askin
 ## How
 
 1. **The platform marks the call** (`ServiceTargets`, `ServiceDelegation` in the platform). Before the query goes to
-   the store, every `https` `SERVICE` IRI gets three parameters: `ldh-on-behalf-of` (the agent's WebID),
+   the store, and only if every `SERVICE` target it names is trusted with what the deployment's agents may read (a
+   dataspace or a mount of the deployment, or an endpoint listed in `SERVICE_TRUSTED_ENDPOINTS`; any other query is
+   answered as an anonymous agent's, and nothing is marked), every `https` `SERVICE` IRI gets three parameters: `ldh-on-behalf-of` (the agent's WebID),
    `ldh-expires` (seconds since the epoch, five minutes on) and `ldh-signature` (base64url `SHA256withRSA` with the
    secretary's private key over `target \n agent \n expires`). Any marker a query author wrote is removed first.
 2. **The store delegates the call** (this module). `DelegatingServiceExecutor` sits in Jena's `SERVICE` chain. For a
@@ -29,6 +31,10 @@ refused it. Each dataspace decides its own access; what was missing is the askin
    own name, trusting the deployment's server certificate, as the platform reaches its own origins; any other target is
    reached as named, through the JVM's proxy (the egress proxy).
 
+   nginx rate limits a client's queries, and a join is a call per solution, all from the store's one address. So a call
+   to the deployment's own origins carries the proxy's secret in `Rate-Limit-Exempt`, as the platform's requests to
+   itself do: the query it belongs to was limited when it arrived. The secret is sent to nginx and to no other target.
+
 The signature is what lets the store trust a marker: anything that can send the store a query could write the
 parameters, but only the platform holds the secretary's key. The store holds the key too, to answer the target's
 certificate request - as the `web-algebra` service already does to act for users.
@@ -42,6 +48,7 @@ certificate request - as the `web-algebra` service already does to act for users
 | `LDH_DELEGATION_TRUSTSTORE` | the deployment's server certificate, PEM (`ssl/server/server.crt`) |
 | `LDH_DELEGATION_HOST` | the deployment's host; it and its subdomains are its own origins |
 | `LDH_DELEGATION_PROXY_HOST`, `LDH_DELEGATION_PROXY_PORT` | nginx's client-certificate listener (`nginx`, `9443`) |
+| `LDH_DELEGATION_PROXY_SECRET` | the deployment's `PROXY_SECRET`, sent to that listener in `Rate-Limit-Exempt` with calls to the own origins; optional |
 
 The keystore is read at the first marked call: the platform makes it and starts after the store. Without
 `LDH_DELEGATION_KEYSTORE` the module drops every marker before the call, so a marked query never sends the agent's

@@ -246,8 +246,10 @@ exclude-result-prefixes="#all"
          service keeps it to paragraphs, lists, emphasis, code and links to what the plan returned, and the client keeps
          it to the same again rather than trust the service. An element outside them is unwrapped to its content, one
          whose content is not text goes whole, an element left with no text goes, and a link keeps only an http(s) href.
-         What is left serializes as canonical XML, which is how it is stored (ldh:answer is an rdf:XMLLiteral) -->
-    <xsl:template match="xhtml:p | xhtml:ul | xhtml:ol | xhtml:li | xhtml:strong | xhtml:em | xhtml:code" mode="ldh:ChatAnswer">
+         What is left serializes as canonical XML, which is how it is stored (ldh:answer is an rdf:XMLLiteral).
+         A mark is the service's, not the model's: it wraps a number or a date of the answer that the service looked up
+         in the plan's result and did not find there, and it is kept and stored with the answer -->
+    <xsl:template match="xhtml:p | xhtml:ul | xhtml:ol | xhtml:li | xhtml:strong | xhtml:em | xhtml:code | xhtml:mark" mode="ldh:ChatAnswer">
         <xsl:if test="normalize-space()">
             <xsl:element name="{local-name()}" namespace="http://www.w3.org/1999/xhtml">
                 <xsl:apply-templates mode="#current"/>
@@ -273,7 +275,9 @@ exclude-result-prefixes="#all"
         <xsl:copy/>
     </xsl:template>
 
-    <!-- the answer as the card shows it: its kept content, in a paragraph when none of it is a paragraph or a list -->
+    <!-- the answer as the card shows it: its kept content, in a paragraph when none of it is a paragraph or a list.
+         An answer with a marked value ends with a line that says what the marking means; the line is the card's, drawn
+         each time from the marks, and is not part of the answer that is stored -->
     <xsl:function name="ldh:chat-answer-block" as="element()?">
         <xsl:param name="answer" as="element()?"/>
         <xsl:variable name="content" as="node()*">
@@ -292,6 +296,11 @@ exclude-result-prefixes="#all"
                         </p>
                     </xsl:otherwise>
                 </xsl:choose>
+                <xsl:if test="exists($content/descendant-or-self::xhtml:mark)">
+                    <p class="ldh-chat-answer-note">
+                        <xsl:apply-templates select="key('resources', 'chat-values-unmatched', ldh:translations())" mode="ac:label"/>
+                    </p>
+                </xsl:if>
             </div>
         </xsl:if>
     </xsl:function>
@@ -601,7 +610,7 @@ exclude-result-prefixes="#all"
                         <xsl:for-each select="$answer">
                             <xsl:variable name="literal" as="element()">
                                 <xsl:element name="div" namespace="http://www.w3.org/1999/xhtml">
-                                    <xsl:apply-templates select="node()" mode="ldh:ChatAnswer"/>
+                                    <xsl:apply-templates select="node()[not(self::*[contains-token(@class, 'ldh-chat-answer-note')])]" mode="ldh:ChatAnswer"/>
                                 </xsl:element>
                             </xsl:variable>
                             <ldh:answer rdf:datatype="&rdf;XMLLiteral">
@@ -781,11 +790,12 @@ exclude-result-prefixes="#all"
 
         <!-- where the reader is: the document in the address bar, its dataspace's endpoint, the dataspace's ontology and the
              dataspace context (every dataspace of the deployment, for a question that spans them), the context a plan against
-             this instance needs. Read now rather than stamped at render, since navigation moves them -->
-        <xsl:variable name="ontology" select="if (exists(lds:ontology())) then map{ 'ontology': string(lds:ontology()) } else map{}" as="map(xs:string, xs:string)"/>
-        <xsl:variable name="body" select="serialize(map:merge((map{ 'question': $question, 'document': string(ac:absolute-path(ldh:request-uri())), 'endpoint': string(sd:endpoint()), 'context': string(resolve-uri('context', lds:base())), 'history': $history }, $ontology)), map{ 'method': 'json' })" as="xs:string"/>
-        <xsl:variable name="request" select="map{ 'method': 'POST', 'href': ldh:webalgebra-href('webalgebra/plans'), 'media-type': 'application/json', 'body': $body, 'headers': map{ 'Accept': 'application/xml' } }" as="map(*)"/>
-        <xsl:variable name="context" select="map{ 'request': $request, 'card': id($card-id, ixsl:page()), 'form': $form, 'chat': $chat, 'doc-uri': xs:anyURI($chat/@data-doc), 'question': $question }" as="map(*)"/>
+             this instance needs. Read now rather than stamped at render, since navigation moves them - all but the ontology,
+             which the page learns from the document it fetches after it has drawn: the request gets it, and its body, when
+             it is sent (ldh:chat-plan), which waits for that document -->
+        <xsl:variable name="ask" select="map{ 'question': $question, 'document': string(ac:absolute-path(ldh:request-uri())), 'endpoint': string(sd:endpoint()), 'context': string(resolve-uri('context', lds:base())), 'history': $history }" as="map(*)"/>
+        <xsl:variable name="request" select="map{ 'method': 'POST', 'href': ldh:webalgebra-href('webalgebra/plans'), 'media-type': 'application/json', 'headers': map{ 'Accept': 'application/xml' } }" as="map(*)"/>
+        <xsl:variable name="context" select="map{ 'request': $request, 'ask': $ask, 'card': id($card-id, ixsl:page()), 'form': $form, 'chat': $chat, 'doc-uri': xs:anyURI($chat/@data-doc), 'question': $question }" as="map(*)"/>
 
         <xsl:choose>
             <xsl:when test="$chat/@data-ephemeral">
@@ -797,17 +807,44 @@ exclude-result-prefixes="#all"
         </xsl:choose>
     </xsl:template>
 
-    <!-- the question to the plan service; the reply becomes the card's plan -->
+    <!-- the question to the plan service; the reply becomes the card's plan. A question can be typed before the page has
+         read its own document, and the response to that read is what names the dataspace's ontology: a plan asked for
+         without it is written as for an endpoint nobody knows, and finds nothing. So the question waits for the document -->
     <xsl:function name="ldh:chat-plan" as="item()*" ixsl:updating="yes">
         <xsl:param name="context" as="map(*)"/>
 
-        <ixsl:promise select="
-          ixsl:http-request($context('request'))
-            => ixsl:then(ldh:rethread-response($context, ?))
-            => ixsl:then(ldh:handle-response#1)
-            => ixsl:then(ldh:plan-response#1) =>
-            ixsl:finally(ldh:reset-cursor#0)
-        " on-failure="ldh:chat-failure($context, 'plan-not-generated', ?)"/>
+        <ixsl:promise select="ldh:chat-plan-request($context, 0, ())" on-failure="ldh:chat-failure($context, 'plan-not-generated', ?)"/>
+    </xsl:function>
+
+    <!-- sends the question once the document has been read (ldh:rdf-document-response sets the ontology then, to nothing
+         when the document advertised none), looking again every 100 ms and for ten seconds at most: a document that
+         never arrives does not hold a question back for good -->
+    <xsl:function name="ldh:chat-plan-request" as="item()*" ixsl:updating="yes">
+        <xsl:param name="context" as="map(*)"/>
+        <xsl:param name="waited" as="xs:integer"/>
+        <xsl:param name="sleep-result" as="item()?"/>
+
+        <xsl:choose>
+            <xsl:when test="ixsl:contains(ixsl:window(), 'LinkedDataHub.ontology') or $waited ge 100">
+                <xsl:variable name="ontology" select="if (exists(lds:ontology())) then map{ 'ontology': string(lds:ontology()) } else map{}" as="map(xs:string, xs:string)"/>
+                <xsl:variable name="request" select="map:put($context('request'), 'body', serialize(map:merge(($context('ask'), $ontology)), map{ 'method': 'json' }))" as="map(*)"/>
+                <xsl:variable name="context" select="map:put($context, 'request', $request)" as="map(*)"/>
+
+                <xsl:sequence select="
+                  ixsl:http-request($context('request'))
+                    => ixsl:then(ldh:rethread-response($context, ?))
+                    => ixsl:then(ldh:handle-response#1)
+                    => ixsl:then(ldh:plan-response#1) =>
+                    ixsl:finally(ldh:reset-cursor#0)
+                "/>
+            </xsl:when>
+            <xsl:otherwise>
+                <xsl:sequence select="
+                  ixsl:sleep(100)
+                    => ixsl:then(ldh:chat-plan-request($context, $waited + 1, ?))
+                "/>
+            </xsl:otherwise>
+        </xsl:choose>
     </xsl:function>
 
     <!-- one earlier turn as the plan service hears it: the question, the operation that ran, what came of it -->
@@ -1532,8 +1569,11 @@ exclude-result-prefixes="#all"
           for $resource in ($result/self::rdf:RDF)[1]/rdf:Description[@rdf:about][position() le $cap] return map{ 'resource':
             map:merge((map{ 'value': string($resource/@rdf:about) }, for $label in (if (exists($object-metadata)) then ac:object-label($resource/@rdf:about, $object-metadata) else ()) return map{ 'label': $label })) }
         }"/>
+        <!-- the execution's id, when the service states it with the result: the service then reads the whole result it
+             still holds, counts it and checks the answer against all of it, where the rows sent here are a sample -->
         <xsl:variable name="body" as="map(*)" select="map:merge((
           map{ 'question': string($card/@data-question) },
+          for $id in $execution/wa:id[normalize-space()] return map{ 'execution': string($id) },
           for $summary in $plan/wa:summary[normalize-space()] return map{ 'summary': normalize-space($summary) },
           map{ 'steps': array { for $step in $execution/wa:steps/wa:step return map{ 'operation': string($step/@operation), 'outcome': string($step/@outcome), 'elapsed': string($step/@elapsed) } } },
           map{ 'written': array { for $uri in $execution/wa:written/wa:document/@uri return string($uri) } },
