@@ -398,6 +398,9 @@
                     <warName>${build.warName}</warName>
                     <webappDirectory>${project.build.directory}/${build.warName}</webappDirectory>
                     <failOnMissingWebXml>true</failOnMissingWebXml>
+                    <!-- the classes as a jar beside the WAR (-classes), for aws/ to compile against once this build is
+                         installed; a release does not build the WAR, so it does not publish this jar either -->
+                    <attachClasses>true</attachClasses>
                     <!-- the agent guide is served at /AGENTS.md on every dataspace origin (web.xml maps it to the
                          default servlet), so a query-writing client can read how the endpoint is laid out; one file,
                          kept at the repository root where agents expect it, and shipped from there -->

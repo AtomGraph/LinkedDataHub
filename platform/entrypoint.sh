@@ -905,6 +905,12 @@ for app in "${apps[@]}"; do
             namespace_ontology_dataset_path="/var/linkeddatahub/datasets/${app_folder}/namespace-ontology.trig"
             mkdir -p "$(dirname "$namespace_ontology_dataset_path")"
             export end_user_origin
+            # with the AWS extension on, the namespace imports its ontology, so Neptune services can be created in it
+            if [ "$ENABLE_AWS" = "true" ]; then
+                export namespace_ontology_imports=", <https://w3id.org/atomgraph/linkeddatahub/aws#>"
+            else
+                export namespace_ontology_imports=""
+            fi
             envsubst < namespace-ontology.trig.template > "$namespace_ontology_dataset_path"
 
             trig --base="${app_origin}/" --output=nq "$namespace_ontology_dataset_path" > "/var/linkeddatahub/based-datasets/${app_folder}/namespace-ontology.nq"
@@ -1255,6 +1261,12 @@ if [ -f "/run/secrets/google_client_secret" ]; then
     GOOGLE_CLIENT_SECRET_PARAM="--stringparam google:clientSecret '$GOOGLE_CLIENT_SECRET' "
 fi
 
+# the AWS extension (aws/) is in every image and off unless enabled: on, Neptune services (aws:NeptuneService) are
+# recognized and their requests signed with the credentials of the AWS environment
+if [ -n "$ENABLE_AWS" ]; then
+    ENABLE_AWS_PARAM="--stringparam aws:enabled '$ENABLE_AWS' "
+fi
+
 if [ -f "/run/secrets/orcid_client_id" ]; then
     ORCID_CLIENT_ID=$(cat /run/secrets/orcid_client_id)
     ORCID_CLIENT_ID_PARAM="--stringparam orcid:clientID '$ORCID_CLIENT_ID' "
@@ -1316,6 +1328,7 @@ transform="xsltproc \
   $MAIL_PASSWORD_PARAM \
   $GOOGLE_CLIENT_ID_PARAM \
   $GOOGLE_CLIENT_SECRET_PARAM \
+  $ENABLE_AWS_PARAM \
   $ORCID_CLIENT_ID_PARAM \
   $ORCID_CLIENT_SECRET_PARAM \
   $ORCID_ISSUER_PARAM \
