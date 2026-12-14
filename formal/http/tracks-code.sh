@@ -21,6 +21,7 @@ sources=(
   src/main/java/com/atomgraph/linkeddatahub/server/util/EntityTags.java
   src/main/java/com/atomgraph/linkeddatahub/server/util/GraphVersioningService.java
   src/main/java/com/atomgraph/linkeddatahub/server/filter/response/VersioningFilter.java
+  src/main/java/com/atomgraph/linkeddatahub/server/filter/response/ResponseHeadersFilter.java
   src/main/java/com/atomgraph/linkeddatahub/client/GitHubClient.java
 )
 # web.xml is transcribed query by query: only these context params count

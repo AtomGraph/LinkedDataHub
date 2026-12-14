@@ -53,7 +53,10 @@ import javax.net.ssl.X509TrustManager;
  *       from inside the network, so the call goes to the internal proxy (nginx's client-certificate listener) with the
  *       original <code>Host</code>, and the proxy's certificate is checked against the deployment's own server
  *       certificate rather than by name, as the platform's client does
- *       (<code>ClientUriRewriteFilter</code>, <code>NoopHostnameVerifier</code>); no egress proxy;</li>
+ *       (<code>ClientUriRewriteFilter</code>, <code>NoopHostnameVerifier</code>); no egress proxy. The proxy rate
+ *       limits its clients, and a join is a call per solution, so these calls carry the proxy's secret in
+ *       <code>Rate-Limit-Exempt</code>, as the platform's requests to its own origins do: the query they belong to
+ *       was limited when it arrived. The secret goes to the internal proxy and nowhere else;</li>
  *   <li><b>anywhere else</b> - the target as named, through the JVM's proxy (the egress proxy), with the JDK's trust
  *       and name checks.</li>
  * </ul>
@@ -70,6 +73,9 @@ public class Routes
     /** How long whether an origin asks for a certificate is remembered */
     public static final Duration PROBE_TTL = Duration.ofMinutes(10);
 
+    /** The header that carries the proxy's secret to the internal proxy, which then does not rate limit the call */
+    public static final String RATE_LIMIT_EXEMPT = "Rate-Limit-Exempt";
+
     /**
      * Where a call goes and how.
      *
@@ -80,7 +86,7 @@ public class Routes
     public record Route(URI url, String host, boolean own) { }
 
     private final String deploymentHost;
-    private final String proxyHost;
+    private final String proxyHost, proxySecret;
     private final int proxyPort;
     private final HttpClient ownClient, remoteClient;
     private final TrustManager[] ownTrust, remoteTrust;
@@ -89,7 +95,7 @@ public class Routes
     private record Probed(boolean asks, long at) { }
 
     /**
-     * Constructs the routes.
+     * Constructs the routes, without a proxy secret.
      *
      * @param deploymentHost the platform's host, whose subdomains are its dataspaces (e.g. <code>localhost</code>)
      * @param proxyHost the internal proxy's host (e.g. <code>nginx</code>)
@@ -101,9 +107,27 @@ public class Routes
      */
     public Routes(String deploymentHost, String proxyHost, int proxyPort, KeyStore secretary, char[] secretaryPassword, X509Certificate server) throws GeneralSecurityException
     {
+        this(deploymentHost, proxyHost, proxyPort, null, secretary, secretaryPassword, server);
+    }
+
+    /**
+     * Constructs the routes.
+     *
+     * @param deploymentHost the platform's host, whose subdomains are its dataspaces (e.g. <code>localhost</code>)
+     * @param proxyHost the internal proxy's host (e.g. <code>nginx</code>)
+     * @param proxyPort the internal proxy's client-certificate port (e.g. <code>9443</code>)
+     * @param proxySecret the secret sent to the internal proxy with calls to this deployment's origins, or null to send none
+     * @param secretary the keystore holding the secretary's key and certificate
+     * @param secretaryPassword the keystore's password
+     * @param server the deployment's server certificate, trusted for its own origins
+     * @throws GeneralSecurityException if a key or certificate cannot be used
+     */
+    public Routes(String deploymentHost, String proxyHost, int proxyPort, String proxySecret, KeyStore secretary, char[] secretaryPassword, X509Certificate server) throws GeneralSecurityException
+    {
         this.deploymentHost = deploymentHost;
         this.proxyHost = proxyHost;
         this.proxyPort = proxyPort;
+        this.proxySecret = proxySecret;
 
         KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
         kmf.init(secretary, secretaryPassword);
@@ -153,6 +177,18 @@ public class Routes
     }
 
     /**
+     * Returns the secret a call on a route carries in {@link #RATE_LIMIT_EXEMPT}: the proxy's, on a route to this
+     * deployment, and none on any other.
+     *
+     * @param route the route
+     * @return the secret, or null to send none
+     */
+    public String rateLimitExemption(Route route)
+    {
+        return route.own() ? proxySecret : null;
+    }
+
+    /**
      * Returns whether the server on a route asks for a client certificate, by an anonymous handshake (a
      * <code>HEAD</code> with no certificate to give), remembered for {@link #PROBE_TTL} per origin.
      *
@@ -187,6 +223,7 @@ public class Routes
             HttpClient client = client(new KeyManager[] { new Asked(asked) }, route.own() ? ownTrust : remoteTrust, route.own(), HttpClient.Version.HTTP_1_1);
             HttpRequest.Builder request = HttpRequest.newBuilder(route.url()).method("HEAD", HttpRequest.BodyPublishers.noBody()).timeout(Duration.ofSeconds(10));
             if (route.host() != null) request.header("Host", route.host());
+            if (rateLimitExemption(route) != null) request.header(RATE_LIMIT_EXEMPT, rateLimitExemption(route));
             client.send(request.build(), HttpResponse.BodyHandlers.discarding());
         }
         catch (IOException | GeneralSecurityException ex)

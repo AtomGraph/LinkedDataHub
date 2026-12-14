@@ -31,8 +31,7 @@
         rdfs:label "Namespace" ;
         rdfs:comment "Namespace of the application" ;
         foaf:isPrimaryTopicOf <${end_user_origin}/ns> ;
-        owl:imports <https://w3id.org/atomgraph/linkeddatahub/default#> ;
-        owl:versionInfo "1.0-SNAPSHOT" .
+        owl:imports <https://w3id.org/atomgraph/linkeddatahub/default#> .
 }
 
 # public namespace authorization
