@@ -274,8 +274,23 @@ exclude-result-prefixes="#all"
                         </xsl:choose>
                     </xsl:for-each>
                 </xsl:when>
+                <!-- another origin that does not let this page read it (it sends no CORS headers) or cannot be reached, which
+                     js/fetch.js answers 502: what a browser embeds without reading it, an image. Linked to itself, so a value
+                     that is no image shows its URI, the alt text, as a link to it -->
+                <xsl:when test="?status = 502 and not(ldh:is-local($resource-uri))">
+                    <xsl:for-each select="$container">
+                        <xsl:result-document href="?." method="ixsl:replace-content">
+                            <div class="main ldh-block-body">
+                                <a href="{$resource-uri}"><img src="{$resource-uri}" alt="{$resource-uri}"/></a>
+                            </div>
+                        </xsl:result-document>
+                    </xsl:for-each>
+
+                    <xsl:sequence select="ldh:end-block-loading($context, ())[current-date() lt xs:date('2000-01-01')]"/>
+                    <xsl:sequence select="$context"/>
+                </xsl:when>
                 <xsl:when test="?status = 406">
-                    <!-- no RDF representation: ask what the value is instead (the proxy forwards the upstream Content-Type to a HEAD that accepts anything), so ldh:block-object-embed-response can embed an image as one -->
+                    <!-- no RDF representation: ask what the value is instead (the origin's Content-Type, to a HEAD that accepts anything), so ldh:block-object-embed-response can embed an image as one -->
                     <xsl:sequence select="map:put($context, 'embed-request', map{ 'method': 'HEAD', 'href': $context('request')?href, 'headers': map{ 'Accept': '*/*' } })"/>
                 </xsl:when>
                 <xsl:otherwise>

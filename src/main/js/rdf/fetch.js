@@ -1,0 +1,254 @@
+// Where the client's requests for documents on other origins go.
+//
+// The stylesheets address a document on another origin by ?uri= on the page's origin (ldh:href), which the server's
+// Linked Data proxy used to fetch, parse and answer as RDF/XML. The proxy is deprecated: this wraps window.fetch, which
+// Saxon-JS's ixsl:http-request and document() both call, and sends such a request to the document's own origin
+// instead, reading what comes back into the RDF/XML the stylesheets read (js/rdf.min.js, convert/rdf-xml.xsl,
+// GRDDL stylesheets). A request on a trusted origin, one of this deployment's dataspaces, goes with the browser's
+// credentials (the client certificate, the origin's own cookie), which ixsl:http-request cannot ask for itself
+// (SaxonJS feature #7073). A request on any other origin goes with none.
+//
+// Two kinds stay on the proxy, where it delegates the caller as no direct request can: a request on a trusted origin
+// from an ID token session, whose cookie belongs to the page's origin alone, and a write to another origin from an
+// authenticated agent, which the proxy delegates with the platform's certificate and On-Behalf-Of. A mapped URI (a
+// system ontology) is read from the server's copy under /static/ontologies/ (OntologyServlet), its URI without the
+// scheme. route() is the decision, and the formal model of the client transcribes it (formal/client/LdhClient/Fetch.lean).
+
+import { baseType, isReadable } from './types.js';
+
+const RDF_XML = 'application/rdf+xml';
+const SPARQL_RESULTS = [ 'application/sparql-results+xml', 'application/sparql-results+json', 'text/csv', 'text/tab-separated-values' ];
+// what a request for RDF/XML accepts from another origin, which may serve RDF in any syntax. At most 128 bytes, the
+// longest Accept that is a CORS-safelisted header: a longer one makes every such read a preflight, which many Linked Data
+// servers do not answer
+export const RDF_ACCEPT = 'application/rdf+xml, text/turtle;q=0.9, application/ld+json;q=0.8, application/n-triples;q=0.8, text/html;q=0.1';
+// the request headers sent to another origin: content negotiation, the body's type and the preconditions, as the proxy
+// forwarded; any other would need the origin to allow it in a preflight
+const FOREIGN_HEADERS = [ 'accept', 'accept-language', 'content-type', 'if-match', 'if-none-match', 'if-modified-since', 'if-unmodified-since' ];
+
+/** Whether a method only reads. */
+export function isRead(method) {
+  return [ 'GET', 'HEAD' ].includes(String(method || 'GET').toUpperCase());
+}
+
+/** A URI without its fragment, as ac:document-uri gives it. */
+export function documentUri(uri) {
+  const hash = uri.indexOf('#');
+  return hash === -1 ? uri : uri.substring(0, hash);
+}
+
+/** Where the server serves its copy of a mapped document: its URI without the scheme, under the ontologies path. */
+export function mappedLocation(config, document) {
+  return config.ontologies + document.replace(/^https?:\/\//, '');
+}
+
+/**
+ * Where a request goes.
+ *
+ * @param {string} url the request URL
+ * @param {string} method the request method
+ * @param {{origin: string, trusted: string[], mapped: string[], ontologies: string, auth: ('webid'|'id-token'|null)}} config
+ *   the page's origin, this deployment's dataspace origins, the mapped document URIs and where the server serves them,
+ *   and how the page's agent is authenticated
+ * @returns {{kind: 'pass'} | {kind: 'direct', target: string, credentials: ('include'|'omit'), trusted: boolean}}
+ */
+export function route(url, method, config) {
+  const pass = { kind: 'pass' };
+
+  let request;
+  try { request = new URL(url, config.origin + '/'); } catch { return pass; }
+  if (request.origin !== config.origin || !request.searchParams.has('uri')) return pass;
+
+  const target = request.searchParams.get('uri');
+  let parsed;
+  try { parsed = new URL(target); } catch { return pass; } // a relative or malformed ?uri= is the server's to answer
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return pass; // which it refuses with 400
+  if (parsed.origin === config.origin) return pass; // a document of the page's own origin
+  if (config.mapped.includes(documentUri(target))) // the server's copy, on the page's origin
+    return { kind: 'direct', target: mappedLocation(config, documentUri(target)), credentials: 'omit', trusted: true };
+
+  if (config.trusted.includes(parsed.origin)) {
+    if (config.auth === 'id-token') return pass; // the session cookie is the page's origin's alone
+    return { kind: 'direct', target, credentials: 'include', trusted: true };
+  }
+
+  if (!isRead(method) && config.auth) return pass; // the proxy delegates the agent to another origin's write
+  return { kind: 'direct', target, credentials: 'omit', trusted: false };
+}
+
+/** The media type a ?uri= request asks for: its accept parameter, which the server reads as the Accept header, or the header. */
+export function requestedAccept(url, headers) {
+  const param = new URL(url, 'http://localhost/').searchParams.get('accept');
+  return param || headers.get('accept') || '*/*';
+}
+
+/** Whether an Accept value accepts a media type. */
+export function accepts(accept, mediaType) {
+  const [ type, subtype ] = mediaType.split('/');
+  return accept.split(',').some(range => {
+    const [ value, ...params ] = range.trim().split(';');
+    if (params.some(p => /^\s*q\s*=\s*0(\.0*)?\s*$/.test(p))) return false;
+    const [ t, s ] = value.trim().toLowerCase().split('/');
+    return (t === '*' || t === type) && (s === '*' || s === subtype);
+  });
+}
+
+// what is loaded on first use: the RDF parsers, and the compiled stylesheets
+const loaded = new Map();
+
+function once(key, load) {
+  if (!loaded.has(key)) loaded.set(key, load().catch(error => { loaded.delete(key); throw error; }));
+  return loaded.get(key);
+}
+
+function script(src) {
+  return new Promise((resolve, reject) => {
+    const element = document.createElement('script');
+    element.src = src;
+    element.onload = resolve;
+    element.onerror = () => reject(new Error(`Could not load ${src}`));
+    document.head.appendChild(element);
+  });
+}
+
+const rdf = config => once('rdf', () => window.LDH_RDF ? Promise.resolve(window.LDH_RDF) : script(config.rdfBundle).then(() => window.LDH_RDF));
+// a compiled stylesheet, as the JavaScript object stylesheetInternal takes (SaxonJS.getResource's 'json' is an XPath map)
+const stylesheet = (config, location) => once(location, () => fetch(location).then(response => {
+  if (!response.ok) throw new Error(`Could not load ${location}: ${response.status}`);
+  return response.json();
+}));
+
+// a stylesheet's result: a named template's as a value, the initial template's as serialized XML
+async function transform(config, location, params, template) {
+  const result = await SaxonJS.transform({
+    stylesheetInternal: await stylesheet(config, location),
+    ...(template ? { initialTemplate: template } : {}),
+    stylesheetParams: params,
+    destination: template ? 'raw' : 'serialized'
+  }, 'async');
+  return result.principalResult;
+}
+
+// a body read into triples and written as RDF/XML in the shape of the server's
+async function toRdfXml(config, text, mediaType, base) {
+  const triples = await (await rdf(config)).parse(text, mediaType, base);
+  return transform(config, config.rdfXml, { triples: JSON.stringify(triples) });
+}
+
+// a response to the client, with the headers the origin let it read and the given body and type
+function respond(status, statusText, headers, body, mediaType) {
+  const out = new Headers(headers);
+  out.delete('content-length');
+  out.delete('content-encoding');
+  if (mediaType) out.set('content-type', mediaType);
+  return new Response(body, { status, statusText, headers: out });
+}
+
+const status = (code, text) => new Response(null, { status: code, statusText: text });
+
+// the RDF/XML a GRDDL stylesheet gleans from the JSON a URI's API serves, if one of them knows the URI
+async function grddl(config, fetch, target) {
+  for (const location of config.grddl) {
+    const jsonUri = await transform(config, location, { uri: target }, 'json-uri');
+    if (!jsonUri) continue;
+
+    const response = await fetch(jsonUri, { credentials: 'omit', headers: { Accept: 'application/json' } });
+    if (!response.ok) return status(502, 'Bad Gateway');
+    const gleaned = await transform(config, location, { json: await response.text(), 'request-uri': target });
+    return respond(200, 'OK', {}, await toRdfXml(config, gleaned, RDF_XML, target), RDF_XML);
+  }
+  return null;
+}
+
+/** The request sent to the document's own origin, and its response read as the stylesheets read the proxy's. */
+export async function direct(config, fetch, request, decision) {
+  const accept = requestedAccept(request.url, request.headers);
+  const wantsRdfXml = accepts(accept, RDF_XML);
+
+  if (!decision.trusted && request.method === 'GET' && wantsRdfXml) {
+    try {
+      const gleaned = await grddl(config, fetch, decision.target);
+      if (gleaned) return gleaned;
+    } catch (error) {
+      console.warn(`GRDDL failed for ${decision.target}, fetching it as it is`, error); // the document may still be RDF
+    }
+  }
+
+  const headers = new Headers();
+  for (const [ name, value ] of request.headers)
+    if (decision.trusted || FOREIGN_HEADERS.includes(name)) headers.set(name, value);
+  headers.set('accept', decision.trusted || !wantsRdfXml ? accept : RDF_ACCEPT);
+
+  let response;
+  try {
+    response = await fetch(decision.target, {
+      method: request.method,
+      headers,
+      body: isRead(request.method) ? undefined : await request.arrayBuffer(),
+      credentials: decision.credentials,
+      // no Referer, as the proxy forwarded none: an origin answers the request, not the page it came from (a form
+      // endpoint such as /clear redirects to its Referer, which would be across origins), and another origin learns
+      // nothing of the page
+      referrerPolicy: 'no-referrer',
+      redirect: 'follow',
+      signal: request.signal
+    });
+  } catch (error) {
+    if (request.signal && request.signal.aborted) throw error;
+    return status(502, 'Bad Gateway'); // the origin is unreachable, or does not let this one read it
+  }
+
+  // an error is relayed as it is: its body is a diagnostic, not the document
+  if (!response.ok || request.method === 'HEAD' || response.status === 204) return response;
+
+  const type = baseType(response.headers.get('content-type'));
+  // a document of this deployment is already the server's RDF/XML, and results are read as they are
+  if ((decision.trusted && type === RDF_XML) || SPARQL_RESULTS.includes(type) || !wantsRdfXml) return response;
+
+  if (isReadable(type)) {
+    try {
+      const body = await toRdfXml(config, await response.text(), type, response.url || decision.target);
+      return respond(response.status, response.statusText, response.headers, body, RDF_XML);
+    } catch {
+      // an HTML page with no JSON-LD is a page for people, which the client opens itself; anything else is broken
+      return type === 'text/html' || type === 'application/xhtml+xml' ? status(406, 'Not Acceptable') : status(502, 'Bad Gateway');
+    }
+  }
+
+  return accepts(accept, type) ? response : status(406, 'Not Acceptable');
+}
+
+/**
+ * Wraps a fetch: a request route() sends to the document's own origin goes there, every other one as it is. The decision
+ * reads the URL and the method only: a Request made from another takes over its body, so the one passed on would have
+ * none left to send.
+ */
+export function wrap(fetch, config) {
+  return async function (input, init) {
+    const url = input instanceof Request ? input.url : String(input);
+    const method = (init && init.method) || (input instanceof Request ? input.method : 'GET');
+    const decision = route(url, method, config);
+    if (decision.kind === 'pass') return fetch(input, init);
+    const request = new Request(input, init);
+    try {
+      return await direct(config, fetch, request, decision);
+    } catch (error) {
+      if (request.signal && request.signal.aborted) throw error;
+      // a failure of the wrapper's own is this request's, answered as the proxy answered one it could not serve
+      console.error(`Could not read ${decision.target}`, error);
+      return status(502, 'Bad Gateway');
+    }
+  };
+}
+
+if (typeof window !== 'undefined') {
+  window.LDH_FETCH = {
+    /** Installs the wrapper, once, with the page's configuration. */
+    configure(config) {
+      if (window.LDH_FETCH.config) return;
+      window.LDH_FETCH.config = config;
+      window.fetch = wrap(window.fetch.bind(window), config);
+    },
+    route
+  };
+}

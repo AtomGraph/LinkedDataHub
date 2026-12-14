@@ -22,8 +22,14 @@ import net.sf.saxon.s9api.SaxonApiException;
 import net.sf.saxon.s9api.XsltCompiler;
 
 /**
+ * <b>Deprecated:</b> the browser client gleans RDF from JSON itself: it runs the GRDDL stylesheet's SEF
+ * (<code>grddl/youtube.xsl</code>, whose <code>json-uri</code> template names the JSON endpoint of a URI) on the JSON it
+ * fetches from the endpoint directly. This server-side filter serves only what still reaches the deprecated Linked
+ * Data proxy, and goes with it.
+ * <p>
  * {@link JSONGRDDLFilterProvider} implementation for YouTube GRDDL transformation.
  */
+@Deprecated
 public class YouTubeGRDDLFilterProvider implements JSONGRDDLFilterProvider
 {
 

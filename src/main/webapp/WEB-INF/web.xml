@@ -326,6 +326,12 @@ support@atomgraph.com]]></param-value>
             <param-value>true</param-value>
         </init-param>
     </servlet>
+    <!-- the documents the platform maps to its own copies (the system ontologies), as RDF/XML under /static/, outside
+         JAX-RS: none is a document of a dataspace -->
+    <servlet>
+        <servlet-name>com.atomgraph.linkeddatahub.servlet.OntologyServlet</servlet-name>
+        <servlet-class>com.atomgraph.linkeddatahub.servlet.OntologyServlet</servlet-class>
+    </servlet>
     <!-- the sitemap and robots.txt of the requested dataspace, outside JAX-RS: neither is a document of it -->
     <servlet>
         <servlet-name>com.atomgraph.linkeddatahub.servlet.SitemapServlet</servlet-name>
@@ -353,6 +359,11 @@ support@atomgraph.com]]></param-value>
         <!-- the agent guide, public and outside the dispatcher: a client writing a query against this origin's
              endpoint reads how the data is laid out from it -->
         <url-pattern>/AGENTS.md</url-pattern>
+    </servlet-mapping>
+    <!-- longer than the default servlet's /static/*, so it takes this part of the static tree -->
+    <servlet-mapping>
+        <servlet-name>com.atomgraph.linkeddatahub.servlet.OntologyServlet</servlet-name>
+        <url-pattern>/static/ontologies/*</url-pattern>
     </servlet-mapping>
     <servlet-mapping>
         <servlet-name>com.atomgraph.linkeddatahub.servlet.SitemapServlet</servlet-name>

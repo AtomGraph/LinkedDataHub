@@ -104,6 +104,10 @@ public class LDH
 
     /** HTTP headers property */
     public static final Property httpHeaders = m_model.createObjectProperty(NS + "httpHeaders");
+
+    /** Whether the agent of a request was authenticated by an ID token (an OAuth login), whose session cookie belongs to
+     * the origin of the request alone */
+    public static final Property idTokenSession = m_model.createDataProperty(NS + "idTokenSession");
     
     /** Service property */
     public static final Property service = m_model.createObjectProperty( NS + "service" );

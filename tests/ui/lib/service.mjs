@@ -78,9 +78,13 @@ function answer(query) {
 }
 
 // The endpoint itself (a query POSTed to it), or the endpoint with its query in the URL (a GET of
-// `?uri=<endpoint>?query=...`, which a link to a resource of a service that describes what it names is).
+// `?uri=<endpoint>?query=...`, which a link to a resource of a service that describes what it names is). Either by
+// `?uri=` on this origin or at the endpoint itself, where js/fetch.js sends a request the client makes of another origin.
 const proxied = url => new URL(url).searchParams.get('uri');
-const isServiceRequest = url => proxied(url)?.split('?')[0] === serviceEndpoint;
+const addressed = url => proxied(url) ?? new URL(url).href;
+const isServiceRequest = url => addressed(url).split('?')[0] === serviceEndpoint;
+// what the endpoint answers another origin with, so that the client can read it
+const CORS = { 'access-control-allow-origin': '*' };
 
 // Answers the service's endpoint on this page, and returns the queries it was sent, in order. A query
 // of a form it has no answer for is recorded and answered 501, so a spec sees it instead of a hang.
@@ -95,12 +99,12 @@ export async function mockService(page) {
             ? (/x-www-form-urlencoded/.test(request.headers()['content-type'] ?? '')
                 ? new URLSearchParams(request.postData() ?? '').get('query')
                 : request.postData())
-            : (new URL(proxied(request.url())).searchParams.get('query') ?? new URL(request.url()).searchParams.get('query'));
+            : new URL(addressed(request.url())).searchParams.get('query');
         queries.push(query ?? '');
         const response = query ? answer(query) : null;
         return response
-            ? route.fulfill({ status: 200, ...response })
-            : route.fulfill({ status: 501, contentType: 'text/plain', body: `No mock answer for: ${query}` });
+            ? route.fulfill({ status: 200, headers: CORS, ...response })
+            : route.fulfill({ status: 501, headers: CORS, contentType: 'text/plain', body: `No mock answer for: ${query}` });
     });
     return queries;
 }

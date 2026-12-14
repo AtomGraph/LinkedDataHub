@@ -11,8 +11,10 @@ clear_ontology
 
 # A page on another site can make the browser submit a form to a document, and the browser presents the agent's client
 # certificate with it: SameSite does not govern a TLS client certificate, and an RDF/POST form needs no CORS preflight.
-# The request is told by its Origin. A write whose Origin is not the dataspace's is refused and made nowhere; one from the
-# dataspace's own origin, and one with no Origin (the CLI, a server-side client), is made.
+# The request is told by its Origin. A write whose Origin is not one of this deployment's dataspaces is refused and made
+# nowhere, another instance's under the same host included; one from the dataspace's own origin, from another dataspace
+# of the deployment (its admin app, whose client writes here directly), and one with no Origin (the CLI, a server-side
+# client), is made.
 
 item=$(ldh create item \
   -c "$OWNER_CERT_KEYSTORE" \
@@ -73,9 +75,10 @@ made()
 
 refused "https://evil.example" "From another site"
 refused "null" "From an opaque origin"
-refused "${ADMIN_BASE_URL%/}" "From the admin application"
+refused "${REMOTE_END_USER_BASE_URL%/}" "From another instance under the same host"
 
 made "${END_USER_BASE_URL%/}" "From the dataspace"
+made "${ADMIN_BASE_URL%/}" "From the admin application"
 made "" "From no origin"
 
 # the rule is the method's, not the form's: a DELETE from another site leaves the document

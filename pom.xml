@@ -169,13 +169,13 @@
         <dependency>
             <groupId>${project.groupId}</groupId>
             <artifactId>client</artifactId>
-            <version>6.1.3</version>
+            <version>6.1.4-SNAPSHOT</version>
             <classifier>classes</classifier>
         </dependency>
         <dependency>
             <groupId>${project.groupId}</groupId>
             <artifactId>client</artifactId>
-            <version>6.1.3</version>
+            <version>6.1.4-SNAPSHOT</version>
             <type>war</type>
         </dependency>
         <dependency>
@@ -386,6 +386,29 @@
                         <phase>pre-integration-test</phase>
                         <configuration>
                             <arguments>xslt3-he -t -xsl:${project.build.directory}/${build.warName}${saxon-js.stylesheet} -export:${project.build.directory}/${build.warName}${saxon-js.stylesheet}.sef.json -nogo -ns:##html5 -relocate:on</arguments>
+                        </configuration>
+                    </execution>
+                    <!-- the stylesheets js/fetch.js runs on a document it fetched from another origin: convert/rdf-xml.xsl writes the
+                         triples js/rdf.min.js read from it as RDF/XML, and each GRDDL stylesheet gleans RDF from the JSON a URI's
+                         API serves. youtube.xsl is compiled from the classpath, where the deprecated server-side filter reads it -->
+                    <execution>
+                        <id>generate-convert-sef</id>
+                        <goals>
+                            <goal>npx</goal>
+                        </goals>
+                        <phase>pre-integration-test</phase>
+                        <configuration>
+                            <arguments>xslt3-he -t -xsl:${project.build.directory}/${build.warName}/static/com/atomgraph/linkeddatahub/xsl/convert/rdf-xml.xsl -export:${project.build.directory}/${build.warName}/static/com/atomgraph/linkeddatahub/xsl/convert/rdf-xml.xsl.sef.json -nogo -relocate:on</arguments>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>generate-grddl-sef</id>
+                        <goals>
+                            <goal>npx</goal>
+                        </goals>
+                        <phase>pre-integration-test</phase>
+                        <configuration>
+                            <arguments>xslt3-he -t -xsl:${project.basedir}/src/main/resources/com/atomgraph/linkeddatahub/xsl/grddl/youtube.xsl -export:${project.build.directory}/${build.warName}/static/com/atomgraph/linkeddatahub/xsl/grddl/youtube.xsl.sef.json -nogo -relocate:on</arguments>
                         </configuration>
                     </execution>
                 </executions>

@@ -31,7 +31,16 @@ declaration_text() { # <revision> <file> <xpath>
   git show "$1:$2" 2>/dev/null | xmllint --xpath "$3" - 2>/dev/null || true
 }
 
+# the fetch wrapper's routing (route in src/main/js/rdf/fetch.js), from its declaration to its closing brace
+fetch_js=src/main/js/rdf/fetch.js
+route_text() { # <revision>
+  git show "$1:$fetch_js" 2>/dev/null | awk '/^export function route\(/ { on = 1 } on { print } on && /^}$/ { exit }' || true
+}
+
 changed=()
+if [ "$(route_text "$base")" != "$(route_text "$head")" ]; then
+  changed+=("$fetch_js (route)")
+fi
 for declaration in "${declarations[@]}"; do
   file=${declaration%%	*}
   xpath=${declaration#*	}

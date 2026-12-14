@@ -138,22 +138,45 @@ http-tests workflow runs, fails when the file reads a host path outside the fold
 5. Data persisted to appropriate Fuseki triplestore
 6. XSLT transforms data for client presentation
 
-### Linked Data Proxy and Client-Side Rendering
+### Documents on Other Origins and Client-Side Rendering
 
-LDH includes a Linked Data proxy that dereferences external URIs on behalf of the browser. The original design rendered proxied resources identically to local ones — server-side RDF fetch + XSLT. This created a DDoS/resource-exhaustion vector: scraper bots routing arbitrary external URIs through the proxy would trigger a full server-side pipeline (HTTP fetch → XSLT rendering) per request, exhausting HTTP connection pools and CPU.
+The stylesheets address a document on another origin by `?uri=` on the page's origin (`ldh:href`). A browser navigation
+to such a URL (`Accept: text/html`) gets the local application shell; Saxon-JS then requests the document as RDF and
+renders it with the same XSLT 3 templates as a local one, so it looks almost identical.
 
-The current design splits rendering by request origin:
+That RDF request no longer reaches the server's Linked Data proxy. `js/fetch.js` wraps `window.fetch`, which every
+`ixsl:http-request` and `document()` calls, and sends a `?uri=` request to the document's own origin instead:
 
-- **Browser requests** (`Accept: text/html`): `ProxyRequestFilter` bypasses the proxy entirely. The server returns the local application shell. Saxon-JS then issues a second, RDF-typed request (`Accept: application/rdf+xml`) from the browser.
-- **RDF requests** (API clients, Saxon-JS second pass): `ProxyRequestFilter` fetches the external RDF, parses it, and returns it to the caller. No XSLT happens server-side.
-- **Client-side rendering**: Saxon-JS receives the raw RDF and applies the same XSLT 3 templates used server-side (shared stylesheet), so proxied resources look almost identical to local ones.
+- **This deployment's dataspaces** (the public context's `lds:origin`s, admin apps included) are fetched with the
+  browser's credentials, which `ixsl:http-request` cannot ask for itself (SaxonJS feature #7073). `CORSFilter` answers
+  such an origin by name with `Access-Control-Allow-Credentials`, every other one with `*`, and `OriginFilter` lets
+  their writes through.
+- **Any other origin** is fetched without credentials. What comes back is read into triples by `js/rdf.min.js`
+  (`src/main/js/rdf`, loaded on first use) and written as plain RDF/XML by `convert/rdf-xml.xsl`, which groups with
+  Web-Client's `ac:group-triples()`. GRDDL runs here too: `grddl/youtube.xsl`'s `json-uri` names the JSON endpoint of
+  a URI, whose JSON its initial template turns into RDF. Unreachable or CORS-less origins answer `502`, and the
+  client then opens the document itself.
+- **Mapped documents** (the system ontologies, `prefix-mapping.ttl`) are read from the server's copy as RDF/XML
+  under `/static/ontologies/`, by URI without the scheme (`OntologyServlet`, outside JAX-RS), both by the
+  bootstrap's location mapping and by the wrapper.
+- **Left to the server**: a request for another dataspace from an ID token session, whose cookie is the page's
+  origin's alone, and an authenticated write to another origin, which needs the agent delegated. Both still go through
+  the deprecated `ProxyRequestFilter`, as do non-browser clients.
+
+`route()` in `fetch.js` is the decision; the client model transcribes it (`formal/client/LdhClient/Fetch.lean`) and
+proves credentials go only to trusted origins. `layout.xsl` installs the wrapper with its configuration before the
+SaxonJS transform starts. Nothing of another origin is parsed on the server, which closes the proxy's
+resource-exhaustion vector for browsers.
 
 Key implementation files:
-- `ProxyRequestFilter.java` — intercepts `?uri=` proxy requests; HTML bypass; forwards external `Link` headers. A mounted URI (`lds:Mount`) is not a proxy request: `resource/Mount.java` serves it after authorization
-- `ApplicationFilter.java` — registers external proxy target URI in request context (`AC.uri` property) as authoritative proxy marker
-- `ResponseHeadersFilter.java` — skips local-only hypermedia links (`sd:endpoint`, `lds:ontology`, `ac:stylesheet`) for proxy requests; external ones are forwarded by `ProxyRequestFilter`
-- `client.xsl` (`ldh:rdf-document-response`) — receives the RDF proxy response client-side; extracts `sd:endpoint` from `Link` header; stores it in `LinkedDataHub.endpoint`
-- `functions.xsl` (`sd:endpoint()`) — returns `LinkedDataHub.endpoint` when set (external proxy), otherwise falls back to the local SPARQL endpoint
+- `src/main/js/rdf/` — `fetch.js` (the wrapper, built readable to `js/fetch.js`), `index.js` (the parsers, built to
+  `js/rdf.min.js`), and their tests, run on Saxon-JS by the `JS-tests` workflow
+- `xsl/convert/rdf-xml.xsl`, `src/main/resources/.../xsl/grddl/youtube.xsl` — compiled to SEFs by Maven and `make sef`
+- `CORSFilter.java`, `OriginFilter.java`, `servlet/OntologyServlet.java`; `ProxyRequestFilter.java` (deprecated). A mounted
+  URI (`lds:Mount`) is not a proxy request: `resource/Mount.java` serves it after authorization
+- `ApplicationFilter.java` — registers the `?uri=` target in the request context (`AC.uri` property)
+- `client.xsl` (`ldh:rdf-document-response`) — extracts `sd:endpoint` from the response's `Link` header into
+  `LinkedDataHub.endpoint`; `functions.xsl` (`sd:endpoint()`) returns it when set, else the local endpoint
 
 The SPARQL endpoint forwarding chain ensures ContentMode blocks (charts, maps) query the **remote** app's SPARQL endpoint, not the local one. `LinkedDataHub.endpoint` is reset to the local endpoint by `ldh:HTMLDocumentLoaded` on every HTML page navigation, so there is no stale state when navigating back to local documents.
 

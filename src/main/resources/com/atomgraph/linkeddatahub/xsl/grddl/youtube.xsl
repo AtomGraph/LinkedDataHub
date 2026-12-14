@@ -2,6 +2,11 @@
 <!--
   XSLT 3.0 stylesheet for transforming YouTube oEmbed JSON to RDF/XML
   Implements GRDDL pattern for YouTube video metadata
+
+  It runs in two places. The browser client runs its SEF (grddl/youtube.xsl.sef.json): js/fetch.js calls the json-uri
+  template with a URI it is about to fetch, and when that names a JSON endpoint, fetches it and runs the initial template
+  on the JSON. The deprecated server-side filter (YouTubeGRDDLFilter) runs the initial template, with its own copy of
+  the URL patterns.
   
   Copyright 2024 Martynas Jusevičius <martynas@atomgraph.com>
   Licensed under the Apache License, Version 2.0
@@ -17,9 +22,17 @@
     xpath-default-namespace="http://www.w3.org/2005/xpath-functions"
     exclude-result-prefixes="#all">
 
-    <!-- Parameters -->
-    <xsl:param name="json" as="xs:string" required="yes"/>
-    <xsl:param name="request-uri" as="xs:string" required="yes"/>
+    <!-- Parameters: both are given to the initial template; json-uri needs neither -->
+    <xsl:param name="json" as="xs:string?"/>
+    <xsl:param name="request-uri" as="xs:string?"/>
+    <xsl:param name="uri" as="xs:string?"/>
+
+    <!-- The oEmbed endpoint for the URI of a YouTube video, a watch URL or a youtu.be one; nothing for any other URI -->
+    <xsl:template name="json-uri" as="xs:string?">
+        <xsl:if test="matches($uri, '^https?://(www\.)?youtube\.com/watch\?.*v=[a-zA-Z0-9_-]+$') or matches($uri, '^https?://youtu\.be/[a-zA-Z0-9_-]+$')">
+            <xsl:sequence select="'https://www.youtube.com/oembed?url=' || encode-for-uri($uri) || '&amp;format=json'"/>
+        </xsl:if>
+    </xsl:template>
     
     <!-- Output RDF/XML -->
     <xsl:output method="xml" indent="yes" encoding="UTF-8"/>

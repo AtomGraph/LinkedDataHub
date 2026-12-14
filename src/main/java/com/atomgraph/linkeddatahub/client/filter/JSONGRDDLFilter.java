@@ -45,12 +45,18 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
+ * <b>Deprecated:</b> the browser client gleans RDF from JSON itself: it runs the GRDDL stylesheet's SEF
+ * (<code>grddl/youtube.xsl</code>, whose <code>json-uri</code> template names the JSON endpoint of a URI) on the JSON it
+ * fetches from the endpoint directly. This server-side filter serves only what still reaches the deprecated Linked
+ * Data proxy, and goes with it.
+ * <p>
  * Abstract client filter that implements GRDDL pattern for JSON-based web services.
  * Redirects original URLs to JSON API endpoints and transforms JSON responses to RDF using XSLT 3.0.
  * 
  * @see <a href="https://www.w3.org/TR/grddl/">Gleaning Resource Descriptions from Dialects of Languages (GRDDL)</a>
  * @author Martynas Jusevičius {@literal <martynas@atomgraph.com>}
  */
+@Deprecated
 public abstract class JSONGRDDLFilter implements ClientRequestFilter, ClientResponseFilter
 {
     

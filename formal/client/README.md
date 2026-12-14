@@ -33,6 +33,7 @@ formal/client/tracks-code.sh origin/develop
 | `LdhClient/Pane.lean` | The pane's base and `lds:base()` |
 | `LdhClient/Sites.lean` | The request sites not built by `ldh:href`, and why each stays on the page's origin |
 | `LdhClient/Resource.lean` | `ldh:resource-href`, the link to a resource named in data read from a service, and what `ldh:parse-href` reads back from it |
+| `LdhClient/Fetch.lean` | Where the fetch wrapper (`js/fetch.js`) sends a `?uri=` request: to the document's own origin, with or without credentials, or to the server |
 | `LdhClient/Navigate.lean` | Where the window goes for an external document the proxy could not fetch, and where a version restore writes |
 | `Main.lean` | `ldh-client`: the href cases and the site list, for the workflow |
 | `href-cases.tsv` | The href cases, as the model answers them |
@@ -74,6 +75,13 @@ formal/client/tracks-code.sh origin/develop
   description. What a query map holds stays abstract here too. Reading one back takes laws (`Display`): one key's
   value, the map without a key, a query string has no `#`, and parsing a query string gives back the map. These are
   what `encode-for-uri` and `ldh:url-decode` give.
+- **The fetch wrapper (`Fetch.lean`):** every request the stylesheets make goes through `window.fetch`, which
+  `js/fetch.js` wraps. A `?uri=` request on the page's origin naming a mapped document (a system ontology) reads the
+  server's copy under `/static/ontologies/`, on the page's origin. One naming any other `http(s)` document on another
+  origin goes to that origin instead: with the browser's credentials if the origin is trusted (one of this
+  deployment's dataspaces) and the agent's session is not an ID token's, with none if the origin is any other, unless
+  it is an authenticated write, which stays with the proxy. Every other request goes as it was made. URL parsing is
+  the browser's and is not modelled: a request is the fields `route` reads off it.
 - **The window:** an external `http(s)` document answered with a status from 400 on, other than 401, 403 and 429,
   is opened as the document's URI says. On a page loaded with `?uri=`, that URI is the parameter.
 
@@ -95,10 +103,12 @@ formal/client/tracks-code.sh origin/develop
 | `pageDoc` | `ac:uri` (`client/functions.xsl`), the `doc-uri` of the first `ldh:DocumentNavigate` (`client.xsl`) |
 | `fallback` | the `?status ge 400` branch of `ldh:rdf-document-response` (`client.xsl`) |
 | `restoreTarget` | `ldh:history-document` (`client/memento.xsl`) |
+| `Fetch.Config`, `Fetch.Request`, `Fetch.route` | `route` (`src/main/js/rdf/fetch.js`), with the configuration `layout.xsl` installs: the trusted origins are the public context's `lds:origin`s, the mapped documents `$ldh:ontology-namespaces`', served by `OntologyServlet` |
 
 The stylesheets are under `src/main/webapp/static/com/atomgraph/linkeddatahub/xsl/`. `tracks-code.sh` tracks
 `ldh:href`, `ldh:is-local`, `lds:origin`, `ldh:resource-href`, `ldh:is-dereferenceable`, `ldh:parse-href`, `lds:base`, `ldh:request-uri`, `ac:uri`, `ldh:chat-href`,
-`ldh:history-document`, the three variables, and the branch, each as `xmllint` serializes it. Web-Client's functions live in another repository; the
+`ldh:history-document`, the three variables, and the branch, each as `xmllint` serializes it, and `route` in
+`fetch.js` from its declaration to its closing brace. Web-Client's functions live in another repository; the
 href cases replay them.
 
 ## Results
@@ -111,12 +121,19 @@ Proven with no `sorry`, using only the axioms `propext` and `Quot.sound`:
 | `base_local`, `base_confined` | While the active pane's base is on the page's origin, so is `lds:base()`, and so is every site built on it |
 | `newPane_local` | A pane created for a document on the page's origin has its base there |
 | `shell_confined` | A site on the page's origin stays there |
-| `sites_confined`, `localOrHref_same_origin`, `unbounded_sites` | Every request site not built by `ldh:href` stays on the page's origin, whatever pane is active, so every request the client makes does |
+| `sites_confined`, `localOrHref_same_origin`, `unbounded_sites` | Every request site not built by `ldh:href` stays on the page's origin, whatever pane is active, so every request the stylesheets build does. The fetch wrapper then sends a `?uri=` one to the document's own origin (`Fetch.lean`) |
 | `proxied_link_keeps_chat` | On a proxied page whose document names an `lds:dataspace`, `lds:base()` moves to the document's origin, and the assistant's requests stay on the page's |
 | `restore_targets_pane_document` | A version restore on a proxied page writes the document the pane shows, through the proxy, and not the page's path |
 | `resourceHref_same_origin` | A link to a resource named in data read from a service stays on the page's origin, whatever the service |
 | `resourceHref_document` | Without a service whose resources have no documents (none, one that has them, or one that names no endpoint), the link is the one views drew before `ldh:dereferenceable`: to the resource's document |
 | `resourceHref_follows` | A link from a service whose resources have no documents, with its endpoint on another origin, opens `<endpoint>?query=DESCRIBE <uri>` with the `service` parameter naming the service, as `ldh:parse-href` reads it back. So the page it opens links what it names by the same service |
+| `credentials_trusted` | A request the fetch wrapper sends with credentials goes to a trusted origin, one of this deployment's dataspaces |
+| `id_token_no_credentials` | An ID token session sends no request with credentials directly: its cookie is the page's origin's alone |
+| `untrusted_omit` | A request for any other origin goes without credentials, whoever asks and whatever the method |
+| `direct_target` | A direct request is for the `http(s)` document the `?uri=` names, on another origin and not mapped |
+| `mapped_copy` | A mapped document is read from the server's copy of it on the page's origin, which the configuration names |
+| `pass_only_where_proxy_delegates` | Of the requests the wrapper could send directly, it leaves to the deprecated proxy only those the proxy delegates the agent for (`Proxy.target`, `../auth/`) |
+| `foreign_read_direct` | A read of another origin goes direct and anonymous, as the proxy sent it (`foreign_read_anonymous`) |
 | `fallback_web` | The window is sent only to a URL starting with `http://` or `https://`, whatever the document and the status |
 | `fallback_is_uri_param` | The window goes to the `http(s)` document `?uri=` names |
 | `uri_param_script_refused` | `https://localhost:4443/?uri=javascript:alert(document.domain)` leaves the window where it is, whatever the server answers |

@@ -27,11 +27,17 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
+ * <b>Deprecated:</b> the browser client gleans RDF from JSON itself: it runs the GRDDL stylesheet's SEF
+ * (<code>grddl/youtube.xsl</code>, whose <code>json-uri</code> template names the JSON endpoint of a URI) on the JSON it
+ * fetches from the endpoint directly. This server-side filter serves only what still reaches the deprecated Linked
+ * Data proxy, and goes with it.
+ * <p>
  * Client filter that implements GRDDL pattern for YouTube videos.
  * Redirects YouTube URLs to oEmbed endpoints and transforms JSON responses to RDF.
  * 
  * @author Martynas Jusevičius {@literal <martynas@atomgraph.com>}
  */
+@Deprecated
 public class YouTubeGRDDLFilter extends JSONGRDDLFilter
 {
     

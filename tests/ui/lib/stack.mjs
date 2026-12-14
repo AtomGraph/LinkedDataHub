@@ -51,14 +51,22 @@ export function ownerPassword() {
     return readFileSync(ownerPasswordFile, 'utf8').trim();
 }
 
-// Both origins, always. The end-user page issues XHR against the admin origin while it
-// loads, so a context holding only the end-user certificate authenticates half the page.
+// Every origin of the deployment, as an owner's browser presents its certificate to each. The end-user page issues
+// requests against the admin origin while it loads, and the client reads another dataspace from that dataspace's own
+// origin with the browser's credentials (js/fetch.js), so a context holding the certificate for fewer origins
+// authenticates part of the page. The origins are the ones the stack's dataspace configs declare, read here because the
+// config is evaluated before the preflight resolves the remote dataspace.
 export function ownerCertificates() {
     const cert = { pfxPath: ownerKeystore, passphrase: ownerPassword() };
-    return [
-        { origin: new URL(endUserBase).origin, ...cert },
-        { origin: new URL(adminBase).origin, ...cert },
-    ];
+    const declared = ['config/dataspaces.trig', 'tests/http/config/dataspaces.trig'].map(path => join(repoRoot, path))
+        .filter(path => existsSync(path))
+        .flatMap(path => [...readFileSync(path, 'utf8').matchAll(/lds:origin\s+<([^>]+)>/g)].map(match => new URL(match[1]).origin));
+    const origins = new Set([new URL(endUserBase).origin, new URL(adminBase).origin, ...declared]);
+    if (process.env.REMOTE_END_USER_BASE_URL) {
+        const remote = new URL(process.env.REMOTE_END_USER_BASE_URL);
+        origins.add(remote.origin).add(`${remote.protocol}//admin.${remote.host}`);
+    }
+    return [...origins].map(origin => ({ origin, ...cert }));
 }
 
 // The stock SEF `make sef` produces. Since #383 this is NOT what the browser executes on a
