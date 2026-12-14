@@ -36,6 +36,12 @@ RUN mvn -Pstandalone clean install
 COPY fuseki-module /usr/src/fuseki-module
 
 RUN mvn -B -f /usr/src/fuseki-module/pom.xml clean package
+
+# LinkedDataHub's AWS extension (aws/): signs the requests to a Neptune service. Built and tested against the platform's
+# classes the install above put in the local repository; its jar and the AWS SDK's go into the webapp below
+COPY aws /usr/src/aws
+
+RUN mvn -B -f /usr/src/aws/pom.xml clean package
 # ==============================
 
 # SEF compiler: composes each dataspace's client stylesheet with its imported package
@@ -246,6 +252,10 @@ ENV MAX_IMPORT_THREADS=10
 
 ENV SERVLET_NAME=
 
+# the AWS extension: Neptune services, their requests signed with the AWS environment's credentials. Off here; the AWS
+# stack turns it on
+ENV ENABLE_AWS=false
+
 # remove default Tomcat webapps and install xmlstarlet (used for XPath queries) and envsubst (for variable substitution)
 
 RUN apt-get update --allow-releaseinfo-change && \
@@ -313,6 +323,12 @@ COPY platform/conf/ROOT.xml conf/Catalina/localhost/ROOT.xml
 # copy platform webapp (exploded) from the maven stage of the build
 
 COPY --from=maven /usr/src/platform/target/ROOT webapps/ROOT/
+
+# the AWS extension, which the platform finds by ServiceLoader and which does nothing for a service not typed aws:NeptuneService
+
+COPY --from=maven /usr/src/aws/target/lib/ webapps/ROOT/WEB-INF/lib/
+
+COPY --from=maven /usr/src/aws/target/linkeddatahub-aws.jar webapps/ROOT/WEB-INF/lib/linkeddatahub-aws.jar
 
 # copy extracted Jena from the maven stage of the build
 

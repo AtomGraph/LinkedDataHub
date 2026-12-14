@@ -29,6 +29,8 @@ import jakarta.ws.rs.client.ClientRequestFilter;
 import jakarta.ws.rs.client.WebTarget;
 import jakarta.ws.rs.core.UriBuilder;
 import java.net.URI;
+import java.util.ArrayList;
+import java.util.List;
 import org.glassfish.jersey.client.authentication.HttpAuthenticationFeature;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -55,6 +57,7 @@ public class ServiceContext
     private final MediaTypes mediaTypes;
     private final Integer maxGetRequestSize;
     private final URI backendProxy;
+    private final List<Object> components;
 
     /**
      * Constructs a service context without a backend proxy.
@@ -80,6 +83,24 @@ public class ServiceContext
      */
     public ServiceContext(Service service, Client client, MediaTypes mediaTypes, Integer maxGetRequestSize, URI backendProxy)
     {
+        this(service, client, mediaTypes, maxGetRequestSize, backendProxy, List.of());
+    }
+
+    /**
+     * Constructs a service context whose clients also carry what the given extensions contribute for the service:
+     * the request signing of a store that authenticates its clients its own way, for one.
+     * The extensions are asked once, here; one that fails makes the construction fail.
+     *
+     * @param service the SPARQL service description
+     * @param client HTTP client
+     * @param mediaTypes registry of readable/writable media types
+     * @param maxGetRequestSize the maximum size of SPARQL {@code GET} requests
+     * @param backendProxy backend proxy URI used to rewrite internal endpoint URIs, or {@code null}
+     * @param extensions the enabled service extensions, in the order their components are registered
+     */
+    public ServiceContext(Service service, Client client, MediaTypes mediaTypes, Integer maxGetRequestSize, URI backendProxy, List<ServiceExtension> extensions)
+    {
+        if (extensions == null) throw new IllegalArgumentException("Extensions cannot be null");
         if (service == null) throw new IllegalArgumentException("Service cannot be null");
         if (client == null) throw new IllegalArgumentException("Client cannot be null");
         if (mediaTypes == null) throw new IllegalArgumentException("MediaTypes cannot be null");
@@ -88,6 +109,10 @@ public class ServiceContext
         this.mediaTypes = mediaTypes;
         this.maxGetRequestSize = maxGetRequestSize;
         this.backendProxy = backendProxy;
+
+        List<Object> found = new ArrayList<>();
+        for (ServiceExtension extension : extensions) found.addAll(extension.getClientComponents(service));
+        this.components = List.copyOf(found);
     }
 
     /**
@@ -139,6 +164,8 @@ public class ServiceContext
 
             sparqlClient.getEndpoint().register(authFeature);
         }
+
+        getComponents().forEach(sparqlClient.getEndpoint()::register);
 
         return sparqlClient;
     }
@@ -210,6 +237,8 @@ public class ServiceContext
             graphStoreClient.register(authFeature);
         }
 
+        getComponents().forEach(graphStoreClient::register);
+
         return graphStoreClient;
     }
 
@@ -248,7 +277,20 @@ public class ServiceContext
             quadStoreClient.getEndpoint().register(authFeature);
         }
 
+        getComponents().forEach(quadStoreClient.getEndpoint()::register);
+
         return quadStoreClient;
+    }
+
+    /**
+     * Returns the JAX-RS client components the extensions contributed for this service. Every client of the service
+     * carries them: the SPARQL Protocol, Graph Store Protocol and quad store ones.
+     *
+     * @return the components, none when no extension contributed any
+     */
+    public List<Object> getComponents()
+    {
+        return components;
     }
 
     /**

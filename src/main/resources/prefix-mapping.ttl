@@ -10,6 +10,8 @@
    [ lm:prefix "https://w3id.org/atomgraph/linkeddatahub/admin/acl" ;            lm:altName "com/atomgraph/linkeddatahub/app/admin/lacl.ttl" ] ,
    [ lm:prefix "https://w3id.org/atomgraph/linkeddatahub/document-hierarchy" ;   lm:altName "com/atomgraph/linkeddatahub/dh.ttl" ] ,
    [ lm:prefix "https://w3id.org/atomgraph/client" ;                             lm:altName "com/atomgraph/client/ns.ttl" ] ,
+   # the AWS extension's (aws/), in the image whether or not it is enabled: a namespace imports it when it is
+   [ lm:prefix "https://w3id.org/atomgraph/linkeddatahub/aws" ;                  lm:altName "com/atomgraph/linkeddatahub/aws/aws.ttl" ] ,
 
    # SPIN - imported by ldh, def, lds, dh and lacl
    [ lm:prefix "http://spinrdf.org/sp" ;                                         lm:altName "etc/sp.ttl" ] ,

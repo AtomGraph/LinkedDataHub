@@ -5,6 +5,7 @@
     <!ENTITY ldhc   "https://w3id.org/atomgraph/linkeddatahub/config#">
     <!ENTITY google "https://w3id.org/atomgraph/linkeddatahub/services/google#">
     <!ENTITY orcid  "https://w3id.org/atomgraph/linkeddatahub/services/orcid#">
+    <!ENTITY aws    "https://w3id.org/atomgraph/linkeddatahub/aws#">
 ]>
 <xsl:stylesheet version="1.0"
 xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
@@ -13,6 +14,7 @@ xmlns:ac="&ac;"
 xmlns:ldhc="&ldhc;"
 xmlns:google="&google;"
 xmlns:orcid="&orcid;"
+xmlns:aws="&aws;"
 >
   
     <xsl:output method="xml" indent="yes"/>
@@ -50,6 +52,7 @@ xmlns:orcid="&orcid;"
     <xsl:param name="google:clientID"/>
     <xsl:param name="google:clientSecret"/>
     <xsl:param name="orcid:clientID"/>
+    <xsl:param name="aws:enabled"/>
     <xsl:param name="orcid:clientSecret"/>
     <xsl:param name="orcid:issuer"/>
     <xsl:param name="ldhc:frontendProxy"/>
@@ -162,6 +165,9 @@ xmlns:orcid="&orcid;"
             </xsl:if>
             <xsl:if test="$google:clientSecret">
                 <Parameter name="&google;clientSecret" value="{$google:clientSecret}" override="false"/>
+            </xsl:if>
+            <xsl:if test="$aws:enabled">
+                <Parameter name="&aws;enabled" value="{$aws:enabled}" override="false"/>
             </xsl:if>
             <xsl:if test="$orcid:clientID">
                 <Parameter name="&orcid;clientID" value="{$orcid:clientID}" override="false"/>

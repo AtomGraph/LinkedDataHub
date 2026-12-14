@@ -167,6 +167,24 @@ The SPARQL endpoint forwarding chain ensures ContentMode blocks (charts, maps) q
 - **Import processors** in `com.atomgraph.linkeddatahub.imports`
 - **XSLT transformations** in `src/main/webapp/static/com/atomgraph/linkeddatahub/xsl`
 
+## The AWS extension
+
+`aws/` builds `linkeddatahub-aws`, which signs the requests to an Amazon Neptune cluster with IAM
+authentication (SigV4). It is a `ServiceExtension`, the platform's SPI for a kind of SPARQL service of
+its own, found by `ServiceLoader`: it supplies the Jena implementation that wraps `aws:NeptuneService`
+descriptions (the platform's `ServiceImplementation` asks the extensions' implementations first, since
+Jena keeps one per interface, so such a node is a `Service` without being typed `sd:Service`), and the
+client components `ServiceContext` registers on that service's SPARQL, Graph Store and quad store
+clients. It is in every image and off unless `ENABLE_AWS=true` (the `aws:enabled` init parameter), which
+`LinkedDataHubAWSStack` sets; on, a new dataspace's namespace ontology also imports `aws:`, so the class
+can be created in the UI. A cluster that is not a store is queried through the Linked Data proxy, which
+signs only for an endpoint the deployment declares in `system.trig` (`Application.declaredServiceComponents`),
+never for one a dataspace document names, and authorizes the query as one of the dataspace's `/sparql`. The AWS SDK stays out of the platform's pom: the Dockerfile builds `aws/`
+after the platform, against the `-classes` jar the platform's install puts in the local repository (a
+release does not publish it), and copies its jar and the SDK's into the webapp. Like `rdf/` and `cli/`,
+it is not a reactor module and carries the platform's version, which `release.sh` and `make cli-version`
+keep in step; it must, since it resolves the platform by `${project.version}`. See `aws/README.md`.
+
 ## CLI Tools
 
 `ldh` (in `cli/`) is the command line interface for the HTTP API — one command per former `bin/`

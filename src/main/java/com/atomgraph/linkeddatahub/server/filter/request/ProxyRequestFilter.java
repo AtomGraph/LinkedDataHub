@@ -70,6 +70,14 @@ import jakarta.ws.rs.NotAcceptableException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import com.atomgraph.core.io.ModelProvider;
+import com.atomgraph.linkeddatahub.dataspaces.model.Dataspace;
+import com.atomgraph.linkeddatahub.model.auth.Agent;
+import com.atomgraph.linkeddatahub.server.exception.auth.AuthorizationException;
+import com.atomgraph.linkeddatahub.server.util.Authorizer;
+import com.atomgraph.linkeddatahub.server.util.ServiceTargets;
+import com.atomgraph.linkeddatahub.vocabulary.ACL;
+import org.apache.jena.rdf.model.Resource;
+import org.apache.jena.rdf.model.ResourceFactory;
 import com.atomgraph.core.io.SPARQLResultProvider;
 import com.atomgraph.core.util.ResultSetUtils;
 
@@ -159,6 +167,7 @@ public class ProxyRequestFilter implements ContainerRequestFilter
 
     @Inject com.atomgraph.linkeddatahub.Application system;
     @Inject MediaTypes mediaTypes;
+    @Inject jakarta.inject.Provider<Optional<Dataspace>> dataspace;
     @Context Request request;
     @Context HttpHeaders httpHeaders;
 
@@ -188,7 +197,11 @@ public class ProxyRequestFilter implements ContainerRequestFilter
         // value is an uncached server-side render with its own requests to /ns and /sparql, and the shell is useless anyway
         // when the RDF request it then issues is refused. A burst of 2,500 such renders exhausted the platform's heap
         boolean isRegisteredApp = getSystem().matchApp(targetURI) != null;
-        if (!getSystem().isEnableLinkedDataProxy() && !isRegisteredApp && !getSystem().getRepository().isMapped(targetURI.toString()))
+        // the endpoint of a service the deployment declares for an extension (a Neptune cluster, say): forwarded with the
+        // extension's components (its request signing), on an address the deployment chose, so even an internal one
+        List<Object> serviceComponents = getSystem().getDeclaredServiceComponents(targetURI);
+        boolean isDeclaredService = !serviceComponents.isEmpty();
+        if (!getSystem().isEnableLinkedDataProxy() && !isRegisteredApp && !isDeclaredService && !getSystem().getRepository().isMapped(targetURI.toString()))
             throw new ForbiddenException("Linked Data proxy not enabled");
 
         // do not proxy requests from clients whose top-ranked acceptable type is (X)HTML — they
@@ -219,10 +232,12 @@ public class ProxyRequestFilter implements ContainerRequestFilter
             return;
         }
 
-        if (!isRegisteredApp && !getSystem().isEnableLinkedDataProxy())
+        if (!isRegisteredApp && !isDeclaredService && !getSystem().isEnableLinkedDataProxy())
             throw new ForbiddenException("Linked Data proxy not enabled"); // GET is supported, the proxy is not offered
-        // LNK-009: validate that the target URI is not an internal/private address (SSRF protection)
-        getSystem().getURLValidator().validate(targetURI);
+        if (isDeclaredService) authorizeDeclaredService(requestContext);
+        // LNK-009: validate that the target URI is not an internal/private address (SSRF protection). A declared service's
+        // endpoint is the deployment's choice, not the caller's: a cluster inside the VPC is on a private address
+        else getSystem().getURLValidator().validate(targetURI);
 
         // an authenticated caller is delegated with the platform's certificate plus On-Behalf-Of, which the origin verifies
         // against acl:delegates by dereferencing the caller's WebID - any instance can, not only this one. Reads are
@@ -233,8 +248,18 @@ public class ProxyRequestFilter implements ContainerRequestFilter
         AgentContext agentContext = (AgentContext) requestContext.getProperty(AgentContext.class.getCanonicalName());
         // a target per redirect hop, delegated by that hop's origin and method: a write a 303 turns into a GET reaches its
         // next hop as a read, so it is not delegated to a foreign origin there either
+        final URI declaredTarget = targetURI;
         BiFunction<URI, String, WebTarget> targets = (uri, method) ->
         {
+            // a declared service gets its extension's components and no certificate or delegation: it is not a dataspace,
+            // and it authenticates the platform its own way. A redirect elsewhere is an ordinary hop, validated as such
+            if (isDeclaredService && uri.equals(declaredTarget))
+            {
+                WebTarget target = getSystem().getExternalNoCertClient().target(uri);
+                serviceComponents.forEach(target::register);
+                return target;
+            }
+
             boolean isDataspace = getSystem().matchApp(uri) != null;
             boolean isRead = HttpMethod.GET.equalsIgnoreCase(method) || HttpMethod.HEAD.equalsIgnoreCase(method);
             boolean isDelegated = agentContext != null && (isDataspace || !isRead);
@@ -297,6 +322,33 @@ public class ProxyRequestFilter implements ContainerRequestFilter
             if (log.isWarnEnabled()) log.warn("Could not dereference proxied URI: {}", targetURI, ex);
             throw new BadGatewayException(ex);
         }
+    }
+
+    /**
+     * Authorizes a proxied request to a declared service as a query of the dataspace's own SPARQL endpoint: the request
+     * reads the deployment's store on the agent's behalf, so whoever may query the dataspace's endpoint may query this
+     * one, and no one else. A public dataspace lets anyone read, as it lets anyone read its endpoint; otherwise the agent
+     * needs <code>acl:Read</code> on <code>{base}sparql</code> for <code>GET</code> and <code>HEAD</code>, and
+     * <code>acl:Append</code> for <code>POST</code>, the modes its seeded authorization grants authenticated agents.
+     * Other methods are refused.
+     *
+     * @param requestContext the request
+     * @throws AuthorizationException if the agent may not query the dataspace
+     */
+    protected void authorizeDeclaredService(ContainerRequestContext requestContext)
+    {
+        Dataspace dataspace = getDataspace().orElseThrow(() -> new ForbiddenException("No dataspace to authorize the service request against"));
+        String method = requestContext.getMethod().toUpperCase(Locale.ROOT);
+        boolean isRead = HttpMethod.GET.equals(method) || HttpMethod.HEAD.equals(method);
+        if (!isRead && !HttpMethod.POST.equals(method)) throw new ForbiddenException("Only queries are forwarded to a declared service");
+        if (isRead && dataspace.isReadAllowed()) return;
+
+        Resource accessMode = isRead ? ACL.Read : ACL.Append;
+        Agent agent = requestContext.getSecurityContext() != null && requestContext.getSecurityContext().getUserPrincipal() instanceof Agent principal ? principal : null;
+        Resource endpoint = ResourceFactory.createResource(dataspace.getBase().getURI() + ServiceTargets.SPARQL_PATH);
+        Authorizer authorizer = new Authorizer(getSystem(), dataspace);
+        if (authorizer.authorize(authorizer.getDocumentContext(endpoint), agent, accessMode) == null)
+            throw new AuthorizationException("Access not authorized for the dataspace's SPARQL endpoint", URI.create(endpoint.getURI()), accessMode);
     }
 
     /**
@@ -646,6 +698,16 @@ public class ProxyRequestFilter implements ContainerRequestFilter
     public com.atomgraph.linkeddatahub.Application getSystem()
     {
         return system;
+    }
+
+    /**
+     * Returns the dataspace the request was matched to.
+     *
+     * @return optional dataspace
+     */
+    public Optional<Dataspace> getDataspace()
+    {
+        return dataspace.get();
     }
 
     /**

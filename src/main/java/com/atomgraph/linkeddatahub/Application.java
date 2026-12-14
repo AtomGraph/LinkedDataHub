@@ -134,6 +134,7 @@ import com.atomgraph.linkeddatahub.vocabulary.FOAF;
 import com.atomgraph.linkeddatahub.vocabulary.LDHC;
 import com.atomgraph.linkeddatahub.vocabulary.Google;
 import com.atomgraph.linkeddatahub.vocabulary.LDS;
+import com.atomgraph.core.vocabulary.SD;
 import com.atomgraph.linkeddatahub.vocabulary.ORCID;
 import com.atomgraph.linkeddatahub.server.util.PackageService;
 import com.atomgraph.linkeddatahub.writer.Mode;
@@ -354,6 +355,7 @@ public class Application extends ResourceConfig
     private final URI backendProxyAdmin;
     private final URI backendProxyEndUser;
     private Map<String, com.atomgraph.linkeddatahub.model.ServiceContext> serviceContextMap;
+    private List<com.atomgraph.linkeddatahub.model.ServiceExtension> serviceExtensions;
     private final com.atomgraph.linkeddatahub.server.util.GraphVersioningService graphVersioningService;
     private final com.atomgraph.linkeddatahub.server.util.ClientStylesheetService clientStylesheetService;
 
@@ -899,7 +901,14 @@ public class Application extends ResourceConfig
             BuiltinPersonalities.model.add(com.atomgraph.linkeddatahub.dataspaces.model.Dataspace.class, new com.atomgraph.linkeddatahub.dataspaces.model.impl.DataspaceImplementation());
             BuiltinPersonalities.model.add(com.atomgraph.linkeddatahub.dataspaces.model.Mount.class, new com.atomgraph.linkeddatahub.dataspaces.model.impl.MountImplementation());
             BuiltinPersonalities.model.add(com.atomgraph.linkeddatahub.dataspaces.model.Package.class, new com.atomgraph.linkeddatahub.dataspaces.model.impl.PackageImplementation());
-            BuiltinPersonalities.model.add(Service.class, new com.atomgraph.linkeddatahub.model.impl.ServiceImplementation());
+            // the service extensions on the classpath that this deployment enables: their service classes are wrapped
+            // through the platform's implementation, and their components go on the clients of their services
+            serviceExtensions = serviceExtensions(ServiceLoader.load(com.atomgraph.linkeddatahub.model.ServiceExtension.class), servletConfig.getServletContext());
+            if (log.isInfoEnabled()) serviceExtensions.forEach(extension -> log.info("Service extension {} is enabled", extension.getClass().getName()));
+            BuiltinPersonalities.model.add(Service.class, new com.atomgraph.linkeddatahub.model.impl.ServiceImplementation(serviceExtensions.stream().
+                map(com.atomgraph.linkeddatahub.model.ServiceExtension::getServiceImplementation).
+                filter(java.util.Objects::nonNull).
+                toList()));
             BuiltinPersonalities.model.add(Import.class, ImportImpl.factory);
             BuiltinPersonalities.model.add(RDFImport.class, RDFImportImpl.factory);
             BuiltinPersonalities.model.add(CSVImport.class, CSVImportImpl.factory);
@@ -928,7 +937,7 @@ public class Application extends ResourceConfig
                         continue;
                     
                     serviceContextMap.put(svcResource.getURI(),
-                        new com.atomgraph.linkeddatahub.model.ServiceContext(svcResource.as(com.atomgraph.linkeddatahub.model.Service.class), noCertClient, mediaTypes, maxGetRequestSize, proxy));
+                        new com.atomgraph.linkeddatahub.model.ServiceContext(svcResource.as(com.atomgraph.linkeddatahub.model.Service.class), noCertClient, mediaTypes, maxGetRequestSize, proxy, serviceExtensions));
                 }
             }
             finally
@@ -2308,7 +2317,7 @@ public class Application extends ResourceConfig
         URI proxy = dataspace.hasProperty(RDF.type, LDS.AdminDataspace) ? getBackendProxyAdmin() : getBackendProxyEndUser();
         // read from the current descriptions, not from the caller's possibly stale resource
         com.atomgraph.linkeddatahub.model.Service current = context.createResource(service.getURI()).as(com.atomgraph.linkeddatahub.model.Service.class);
-        return new com.atomgraph.linkeddatahub.model.ServiceContext(current, getNoCertClient(), getMediaTypes(), getMaxGetRequestSize(), proxy);
+        return new com.atomgraph.linkeddatahub.model.ServiceContext(current, getNoCertClient(), getMediaTypes(), getMaxGetRequestSize(), proxy, getServiceExtensions());
     }
 
     /**
@@ -2357,6 +2366,16 @@ public class Application extends ResourceConfig
     public URI getBackendProxyAdmin()
     {
         return backendProxyAdmin;
+    }
+
+    /**
+     * Returns the service extensions found on the classpath that this deployment enables.
+     *
+     * @return the extensions, none when the classpath holds none or none is enabled
+     */
+    public List<com.atomgraph.linkeddatahub.model.ServiceExtension> getServiceExtensions()
+    {
+        return serviceExtensions;
     }
 
     /**
@@ -2659,6 +2678,66 @@ public class Application extends ResourceConfig
     protected Dataset getContextDataset()
     {
         return getContextAccessor().getDataset();
+    }
+
+    /**
+     * Returns the JAX-RS components the Linked Data proxy registers on a request to the given target, when the target is
+     * the endpoint of a service the deployment declares for an extension. See
+     * {@link #declaredServiceComponents(Model, URI, List)}.
+     *
+     * @param target the proxy's target URI
+     * @return the components, none when the target is not such an endpoint
+     */
+    public List<Object> getDeclaredServiceComponents(URI target)
+    {
+        return declaredServiceComponents(getContextModel(), target, getServiceExtensions());
+    }
+
+    /**
+     * The JAX-RS components for a proxied request to a service the deployment declares in its dataspace descriptions
+     * (<code>system.trig</code>) beside the dataspaces' stores: the target, without its query string, is the service's
+     * <code>sd:endpoint</code>, no dataspace has the service as its store (<code>lds:service</code>), and an enabled
+     * extension has components for it. A Neptune cluster the deployment may query, for one: a Generic Service in a
+     * dataspace names the same endpoint, and its queries go through the proxy, signed. Only the deployment's own
+     * descriptions count, never a document of a dataspace, which any writer could make name any endpoint.
+     *
+     * @param context the dataspace descriptions
+     * @param target the proxy's target URI
+     * @param extensions the enabled service extensions
+     * @return the components, none when the target is not such an endpoint
+     */
+    static List<Object> declaredServiceComponents(Model context, URI target, List<com.atomgraph.linkeddatahub.model.ServiceExtension> extensions)
+    {
+        if (extensions.isEmpty() || target.getScheme() == null || target.getRawAuthority() == null) return List.of();
+
+        Resource endpoint = context.createResource(target.getScheme() + "://" + target.getRawAuthority() + (target.getRawPath() != null ? target.getRawPath() : ""));
+        for (Resource candidate : context.listSubjectsWithProperty(SD.endpoint, endpoint).toList())
+        {
+            // a dataspace's store is reached by its service context, after authorization of the document, never by the proxy
+            if (context.contains(null, LDS.service, candidate) || !candidate.canAs(Service.class)) continue;
+
+            Service service = candidate.as(Service.class);
+            List<Object> components = new java.util.ArrayList<>();
+            for (com.atomgraph.linkeddatahub.model.ServiceExtension extension : extensions) components.addAll(extension.getClientComponents(service));
+            if (!components.isEmpty()) return components;
+        }
+
+        return List.of();
+    }
+
+    /**
+     * The service extensions out of those found on the classpath that the deployment enables, in the order found.
+     *
+     * @param extensions the extensions found
+     * @param servletContext the servlet context, whose init parameters each extension reads its switch from
+     * @return the enabled extensions
+     */
+    static List<com.atomgraph.linkeddatahub.model.ServiceExtension> serviceExtensions(Iterable<com.atomgraph.linkeddatahub.model.ServiceExtension> extensions, jakarta.servlet.ServletContext servletContext)
+    {
+        List<com.atomgraph.linkeddatahub.model.ServiceExtension> enabled = new java.util.ArrayList<>();
+        for (com.atomgraph.linkeddatahub.model.ServiceExtension extension : extensions)
+            if (extension.isEnabled(servletContext)) enabled.add(extension);
+        return List.copyOf(enabled);
     }
 
     /**

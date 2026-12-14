@@ -1,0 +1,46 @@
+@base		<https://w3id.org/atomgraph/linkeddatahub/aws> .
+
+@prefix :	<#> .
+@prefix ldh:	<https://w3id.org/atomgraph/linkeddatahub#> .
+@prefix rdf:	<http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs:	<http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:	<http://www.w3.org/2001/XMLSchema#> .
+@prefix owl:	<http://www.w3.org/2002/07/owl#> .
+@prefix sd:	<http://www.w3.org/ns/sparql-service-description#> .
+@prefix sp:	<http://spinrdf.org/sp#> .
+@prefix spin:	<http://spinrdf.org/spin#> .
+
+# imported into a dataspace's namespace ontology, it makes Neptune services creatable there, as SPARQL services are
+
+: a owl:Ontology ;
+    owl:imports ldh:, sd: ;
+    rdfs:label "AWS ontology" ;
+    owl:versionInfo "1.1.0" .
+
+# a SPARQL service, so its form is the service form (ldh:ServiceConstructor, which the class inherits), with the region
+
+:NeptuneService a rdfs:Class, owl:Class ;
+    rdfs:subClassOf sd:Service ;
+    spin:constructor :NeptuneServiceConstructor ;
+    rdfs:label "Neptune service" ;
+    rdfs:comment "An Amazon Neptune cluster with IAM authentication: its requests are signed with the credentials of the AWS environment LinkedDataHub runs in" ;
+    rdfs:isDefinedBy : .
+
+:region a owl:DatatypeProperty ;
+    rdfs:domain :NeptuneService ;
+    rdfs:range xsd:string ;
+    rdfs:label "Region" ;
+    rdfs:comment "The AWS region of the cluster, where it is not the one LinkedDataHub runs in" ;
+    rdfs:isDefinedBy : .
+
+:NeptuneServiceConstructor a ldh:Constructor ;
+    sp:text """
+      PREFIX aws:     <https://w3id.org/atomgraph/linkeddatahub/aws#>
+      PREFIX xsd:     <http://www.w3.org/2001/XMLSchema#>
+
+      CONSTRUCT {
+          $this aws:region [ a xsd:string ] .
+      }
+      WHERE {}""" ;
+    rdfs:label "Neptune service constructor" ;
+    rdfs:isDefinedBy : .
