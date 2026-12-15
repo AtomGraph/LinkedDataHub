@@ -73,6 +73,9 @@ inductive AuthError where
   | refreshFailed
   /-- `PropertyNotFoundException`: the resource with the token's subject as `sioc:id` has no `sioc:account_of`. -/
   | unlinked
+  /-- `NotAuthorizedException` from `DPoPFilter`: a Solid-OIDC access token or its proof that does not verify, or whose
+  WebID cannot be read or does not name the token's issuer. -/
+  | invalidToken
   deriving DecidableEq, Repr
 
 /-- The status each failure is answered with. -/
@@ -82,6 +85,8 @@ def AuthError.code : AuthError → Nat
   | .tokenExpired => 303
   | .refreshFailed | .unlinked => 500
   | .badKey | .loading | .delegation | .internalUrl => 400
+  /- with `WWW-Authenticate: DPoP error="invalid_token"`, which `ClientErrorExceptionMapper` keeps -/
+  | .invalidToken => 401
 
 /-- A filter step's outcome: a value, the anonymous fallback of a caught exception (`return null`), or a failure the
 mappers answer. -/

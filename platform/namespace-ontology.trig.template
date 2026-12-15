@@ -228,3 +228,22 @@
         acl:agentClass foaf:Agent .
 
 }
+
+# Solid-OIDC endpoints: the provider's (served on the root dataspace only) and the dataspace's client ID document
+
+<acl/authorizations/solid-oidc/>
+{
+
+    <acl/authorizations/solid-oidc/> a dh:Item ;
+        sioc:has_container <acl/authorizations/> ;
+        dct:title "Solid-OIDC access" ;
+        foaf:primaryTopic <acl/authorizations/solid-oidc/#this> .
+
+    <acl/authorizations/solid-oidc/#this> a acl:Authorization ;
+        rdfs:label "Solid-OIDC access" ;
+        rdfs:comment "Allows everyone to sign in with Solid-OIDC: to read the provider's configuration, keys and client ID document, to ask for and answer an authorization, and to redeem a code or refresh token" ;
+        acl:accessTo <${end_user_origin}/.well-known/openid-configuration>, <${end_user_origin}/oidc/jwks>, <${end_user_origin}/oidc/authorize>, <${end_user_origin}/oidc/token>, <${end_user_origin}/oidc/session>, <${end_user_origin}/oidc/client>, <${admin_origin}/oidc/client> ;
+        acl:mode acl:Read, acl:Append ;
+        acl:agentClass foaf:Agent, acl:AuthenticatedAgent .
+
+}

@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<!-- the code is in this page's query: it is not to leave with a Referer -->
+<meta name="referrer" content="no-referrer"/>
+<title>Signing in…</title>
+<!-- where a Solid-OIDC provider sends the browser back to with a code (the dataspace's client ID document names it): the
+     page redeems the code for the tokens, keeps them for its origin, and returns to the page that asked (js/fetch.js) -->
+<script src="../js/fetch.js"></script>
+<script src="callback.js"></script>
+</head>
+<body></body>
+</html>

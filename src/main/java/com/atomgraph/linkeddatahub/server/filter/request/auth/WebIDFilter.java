@@ -275,6 +275,22 @@ public class WebIDFilter extends AuthenticationFilter
      */
     public Model loadWebIDFromURI(URI webID)
     {
+        return loadWebIDFromURI(getSystem(), getClient(), getAcceptableMediaTypes(), webID);
+    }
+
+    /**
+     * Loads WebID document model by dereferencing the given WebID URI, and its public key's document if the key is not
+     * described in it. Every hop is validated, redirects included. Shared with the verifier of Solid-OIDC tokens, which
+     * reads the same document for the issuer the agent trusts.
+     *
+     * @param system system application
+     * @param client HTTP client without a client certificate
+     * @param acceptableMediaTypes the RDF media types to accept
+     * @param webID WebID URI
+     * @return document model
+     */
+    public static Model loadWebIDFromURI(com.atomgraph.linkeddatahub.Application system, Client client, jakarta.ws.rs.core.MediaType[] acceptableMediaTypes, URI webID)
+    {
         try
         {
             Model model = ModelFactory.createDefaultModel();
@@ -283,8 +299,8 @@ public class WebIDFilter extends AuthenticationFilter
             URI webIDDoc = new URI(webID.getScheme(), webID.getSchemeSpecificPart(), null).normalize();
             
             // redirects are followed with every hop validated
-            RedirectingClient redirectingClient = new RedirectingClient(getSystem().getURLValidator());
-            try (Response cr1 = redirectingClient.get(getClient()::target, webIDDoc, target -> target.request(getAcceptableMediaTypes()).get()).response())
+            RedirectingClient redirectingClient = new RedirectingClient(system.getURLValidator());
+            try (Response cr1 = redirectingClient.get(client::target, webIDDoc, target -> target.request(acceptableMediaTypes).get()).response())
             {
                 if (!cr1.getStatusInfo().getFamily().equals(Response.Status.Family.SUCCESSFUL))
                 {
@@ -299,11 +315,11 @@ public class WebIDFilter extends AuthenticationFilter
                 if (certKeyRes != null && certKeyRes.isURIResource())
                 {
                     URI certKey = URI.create(certKeyRes.getURI());
-                    getSystem().getURLValidator().validate(certKey); // LNK-004: Prevent SSRF via cert:key reference in WebID document
+                    system.getURLValidator().validate(certKey); // LNK-004: Prevent SSRF via cert:key reference in WebID document
                     // remove fragment identifier to get document URI
                     URI certKeyDoc = new URI(certKey.getScheme(), certKey.getSchemeSpecificPart(), null).normalize();
 
-                    try (Response cr2 = redirectingClient.get(getClient()::target, certKeyDoc, target -> target.request(getAcceptableMediaTypes()).get()).response())
+                    try (Response cr2 = redirectingClient.get(client::target, certKeyDoc, target -> target.request(acceptableMediaTypes).get()).response())
                     {
                         if (!cr2.getStatusInfo().getFamily().equals(Response.Status.Family.SUCCESSFUL))
                         {

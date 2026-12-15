@@ -1480,4 +1480,47 @@ exclude-result-prefixes="#all"
         </xsl:apply-templates>
     </xsl:template>
 
+    <!-- the account menu of the agent a page is for: the server renders it for the agent it authenticated
+         (layout.xsl, ldh:AccountMenu mode), the client for a page signed in by a Solid-OIDC token alone, which the server
+         rendered for nobody (client.xsl). A logout endpoint ends the login the browser holds; a token session from
+         another provider is only dropped by the page -->
+    <xsl:template name="ldh:AccountMenu">
+        <xsl:param name="label" as="xs:string?"/> <!-- the agent's label, whose initials the avatar shows -->
+        <xsl:param name="agents" as="element()*"/> <!-- the agent descriptions the menu links to -->
+        <xsl:param name="logout" as="xs:anyURI?"/>
+        <xsl:param name="drop-token" select="false()" as="xs:boolean"/>
+
+        <!-- .ldh-avatar-wrap is the design's avatar anchor; .ac-menu-anchor keeps the CSR menu handler and its is-open state -->
+        <div class="ac-menu-anchor ldh-avatar-wrap">
+            <xsl:variable name="agent-label" select="$label" as="xs:string?"/>
+            <button type="button" class="drop-toggle ldh-avatar" aria-haspopup="menu" aria-expanded="false" title="{$agent-label}">
+                <xsl:value-of select="string-join(for $word in tokenize(normalize-space($agent-label), ' ')[position() le 2] return upper-case(substring($word, 1, 1)))"/>
+            </button>
+            <div class="ac-menu al-end" role="menu">
+                <xsl:for-each select="$agents">
+                    <xsl:apply-templates select="@rdf:about" mode="xhtml:Anchor">
+                        <xsl:with-param name="class" select="'ac-menu-item'"/>
+                        <xsl:with-param name="role" select="'menuitem'"/>
+                    </xsl:apply-templates>
+                </xsl:for-each>
+                <xsl:if test="exists($logout)">
+                    <form method="post" action="{$logout}">
+                        <button type="submit" class="ac-menu-item" role="menuitem">
+                            <xsl:value-of>
+                                <xsl:apply-templates select="key('resources', 'logout', ldh:translations())" mode="ac:label"/>
+                            </xsl:value-of>
+                        </button>
+                    </form>
+                </xsl:if>
+                <xsl:if test="$drop-token">
+                    <button type="button" class="ac-menu-item ldh-token-logout" role="menuitem">
+                        <xsl:value-of>
+                            <xsl:apply-templates select="key('resources', 'logout', ldh:translations())" mode="ac:label"/>
+                        </xsl:value-of>
+                    </button>
+                </xsl:if>
+            </div>
+        </div>
+    </xsl:template>
+
 </xsl:stylesheet>

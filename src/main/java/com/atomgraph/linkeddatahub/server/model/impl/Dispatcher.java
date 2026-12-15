@@ -194,6 +194,72 @@ public class Dispatcher
     }
 
     /**
+     * Returns the Solid-OIDC provider's configuration (root dataspace only).
+     *
+     * @return endpoint resource
+     */
+    @Path(com.atomgraph.linkeddatahub.server.oidc.Paths.CONFIGURATION)
+    public Class getOpenIDConfiguration()
+    {
+        return com.atomgraph.linkeddatahub.resource.oidc.Configuration.class;
+    }
+
+    /**
+     * Returns the Solid-OIDC provider's keys (root dataspace only).
+     *
+     * @return endpoint resource
+     */
+    @Path(com.atomgraph.linkeddatahub.server.oidc.Paths.JWKS)
+    public Class getOpenIDKeys()
+    {
+        return com.atomgraph.linkeddatahub.resource.oidc.JWKS.class;
+    }
+
+    /**
+     * Returns the Solid-OIDC provider's authorization endpoint (root dataspace only).
+     *
+     * @return endpoint resource
+     */
+    @Path(com.atomgraph.linkeddatahub.server.oidc.Paths.AUTHORIZE)
+    public Class getOpenIDAuthorize()
+    {
+        return com.atomgraph.linkeddatahub.resource.oidc.Authorize.class;
+    }
+
+    /**
+     * Returns the Solid-OIDC provider's token endpoint (root dataspace only).
+     *
+     * @return endpoint resource
+     */
+    @Path(com.atomgraph.linkeddatahub.server.oidc.Paths.TOKEN)
+    public Class getOpenIDToken()
+    {
+        return com.atomgraph.linkeddatahub.resource.oidc.Token.class;
+    }
+
+    /**
+     * Returns who the browser is logged in as at the Solid-OIDC provider (root dataspace only).
+     *
+     * @return endpoint resource
+     */
+    @Path(com.atomgraph.linkeddatahub.server.oidc.Paths.SESSION)
+    public Class getOpenIDSession()
+    {
+        return com.atomgraph.linkeddatahub.resource.oidc.Session.class;
+    }
+
+    /**
+     * Returns the client ID document of the dataspace's page.
+     *
+     * @return endpoint resource
+     */
+    @Path(com.atomgraph.linkeddatahub.server.oidc.Paths.CLIENT)
+    public Class getOpenIDClient()
+    {
+        return com.atomgraph.linkeddatahub.resource.oidc.ClientID.class;
+    }
+
+    /**
      * Returns the dataspace's VoID description, at the well-known URI VoID registers.
      *
      * @return endpoint resource

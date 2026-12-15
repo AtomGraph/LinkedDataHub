@@ -159,14 +159,41 @@ That RDF request no longer reaches the server's Linked Data proxy. `js/fetch.js`
 - **Mapped documents** (the system ontologies, `prefix-mapping.ttl`) are read from the server's copy as RDF/XML
   under `/static/ontologies/`, by URI without the scheme (`OntologyServlet`, outside JAX-RS), both by the
   bootstrap's location mapping and by the wrapper.
-- **Left to the server**: a request for another dataspace from an ID token session, whose cookie is the page's
-  origin's alone, and an authenticated write to another origin, which needs the agent delegated. Both still go through
-  the deprecated `ProxyRequestFilter`, as do non-browser clients.
+- **A page with a Solid-OIDC token session** sends its agent's token, and none of the browser's credentials, to the
+  deployment's other dataspaces and with every write (see below). Another origin's read goes without it, and again
+  with it only when the origin answers `401` or `403`; an origin whose CORS does not allow the token's headers is read
+  without them, as before tokens.
+- **Left to the server**, on a page without a token: a request for another dataspace from an ID token session, whose
+  cookie is the page's origin's alone, and an authenticated write to another origin, which needs the agent delegated.
+  Both still go through the deprecated `ProxyRequestFilter`, as do non-browser clients, and so does a token's write
+  another origin refuses (an instance that does not accept tokens yet).
 
 `route()` in `fetch.js` is the decision; the client model transcribes it (`formal/client/LdhClient/Fetch.lean`) and
 proves credentials go only to trusted origins. `layout.xsl` installs the wrapper with its configuration before the
 SaxonJS transform starts. Nothing of another origin is parsed on the server, which closes the proxy's
 resource-exhaustion vector for browsers.
+
+### Solid-OIDC
+
+The root dataspace is the deployment's Solid-OIDC provider (`/.well-known/openid-configuration`, `oidc/authorize`,
+`oidc/token`, `oidc/jwks`, `oidc/session`; `server/oidc/Issuer`, `resource/oidc/`). It authenticates nobody itself: the
+authorization endpoint finds the agent by the certificate or the Google/ORCID cookie the browser holds on the root
+origin (the OAuth callback is there, and sets the cookie there too), and issues a code only if the agent's WebID names
+it (`solid:oidcIssuer`). Every dataspace's page is a client (`oidc/client`, called back at
+`static/com/atomgraph/linkeddatahub/oidc/callback.html`); the deployment's own pages are signed in without consent, any
+other client after the agent consents once. Tokens are DPoP-bound to a non-exportable WebCrypto key; a refresh token
+lasts as long as the login it was granted in (`Sessions.isLiveSession`).
+
+`js/oidc.js` (bundled into `js/fetch.js`) settles the page's token session before the client renders: an authenticated
+page signs in silently (`prompt=none`) in a hidden frame; a page the server rendered for nobody asks the provider
+(`oidc/session`, credentialed CORS that only the deployment's origins may read) and signs in if the browser is logged in
+there. Such a page is then rendered by the client with the token (`$ldh:tokenIssuer`, `$acl:agent` from the token),
+including the account menu (`ldh:AccountMenu`, shared by `layout.xsl` and `client.xsl`).
+
+`DPoPFilter` authenticates any provider's token, before the certificate and cookie filters: as the token's WebID, when
+its profile names the token's issuer, or refuses with `401`. A request carrying `Authorization` is never cached by the
+frontend Varnish, as one with a certificate or the ID token cookie is not. `OriginFilter` lets a token's write through
+from any origin. The authentication model covers it (`formal/auth/LdhAuth/Token.lean`).
 
 Key implementation files:
 - `src/main/js/rdf/` — `fetch.js` (the wrapper, built readable to `js/fetch.js`), `index.js` (the parsers, built to

@@ -36,6 +36,12 @@ sources=(
   src/main/java/com/atomgraph/linkeddatahub/client/GraphStoreClient.java
   src/main/java/com/atomgraph/linkeddatahub/client/filter/auth/WebIDDelegationFilter.java
   src/main/java/com/atomgraph/linkeddatahub/client/filter/auth/IDTokenDelegationFilter.java
+  src/main/java/com/atomgraph/linkeddatahub/server/filter/request/auth/DPoPFilter.java
+  src/main/java/com/atomgraph/linkeddatahub/server/oidc/TokenVerifier.java
+  src/main/java/com/atomgraph/linkeddatahub/server/oidc/Issuer.java
+  src/main/java/com/atomgraph/linkeddatahub/server/oidc/Clients.java
+  src/main/java/com/atomgraph/linkeddatahub/resource/oidc/Authorize.java
+  src/main/java/com/atomgraph/linkeddatahub/resource/oidc/Token.java
 )
 # web.xml is transcribed query by query: only these context params count
 queries=(webIDQuery userAccountQuery agentQuery)

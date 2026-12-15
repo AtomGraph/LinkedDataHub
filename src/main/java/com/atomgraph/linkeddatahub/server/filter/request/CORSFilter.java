@@ -54,11 +54,13 @@ public class CORSFilter implements ContainerRequestFilter, ContainerResponseFilt
 
     /** The methods a cross-origin request may use */
     public static final String ALLOW_METHODS = "GET, POST, PUT, DELETE, PATCH, HEAD, OPTIONS";
-    /** The request headers the client sends: content negotiation, the body's type, cache control and the preconditions */
-    public static final String ALLOW_HEADERS = "Accept, Accept-Language, Content-Type, Authorization, Cache-Control, If-Match, If-None-Match, If-Modified-Since, If-Unmodified-Since";
+    /** The request headers the client sends: content negotiation, the body's type, a Solid-OIDC token and its DPoP proof,
+     * cache control and the preconditions */
+    public static final String ALLOW_HEADERS = "Accept, Accept-Language, Content-Type, Authorization, DPoP, Cache-Control, If-Match, If-None-Match, If-Modified-Since, If-Unmodified-Since";
     /** The response headers the client reads: the hypermedia links, where a write put its document, the validators an
-     * edit sends back as <code>If-Match</code>, Memento's datetime, and what a resource allows and accepts */
-    public static final String EXPOSE_HEADERS = "Link, Location, Content-Location, ETag, Last-Modified, Memento-Datetime, Allow, Accept-Post, Retry-After";
+     * edit sends back as <code>If-Match</code>, Memento's datetime, what a resource allows and accepts, and why a token
+     * was refused */
+    public static final String EXPOSE_HEADERS = "Link, Location, Content-Location, ETag, Last-Modified, Memento-Datetime, Allow, Accept-Post, Retry-After, WWW-Authenticate, DPoP-Nonce";
     /** How long a browser may keep a preflight's answer, in seconds */
     public static final String MAX_AGE = "1728000";
 

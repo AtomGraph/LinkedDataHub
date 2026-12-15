@@ -184,6 +184,12 @@
             <version>4.6.0</version>
         </dependency>
         <dependency>
+            <!-- the Solid-OIDC provider and the verifier of its and other providers' tokens: JOSE, PKCE and DPoP -->
+            <groupId>com.nimbusds</groupId>
+            <artifactId>oauth2-oidc-sdk</artifactId>
+            <version>11.26.1</version>
+        </dependency>
+        <dependency>
             <groupId>net.jodah</groupId>
             <artifactId>expiringmap</artifactId>
             <version>0.5.11</version>

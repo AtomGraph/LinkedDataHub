@@ -99,6 +99,9 @@ extension-element-prefixes="ixsl"
     <xsl:include href="client/constructor.xsl"/>
 
     <xsl:param name="ldh:ajaxRendering" select="true()" as="xs:boolean"/>
+    <!-- the Solid-OIDC provider of the token the page is signed in by, when the server rendered it for nobody: the agent
+         is the token's ($acl:agent), and what the page shows is what the token may read (js/fetch.js) -->
+    <xsl:param name="ldh:tokenIssuer" as="xs:string?"/>
     <xsl:param name="ldh:renderSystemResources" select="false()" as="xs:boolean"/>
     <xsl:param name="ac:contextUri" as="xs:anyURI"/>
     <xsl:param name="lds:origin" select="lds:origin(ldh:request-uri())" as="xs:anyURI"/> <!-- emulates the server-side writer-set param: the shell origin serving static assets, as opposed to the pane-scoped lds:origin() -->
@@ -245,8 +248,46 @@ WHERE
                     <xsl:with-param name="query-params" select="if (ac:uri()) then (if (exists(ldh:query-params()?service)) then map{ 'service': ldh:query-params()?service } else map{}) else ldh:query-params()"/>
                     <xsl:with-param name="push-state" select="false()"/>
                     <!-- this is the only flow where a server-rendered document body is already in the DOM, so stamp it here rather than have the shared response handler infer it from page state. Not for proxied URIs: ProxyRequestFilter bypasses rendering and returns the local shell, so no body for the external resource was rendered -->
-                    <xsl:with-param name="server-rendered" select="not(ac:uri())"/>
+                    <!-- nor for a page signed in by a token alone, whose server render was for nobody -->
+                    <xsl:with-param name="server-rendered" select="not(ac:uri()) and empty($ldh:tokenIssuer)"/>
                 </xsl:call-template>
+
+                <!-- the header of a page signed in by a token alone shows the token's agent, as the server shows its own -->
+                <xsl:if test="exists($ldh:tokenIssuer) and $acl:agent">
+                    <xsl:variable name="request" select="map{ 'method': 'GET', 'href': ldh:href(ac:document-uri($acl:agent), map{}), 'headers': map{ 'Accept': 'application/rdf+xml' } }" as="map(*)"/>
+                    <ixsl:promise select="ixsl:http-request($request) => ixsl:then(ldh:token-account-menu#1)" on-failure="ldh:promise-failure((), 'client-error', ?)"/>
+                </xsl:if>
+    </xsl:template>
+
+    <!-- replaces the sign-up controls of a page signed in by a token alone with its agent's account menu. Logging out
+         ends the login at this deployment's provider, which ends the token's grant; a token of another provider's is
+         only dropped by the page -->
+    <xsl:function name="ldh:token-account-menu" ixsl:updating="yes">
+        <xsl:param name="response" as="map(*)"/>
+
+        <xsl:if test="$response?status = 200 and $response?body instance of document-node()">
+            <xsl:variable name="agent" select="key('resources', $acl:agent, $response?body)" as="element()*"/>
+            <xsl:variable name="deployment-issuer" select="$ldh:tokenIssuer = string($ac:contextUri)" as="xs:boolean"/>
+            <xsl:for-each select="ixsl:page()//div[contains-token(@class, 'ldh-header-actions')]">
+                <xsl:for-each select="div[contains-token(@class, 'ldh-sign-up')]">
+                    <xsl:sequence select="ixsl:call(., 'remove', [])[current-date() lt xs:date('2000-01-01')]"/>
+                </xsl:for-each>
+                <xsl:result-document href="?." method="ixsl:append-content">
+                    <xsl:call-template name="ldh:AccountMenu">
+                        <xsl:with-param name="label" select="if (exists($agent)) then ac:label($agent[1]) else string($acl:agent)"/>
+                        <xsl:with-param name="agents" select="$agent[1]"/>
+                        <xsl:with-param name="logout" select="if ($deployment-issuer) then resolve-uri('oauth2/logout', $ldh:tokenIssuer) else ()"/>
+                        <xsl:with-param name="drop-token" select="not($deployment-issuer)"/>
+                    </xsl:call-template>
+                </xsl:result-document>
+            </xsl:for-each>
+        </xsl:if>
+    </xsl:function>
+
+    <!-- a token session of another provider's ends where the page drops it -->
+    <xsl:template match="button[contains-token(@class, 'ldh-token-logout')]" mode="ixsl:onclick">
+        <xsl:sequence select="ixsl:call(ixsl:get(ixsl:window(), 'LDH_OIDC'), 'logout', [])[current-date() lt xs:date('2000-01-01')]"/>
+        <xsl:sequence select="ixsl:call(ixsl:get(ixsl:window(), 'location'), 'reload', [])[current-date() lt xs:date('2000-01-01')]"/>
     </xsl:template>
 
     <!-- TEMPLATES -->
