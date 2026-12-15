@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { RDF_ACCEPT, accepts, direct, route, wrap } from '../fetch.js';
+import { MAX_QUERY_URL, RDF_ACCEPT, accepts, direct, queryParams, route, wrap } from '../fetch.js';
 
 // The fetch wrapper's decision (route) and what it does with a direct request (direct), on a stub fetch that records
 // what it was sent. The conversions themselves are rdf-xml.test.js's and grddl.test.js's.
@@ -245,5 +245,75 @@ describe('a token another origin does not let through', () => {
     const response = await wrap(fetch, { ...config, token: true, trusted: [ ...config.trusted, 'https://remote.org' ] }, tokens)(proxied('https://remote.org/catalog/'), { headers: { Accept: 'application/sparql-results+xml' } });
     assert.equal(response.status, 200);
     assert.deepEqual(calls, [ 'DPoP token', null ]);
+  });
+});
+
+describe('a SPARQL query', () => {
+  const results = () => new Response('<sparql xmlns="http://www.w3.org/2005/sparql-results#"/>', { headers: { 'content-type': 'application/sparql-results+xml' } });
+  const ask = (body, type = 'application/sparql-query') => ({ method: 'POST', body, headers: { 'Content-Type': type, Accept: 'application/sparql-results+xml' } });
+
+  test('is told from a write by its body: a query, or a form with a query and no update', async () => {
+    const request = (body, type) => new Request('https://x.org/sparql', { method: 'POST', body, headers: { 'Content-Type': type } });
+    assert.equal(await queryParams(request('SELECT * {}', 'application/sparql-query')), 'query=SELECT%20*%20%7B%7D');
+    assert.equal(await queryParams(request('query=ASK%7B%7D&default-graph-uri=g', 'application/x-www-form-urlencoded')), 'query=ASK%7B%7D&default-graph-uri=g');
+    assert.equal(await queryParams(request('update=CLEAR%20ALL', 'application/x-www-form-urlencoded')), null);
+    assert.equal(await queryParams(request('uri=https%3A%2F%2Fx.org%2F', 'application/x-www-form-urlencoded')), null);
+    assert.equal(await queryParams(request('INSERT DATA {}', 'application/sparql-update')), null);
+  });
+
+  test('reads, whatever its method: another origin gets no token unless it asks, and an authenticated page no proxy', () => {
+    assert.deepEqual(route(proxied('https://remote.org/sparql'), 'POST', { ...config, token: true }, true),
+      { kind: 'direct', target: 'https://remote.org/sparql', credentials: 'omit', trusted: false, challenge: true });
+    for (const auth of [ 'webid', 'id-token', null ])
+      assert.deepEqual(route(proxied('https://remote.org/sparql'), 'POST', { ...config, auth }, true),
+        { kind: 'direct', target: 'https://remote.org/sparql', credentials: 'omit', trusted: false });
+  });
+
+  test('goes to another origin as a GET, with no token, body or content type', async () => {
+    const { fetch, calls } = stub(results());
+    const tokens = { authorization: async () => ({ authorization: 'DPoP token', dpop: 'proof' }) };
+    const response = await wrap(fetch, { ...config, token: true }, tokens)(proxied('https://remote.org/sparql'), ask('SELECT * {}'));
+    assert.equal(response.status, 200);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, 'https://remote.org/sparql?query=SELECT%20*%20%7B%7D');
+    assert.equal(calls[0].init.method, 'GET');
+    assert.equal(calls[0].init.body, undefined);
+    assert.equal(calls[0].init.headers.get('authorization'), null);
+    assert.equal(calls[0].init.headers.get('content-type'), null);
+    assert.equal(calls[0].init.headers.get('accept'), 'application/sparql-results+xml');
+  });
+
+  test('keeps its form\'s parameters, after the endpoint\'s own', async () => {
+    const { fetch, calls } = stub(results());
+    await wrap(fetch, config)(proxied('https://remote.org/sparql?x=1'), ask('query=ASK%7B%7D&default-graph-uri=g', 'application/x-www-form-urlencoded'));
+    assert.equal(calls[0].url, 'https://remote.org/sparql?x=1&query=ASK%7B%7D&default-graph-uri=g');
+  });
+
+  test('stays a POST to a trusted origin, with the browser\'s credentials', async () => {
+    const { fetch, calls } = stub(results());
+    await wrap(fetch, config)(proxied('https://admin.localhost:4443/sparql'), ask('SELECT * {}'));
+    assert.equal(calls[0].url, 'https://admin.localhost:4443/sparql');
+    assert.equal(calls[0].init.method, 'POST');
+    assert.equal(calls[0].init.credentials, 'include');
+  });
+
+  test('too long for a GET, it is a POST, and goes through the proxy if the origin refuses it', async () => {
+    const long = 'SELECT * { ' + '?s ?p ?o . '.repeat(MAX_QUERY_URL / 10) + '}';
+    const { fetch, calls } = stub(async (input) => input instanceof Request ? new Response(await input.text()) : new Response(null, { status: 403 }));
+    const response = await wrap(fetch, config)(proxied('https://remote.org/sparql'), ask(long));
+    assert.deepEqual(calls.map(c => c.url), [ 'https://remote.org/sparql', proxied('https://remote.org/sparql') ]);
+    assert.equal(calls[0].init.method, 'POST');
+    assert.equal(await response.text(), long);
+  });
+
+  test('a refused GET query is not sent through the proxy', async () => {
+    const { fetch, calls } = stub(new Response(null, { status: 403 }));
+    const response = await wrap(fetch, config)(proxied('https://remote.org/sparql'), ask('SELECT * {}'));
+    assert.equal(response.status, 403);
+    assert.equal(calls.length, 1);
+  });
+
+  test('an update stays a write', async () => {
+    assert.deepEqual(route(proxied('https://remote.org/sparql'), 'POST', config, false), { kind: 'pass' });
   });
 });

@@ -80,7 +80,9 @@ formal/client/tracks-code.sh origin/develop
   server's copy under `/static/ontologies/`, on the page's origin. One naming any other `http(s)` document on another
   origin goes to that origin instead. A page holding a Solid-OIDC token session (`js/oidc.js`) sends it with the token
   and none of the browser's credentials to this deployment's dataspaces and with every write (`token_where_named`,
-  `token_no_credentials`); another origin's read goes without it, until the origin asks (`token_not_announced`). Without a
+  `token_no_credentials`); another origin's read goes without it, until the origin asks (`token_not_announced`). A SPARQL query is a read,
+  whatever its method (`queryParams`), and goes to another origin as a `GET` where its URL is short enough; that rewrite
+  is below the model, which sees the read. Without a
   token, it goes with the browser's credentials if the origin is trusted (one of this deployment's dataspaces) and the
   agent's session is not an ID token's, with none if the origin is any other, unless it is an authenticated write,
   which stays with the proxy. A page the server rendered for nobody sends its token with its own origin's requests too,

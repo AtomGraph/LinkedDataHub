@@ -37,10 +37,11 @@
 - Web-Client 6.1.4-SNAPSHOT: `group-sort-triples.xsl` groups RDF/XML by subject as Jena does, as the function `ac:group-triples()`, and sorts nothing
 - A Google or ORCID login is in force on the root dataspace too, where its callback is, so the Solid-OIDC provider there knows the agent whichever dataspace the login started from
 - `OriginFilter` lets a write that carries a Solid-OIDC token through from any origin: a token is sent by the page, not added by the browser
+- The browser client sends a SPARQL query to another origin as a `GET` where its URL fits in 8 KB, and as a read, without the token unless the origin asks for it: it was a `POST`, which an instance's `OriginFilter` refuses from another origin and the proxy then served
 - CORS allows the `Authorization` and `DPoP` request headers and exposes `WWW-Authenticate` and `DPoP-Nonce`
 
 ### Deprecated
-- The Linked Data proxy (`ProxyRequestFilter`): the browser client uses it only on a page without a token session, for a request to another dataspace from an ID token session and for an authenticated write to another origin, and for a token's write another origin refuses, from an instance that does not accept tokens yet
+- The Linked Data proxy (`ProxyRequestFilter`): the browser client uses it only on a page without a token session, for a request to another dataspace from an ID token session and for an authenticated write to another origin, and for a token's write another origin refuses, from an instance that does not accept tokens yet, and for a query too long for a `GET` that another origin refuses
 - The server-side GRDDL filters (`JSONGRDDLFilter`, `JSONGRDDLFilterProvider`, `YouTubeGRDDLFilter`, `YouTubeGRDDLFilterProvider`), which serve only the proxy
 
 ### Fixed

@@ -330,6 +330,16 @@
   function isRead(method) {
     return ["GET", "HEAD"].includes(String(method || "GET").toUpperCase());
   }
+  var MAX_QUERY_URL = 8e3;
+  async function queryParams(request2) {
+    if (request2.method.toUpperCase() !== "POST") return null;
+    const type = baseType(request2.headers.get("content-type"));
+    if (type === "application/sparql-query") return "query=" + encodeURIComponent(await request2.clone().text());
+    if (type !== "application/x-www-form-urlencoded") return null;
+    const form = await request2.clone().text();
+    const params = new URLSearchParams(form);
+    return params.has("query") && !params.has("update") ? form : null;
+  }
   function documentUri(uri) {
     const hash = uri.indexOf("#");
     return hash === -1 ? uri : uri.substring(0, hash);
@@ -337,9 +347,10 @@
   function mappedLocation(config, document2) {
     return config.ontologies + document2.replace(/^https?:\/\//, "");
   }
-  function route(url, method, config) {
+  function route(url, method, config, query = false) {
     const pass = { kind: "pass" };
     const own = config.token && !config.auth ? { kind: "pass", token: true } : pass;
+    const read = isRead(method) || query;
     let request2;
     try {
       request2 = new URL(url, config.origin + "/");
@@ -361,14 +372,14 @@
       return { kind: "direct", target: mappedLocation(config, documentUri(target)), credentials: "omit", trusted: true };
     if (config.token) {
       const trusted = config.trusted.includes(parsed.origin);
-      if (trusted || !isRead(method)) return { kind: "direct", target, credentials: "omit", trusted, token: true };
+      if (trusted || !read) return { kind: "direct", target, credentials: "omit", trusted, token: true };
       return { kind: "direct", target, credentials: "omit", trusted: false, challenge: true };
     }
     if (config.trusted.includes(parsed.origin)) {
       if (config.auth === "id-token") return pass;
       return { kind: "direct", target, credentials: "include", trusted: true };
     }
-    if (!isRead(method) && config.auth) return pass;
+    if (!read && config.auth) return pass;
     return { kind: "direct", target, credentials: "omit", trusted: false };
   }
   function requestedAccept(url, headers) {
@@ -441,7 +452,7 @@
   async function direct(config, fetch2, request2, decision, authorize) {
     const accept = requestedAccept(request2.url, request2.headers);
     const wantsRdfXml = accepts(accept, RDF_XML);
-    if (!decision.trusted && request2.method === "GET" && wantsRdfXml) {
+    if (!decision.trusted && !decision.query && request2.method === "GET" && wantsRdfXml) {
       try {
         const gleaned = await grddl(config, fetch2, decision.target);
         if (gleaned) return gleaned;
@@ -512,9 +523,11 @@
     return async function(input, init) {
       const url = input instanceof Request ? input.url : String(input);
       const method = init && init.method || (input instanceof Request ? input.method : "GET");
-      const decision = route(url, method, config);
-      if (decision.kind === "pass" && !(decision.token && authorize)) return fetch2(input, init);
-      const request2 = new Request(input, init);
+      let request2 = isRead(method) ? null : new Request(input, init);
+      const query = request2 ? await queryParams(request2) : null;
+      let decision = route(url, method, config, query !== null);
+      if (decision.kind === "pass" && !(decision.token && authorize)) return request2 ? fetch2(request2) : fetch2(input, init);
+      request2 = request2 || new Request(input, init);
       if (decision.kind === "pass") {
         const auth = await authorize(request2.method, request2.url);
         if (!auth) return fetch2(request2);
@@ -522,7 +535,17 @@
         for (const [name, value] of Object.entries(auth)) headers.set(name, value);
         return fetch2(new Request(request2, { headers }));
       }
-      const fallback = decision.token && !decision.trusted && !isRead(method) && config.auth ? request2.clone() : null;
+      if (query !== null && decision.kind === "direct" && !decision.trusted) {
+        const target = decision.target + (decision.target.includes("?") ? "&" : "?") + query;
+        const headers = new Headers(request2.headers);
+        headers.delete("content-type");
+        decision = { ...decision, query: true };
+        if (target.length <= MAX_QUERY_URL) {
+          decision.target = target;
+          request2 = new Request(request2.url, { method: "GET", headers, signal: request2.signal });
+        }
+      }
+      const fallback = !decision.trusted && !isRead(request2.method) && (decision.token && config.auth || query !== null) ? request2.clone() : null;
       try {
         const response = await direct(config, fetch2, request2, decision, authorize);
         if (fallback && (response.status === 401 || response.status === 403)) return fetch2(fallback);

@@ -70,7 +70,8 @@ inductive Decision where
 /-- The page's own origin's request: with the token on a page signed in by it alone. -/
 def own (c : Config) : Decision := .pass (c.token && c.auth == .anonymous)
 
-/-- `route`. `read` is whether the method is `GET` or `HEAD`. -/
+/-- `route`. `read` is whether the request only reads: its method is `GET` or `HEAD`, or it is a SPARQL query
+(`queryParams`), which reads whatever its method. -/
 def route (c : Config) (r : Request) (read : Bool) : Decision :=
   match r with
   | .other => .pass false
@@ -90,7 +91,7 @@ def route (c : Config) (r : Request) (read : Bool) : Decision :=
 /-! ## Where credentials and tokens go -/
 
 /-- Every case of a request that names a document: whether it is `http(s)`, on the page's origin, mapped, trusted; how the
-agent is authenticated; whether the page holds a token; whether the method reads. `route` branches on nothing else. -/
+agent is authenticated; whether the page holds a token; whether the request reads. `route` branches on nothing else. -/
 macro "cases_route" c:ident t:ident read:ident : tactic => `(tactic|
   (cases hw : ($t).web <;> cases ho : (($t).origin == ($c).origin) <;> cases hm : ($c).mapped.contains ($t).doc <;>
     cases ht : ($c).trusted.contains ($t).origin <;> cases ha : ($c).auth <;> cases hk : ($c).token <;> cases $read:ident <;>

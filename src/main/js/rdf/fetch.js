@@ -8,8 +8,10 @@
 // credentials (the client certificate, the origin's own cookie), which ixsl:http-request cannot ask for itself
 // (SaxonJS feature #7073). A request on any other origin goes with none.
 //
-// A page that holds a Solid-OIDC token session (oidc.js) sends every request for another origin with its token, and
-// none of the browser's credentials: the agent is its own WebID on every origin that accepts the token, trusted or not.
+// A page that holds a Solid-OIDC token session (oidc.js) sends its token, and none of the browser's credentials, with
+// every request for one of this deployment's dataspaces and with every write; another origin's read gets it only when
+// the origin asks (401, 403). A SPARQL query reads, whatever its method, and goes to another origin as a GET where its
+// URL is short enough: it needs no preflight, and an instance refuses no GET from another origin, as it may a POST.
 // A page the server rendered for nobody, signed in by a token alone, sends it with its own origin's requests too.
 //
 // Without a token, two kinds stay on the proxy, where it delegates the caller as no direct request can: a request on a
@@ -38,6 +40,23 @@ export function isRead(method) {
   return [ 'GET', 'HEAD' ].includes(String(method || 'GET').toUpperCase());
 }
 
+// the longest URL a SPARQL query is sent to another origin in: servers commonly accept 8 KB request lines
+export const MAX_QUERY_URL = 8000;
+
+/**
+ * The query a SPARQL protocol request carries, as the parameters of a GET: a POST with the query as its body, or a form
+ * with a query and no update. A query only reads, however it is sent; null for anything else.
+ */
+export async function queryParams(request) {
+  if (request.method.toUpperCase() !== 'POST') return null;
+  const type = baseType(request.headers.get('content-type'));
+  if (type === 'application/sparql-query') return 'query=' + encodeURIComponent(await request.clone().text());
+  if (type !== 'application/x-www-form-urlencoded') return null;
+  const form = await request.clone().text();
+  const params = new URLSearchParams(form);
+  return params.has('query') && !params.has('update') ? form : null;
+}
+
 /** A URI without its fragment, as ac:document-uri gives it. */
 export function documentUri(uri) {
   const hash = uri.indexOf('#');
@@ -57,13 +76,15 @@ export function mappedLocation(config, document) {
  * @param {{origin: string, trusted: string[], mapped: string[], ontologies: string, auth: ('webid'|'id-token'|null), token: boolean}} config
  *   the page's origin, this deployment's dataspace origins, the mapped document URIs and where the server serves them,
  *   how the server knows the page's agent, and whether the page holds a token session
+ * @param {boolean} query whether the request is a SPARQL query, which reads whatever its method
  * @returns {{kind: 'pass', token?: true} | {kind: 'direct', target: string, credentials: ('include'|'omit'), trusted: boolean, token?: true, challenge?: true}}
  */
-export function route(url, method, config) {
+export function route(url, method, config, query = false) {
   const pass = { kind: 'pass' };
   // a page the server rendered for nobody knows its agent by the token alone, which its own origin's requests need too
   const own = config.token && !config.auth ? { kind: 'pass', token: true } : pass;
 
+  const read = isRead(method) || query;
   let request;
   try { request = new URL(url, config.origin + '/'); } catch { return pass; }
   if (request.origin !== config.origin) return pass;
@@ -82,7 +103,7 @@ export function route(url, method, config) {
   // the agent is not announced to every origin the page reads
   if (config.token) {
     const trusted = config.trusted.includes(parsed.origin);
-    if (trusted || !isRead(method)) return { kind: 'direct', target, credentials: 'omit', trusted, token: true };
+    if (trusted || !read) return { kind: 'direct', target, credentials: 'omit', trusted, token: true };
     return { kind: 'direct', target, credentials: 'omit', trusted: false, challenge: true };
   }
 
@@ -91,7 +112,7 @@ export function route(url, method, config) {
     return { kind: 'direct', target, credentials: 'include', trusted: true };
   }
 
-  if (!isRead(method) && config.auth) return pass; // the proxy delegates the agent to another origin's write
+  if (!read && config.auth) return pass; // the proxy delegates the agent to another origin's write
   return { kind: 'direct', target, credentials: 'omit', trusted: false };
 }
 
@@ -188,7 +209,7 @@ export async function direct(config, fetch, request, decision, authorize) {
   const accept = requestedAccept(request.url, request.headers);
   const wantsRdfXml = accepts(accept, RDF_XML);
 
-  if (!decision.trusted && request.method === 'GET' && wantsRdfXml) {
+  if (!decision.trusted && !decision.query && request.method === 'GET' && wantsRdfXml) {
     try {
       const gleaned = await grddl(config, fetch, decision.target);
       if (gleaned) return gleaned;
@@ -280,10 +301,14 @@ export function wrap(fetch, config, tokens) {
   return async function (input, init) {
     const url = input instanceof Request ? input.url : String(input);
     const method = (init && init.method) || (input instanceof Request ? input.method : 'GET');
-    const decision = route(url, method, config);
-    if (decision.kind === 'pass' && !(decision.token && authorize)) return fetch(input, init);
+    // a write's body is read to tell a SPARQL query, which only reads, from a write; the request is made once, since a
+    // Request made from another takes over its body
+    let request = isRead(method) ? null : new Request(input, init);
+    const query = request ? await queryParams(request) : null;
+    let decision = route(url, method, config, query !== null);
+    if (decision.kind === 'pass' && !(decision.token && authorize)) return request ? fetch(request) : fetch(input, init);
 
-    const request = new Request(input, init);
+    request = request || new Request(input, init);
     if (decision.kind === 'pass') {
       const auth = await authorize(request.method, request.url);
       if (!auth) return fetch(request);
@@ -292,9 +317,24 @@ export function wrap(fetch, config, tokens) {
       return fetch(new Request(request, { headers }));
     }
 
-    // a write the token does not get through may be to an instance that does not accept tokens yet: the proxy
-    // delegates the agent there as before. Its body is kept for that
-    const fallback = decision.token && !decision.trusted && !isRead(method) && config.auth ? request.clone() : null;
+    // a query to another origin is a GET where its URL is short enough: it needs no preflight, an origin can cache it,
+    // and an instance refuses no GET from another origin, as it may refuse a POST (OriginFilter)
+    if (query !== null && decision.kind === 'direct' && !decision.trusted) {
+      const target = decision.target + (decision.target.includes('?') ? '&' : '?') + query;
+      const headers = new Headers(request.headers);
+      headers.delete('content-type');
+      decision = { ...decision, query: true };
+      if (target.length <= MAX_QUERY_URL) {
+        decision.target = target;
+        request = new Request(request.url, { method: 'GET', headers, signal: request.signal });
+      }
+    }
+
+    // a write the token does not get through may be to an instance that does not accept tokens yet, and a query too
+    // long for a GET to an instance that refuses another origin's POST: the proxy sends them as before. The body is
+    // kept for that
+    const fallback = !decision.trusted && !isRead(request.method) &&
+      ((decision.token && config.auth) || query !== null) ? request.clone() : null;
     try {
       const response = await direct(config, fetch, request, decision, authorize);
       if (fallback && (response.status === 401 || response.status === 403)) return fetch(fallback);
