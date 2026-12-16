@@ -52,8 +52,8 @@ theorem newPane_local {page doc : Str} {ds : Bool} (h : origin doc = origin page
   · cases hb
 
 /-- **A proxied document's response moves `lds:base()`.** A document from another origin whose response names any
-`lds:dataspace` gets a pane whose base is that origin. The Linked Data proxy forwards the origin's `Link` headers
-as they are (`ProxyRequestFilter.overlayHeaders`), so the origin decides. -/
+`lds:dataspace` gets a pane whose base is that origin. The client reads the origin's `Link` headers as the origin
+sends them (`js/fetch.js`), so the origin decides. -/
 theorem newPane_base {page doc : Str} : base page (some (newPane doc true)) = origin doc ++ ['/'] := rfl
 
 end LdhClient

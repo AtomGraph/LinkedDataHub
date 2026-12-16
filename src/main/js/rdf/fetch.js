@@ -1,9 +1,8 @@
 // Where the client's requests for documents on other origins go.
 //
-// The stylesheets address a document on another origin by ?uri= on the page's origin (ldh:href), which the server's
-// Linked Data proxy used to fetch, parse and answer as RDF/XML. The proxy is deprecated: this wraps window.fetch, which
-// Saxon-JS's ixsl:http-request and document() both call, and sends such a request to the document's own origin
-// instead, reading what comes back into the RDF/XML the stylesheets read (js/rdf.min.js, convert/rdf-xml.xsl,
+// The stylesheets address a document on another origin by ?uri= on the page's origin (ldh:href), the address of the
+// page that browses it. The server does not serve that document: this wraps window.fetch, which Saxon-JS's
+// ixsl:http-request and document() both call, and sends such a request to the document's own origin, reading what comes back into the RDF/XML the stylesheets read (js/rdf.min.js, convert/rdf-xml.xsl,
 // GRDDL stylesheets). A request on a trusted origin, one of this deployment's dataspaces, goes with the browser's
 // credentials (the client certificate, the origin's own cookie), which ixsl:http-request cannot ask for itself
 // (SaxonJS feature #7073). A request on any other origin goes with none.
@@ -14,10 +13,9 @@
 // URL is short enough: it needs no preflight, and an instance refuses no GET from another origin, as it may a POST.
 // A page the server rendered for nobody, signed in by a token alone, sends it with its own origin's requests too.
 //
-// Without a token, two kinds stay on the proxy, where it delegates the caller as no direct request can: a request on a
-// trusted origin from an ID token session, whose cookie belongs to the page's origin alone, and a write to another
-// origin from an authenticated agent, which the proxy delegates with the platform's certificate and On-Behalf-Of. A
-// token's write that another origin refuses goes there too, for an instance that does not accept tokens yet. A mapped
+// Without a token, an ID token session's request on a trusted origin goes with no credentials, as its cookie belongs
+// to the page's origin alone, and another origin's write goes with none either: the agent is known there only by a
+// token. Every request for another origin's document goes to that origin; none is left to the page's server. A mapped
 // URI (a system ontology) is read from the server's copy under /static/ontologies/ (OntologyServlet), its URI without
 // the scheme. route() is the decision, and the formal model of the client transcribes it
 // (formal/client/LdhClient/Fetch.lean).
@@ -31,8 +29,8 @@ const SPARQL_RESULTS = [ 'application/sparql-results+xml', 'application/sparql-r
 // longest Accept that is a CORS-safelisted header: a longer one makes every such read a preflight, which many Linked Data
 // servers do not answer
 export const RDF_ACCEPT = 'application/rdf+xml, text/turtle;q=0.9, application/ld+json;q=0.8, application/n-triples;q=0.8, text/html;q=0.1';
-// the request headers sent to another origin: content negotiation, the body's type and the preconditions, as the proxy
-// forwarded; any other would need the origin to allow it in a preflight
+// the request headers sent to another origin: content negotiation, the body's type and the preconditions; any other
+// would need the origin to allow it in a preflight
 const FOREIGN_HEADERS = [ 'accept', 'accept-language', 'content-type', 'if-match', 'if-none-match', 'if-modified-since', 'if-unmodified-since' ];
 
 /** Whether a method only reads. */
@@ -107,13 +105,10 @@ export function route(url, method, config, query = false) {
     return { kind: 'direct', target, credentials: 'omit', trusted: false, challenge: true };
   }
 
-  if (config.trusted.includes(parsed.origin)) {
-    if (config.auth === 'id-token') return pass; // the session cookie is the page's origin's alone
-    return { kind: 'direct', target, credentials: 'include', trusted: true };
-  }
-
-  if (!read && config.auth) return pass; // the proxy delegates the agent to another origin's write
-  return { kind: 'direct', target, credentials: 'omit', trusted: false };
+  // without a token, the browser's credentials go to this deployment's dataspaces, except from an ID token session,
+  // whose cookie is the page's origin's alone; anything else goes with none
+  const trusted = config.trusted.includes(parsed.origin);
+  return { kind: 'direct', target, credentials: trusted && config.auth !== 'id-token' ? 'include' : 'omit', trusted };
 }
 
 /** The media type a ?uri= request asks for: its accept parameter, which the server reads as the Accept header, or the header. */
@@ -201,7 +196,7 @@ async function grddl(config, fetch, target) {
 }
 
 /**
- * The request sent to the document's own origin, and its response read as the stylesheets read the proxy's.
+ * The request sent to the document's own origin, and its response read into the RDF/XML the stylesheets read.
  *
  * @param authorize gives the headers that authenticate a request by the page's token, for a decision with a token
  */
@@ -236,7 +231,7 @@ export async function direct(config, fetch, request, decision, authorize) {
     headers: sent,
     body,
     credentials: decision.credentials,
-    // no Referer, as the proxy forwarded none: an origin answers the request, not the page it came from (a form
+    // no Referer: an origin answers the request, not the page it came from (a form
     // endpoint such as /clear redirects to its Referer, which would be across origins), and another origin learns
     // nothing of the page
     referrerPolicy: 'no-referrer',
@@ -301,19 +296,16 @@ export function wrap(fetch, config, tokens) {
   return async function (input, init) {
     const url = input instanceof Request ? input.url : String(input);
     const method = (init && init.method) || (input instanceof Request ? input.method : 'GET');
-    // a request passed whether or not it is a query goes as it was given: a Request made from it would take over its
-    // body, which then reaches fetch as a stream. Otherwise a write's body is read to tell a SPARQL query, which only
-    // reads, from a write; the request is made once, for the same reason
-    const asWrite = route(url, method, config);
-    const asQuery = isRead(method) ? asWrite : route(url, method, config, true);
-    const passed = decision => decision.kind === 'pass' && !(decision.token && authorize);
-    if (passed(asWrite) && passed(asQuery)) return fetch(input, init);
+    let decision = route(url, method, config);
+    // a request left alone goes as it was made, its body untouched: a Request made from another takes over its body,
+    // which then goes as a stream
+    if (decision.kind === 'pass' && !(decision.token && authorize)) return fetch(input, init);
 
     let request = new Request(input, init);
-    const query = isRead(method) ? null : await queryParams(request);
-    let decision = query !== null ? asQuery : asWrite;
-    if (passed(decision)) return fetch(request);
-
+    // the body of a write sent to another origin is read to tell a SPARQL query, which only reads, from a write. Whether
+    // a request reads decides nothing else: a request left to the page's origin is left alone either way
+    const query = decision.kind === 'direct' && !isRead(method) ? await queryParams(request) : null;
+    if (query !== null) decision = route(url, method, config, true);
     if (decision.kind === 'pass') {
       const auth = await authorize(request.method, request.url);
       if (!auth) return fetch(request);
@@ -335,26 +327,52 @@ export function wrap(fetch, config, tokens) {
       }
     }
 
-    // a write the token does not get through may be to an instance that does not accept tokens yet, and a query too
-    // long for a GET to an instance that refuses another origin's POST: the proxy sends them as before. The body is
-    // kept for that
-    const fallback = !decision.trusted && !isRead(request.method) &&
-      ((decision.token && config.auth) || query !== null) ? request.clone() : null;
     try {
-      const response = await direct(config, fetch, request, decision, authorize);
-      if (fallback && (response.status === 401 || response.status === 403)) return fetch(fallback);
-      return response;
+      return await direct(config, fetch, request, decision, authorize);
     } catch (error) {
       if (request.signal && request.signal.aborted) throw error;
-      // a failure of the wrapper's own is this request's, answered as the proxy answered one it could not serve
+      // a failure of the wrapper's own is this request's: the origin could not be read
       console.error(`Could not read ${decision.target}`, error);
       return status(502, 'Bad Gateway');
     }
   };
 }
 
+/**
+ * Where a synchronous read goes: Saxon-JS's document(), doc() and doc-available() fetch a document missing from its pool
+ * with a synchronous XMLHttpRequest, which no fetch wrapper sees. Such a read of a ?uri= request goes where route()
+ * sends it, read as it is: the reads that remain synchronous are of this deployment's or another instance's endpoints
+ * and documents, which answer in RDF/XML themselves. A synchronous request cannot be signed with the page's token (the
+ * key signs asynchronously), so it carries the browser's credentials where route() would send the token, which goes to
+ * this deployment's dataspaces only. The ?uri= request's other parameters (accept) go with the document's URI.
+ *
+ * @returns {{url: string, withCredentials: boolean} | null} null for a request left as it was made
+ */
+export function syncTarget(url, method, config) {
+  if (!isRead(method)) return null;
+  const decision = route(url, method, config);
+  if (decision.kind !== 'direct') return null;
+
+  const target = new URL(decision.target);
+  for (const [ name, value ] of new URL(url, config.origin + '/').searchParams)
+    if (name !== 'uri' && !target.searchParams.has(name)) target.searchParams.append(name, value);
+  return { url: target.href, withCredentials: decision.credentials === 'include' || (decision.trusted && !!decision.token) };
+}
+
 if (typeof window !== 'undefined') {
   const browserFetch = window.fetch.bind(window);
+
+  // a synchronous read of a ?uri= request goes where syncTarget() says, once the page's configuration is known
+  if (typeof XMLHttpRequest !== 'undefined') {
+    const open = XMLHttpRequest.prototype.open;
+    XMLHttpRequest.prototype.open = function (method, url, async, ...rest) {
+      const config = window.LDH_FETCH && window.LDH_FETCH.config;
+      const target = async === false && config ? syncTarget(String(url), method, config) : null;
+      if (!target) return open.apply(this, arguments);
+      open.call(this, method, target.url, false, ...rest);
+      if (target.withCredentials) this.withCredentials = true;
+    };
+  }
   const tokens = { authorization: (method, url) => oidc.authorization(browserFetch, method, url) };
 
   window.LDH_FETCH = {

@@ -20,11 +20,8 @@ import com.atomgraph.linkeddatahub.cli.BaseCommand;
 import com.atomgraph.linkeddatahub.cli.http.HttpException;
 import com.atomgraph.linkeddatahub.cli.mixin.BaseMixin;
 import com.atomgraph.linkeddatahub.rdf.vocabulary.LDH;
-import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import java.net.URI;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
@@ -39,9 +36,8 @@ import picocli.CommandLine.Mixin;
 import picocli.CommandLine.Option;
 
 /**
- * Lists the packages the registry offers, marking the ones the application imports. Registry URIs
- * are not the application's own, so the catalog is read through the Linked Data proxy - the same
- * way the application settings modal reads it.
+ * Lists the packages the registry offers, marking the ones the application imports. The catalog is
+ * read from the registry itself, as the application settings modal reads it.
  *
  * Each package is one tab-separated line of state, URI and title, so the listing greps and cuts:
  * <code>ldh packages list | grep ^available | cut -f2</code>.
@@ -53,7 +49,6 @@ public class ListPackages extends BaseCommand
 {
 
     /** Accepted response media type of the proxied catalog */
-    private static final MediaType[] ACCEPT_RDF_XML = { com.atomgraph.core.MediaType.APPLICATION_RDF_XML_TYPE };
 
     @Mixin
     private BaseMixin baseMixin;
@@ -68,7 +63,7 @@ public class ListPackages extends BaseCommand
         URI base = baseMixin.require(getSpec());
         Set<String> imported = getImportedPackages(URI.create(base + "settings"));
 
-        for (Resource pkg : getPackages(getCatalog(base)))
+        for (Resource pkg : getPackages(getCatalog()))
             print((imported.contains(pkg.getURI()) ? "installed" : "available") + "\t" + pkg.getURI() + "\t" + getTitle(pkg));
 
         return 0;
@@ -94,16 +89,13 @@ public class ListPackages extends BaseCommand
     }
 
     /**
-     * Fetches the registry catalog through the Linked Data proxy.
+     * Fetches the registry catalog from the registry itself.
      *
-     * @param base application base URI
      * @return catalog model
      */
-    protected Model getCatalog(URI base)
+    protected Model getCatalog()
     {
-        URI target = URI.create(base + "?uri=" + URLEncoder.encode(registry.toString(), StandardCharsets.UTF_8));
-
-        try (Response response = HttpException.check(target, getClient().get(target, ACCEPT_RDF_XML)))
+        try (Response response = HttpException.check(registry, getClient().dereference(registry, ACCEPT_RDF)))
         {
             return response.readEntity(Model.class);
         }

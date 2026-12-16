@@ -6,15 +6,15 @@
 // the remote's version over the root (formal/client, restore_targets_page_path, now restore_targets_pane_document).
 // The document, its TimeMap and its version are read from the remote's origin. The restore is a write to another
 // origin: the page sends it there with its agent's Solid-OIDC token (js/oidc.js, formal/client token_where_named), never
-// with the browser's credentials, and when the remote refuses the token, as an instance that does not accept tokens
-// does, sends it to the deprecated proxy (?uri=) to delegate the agent.
+// with the browser's credentials. A remote that refuses the token has the last word: nothing is written anywhere else,
+// the page's origin least of all.
 //
 // The remote is played by routes: its reads are fulfilled by the spec, with the CORS headers it would need, and its
-// writes are refused with 401 and recorded; the proxied write is aborted and recorded, so the spec changes nothing.
+// writes are refused with 401 and recorded; a write to the page's origin is aborted and recorded, so the spec changes
+// nothing.
 // Owner-only: the defect needed someone who may write the root.
 import { test, expect } from '../../lib/console.mjs';
 import { goto } from '../../lib/settle.mjs';
-import { endUserBase } from '../../lib/stack.mjs';
 
 const DOC = 'https://evil.example/doc';
 const RDF = 'application/rdf+xml';
@@ -27,9 +27,8 @@ const version = `<rdf:RDF ${NS}><rdf:Description rdf:about="${DOC}"><dct:title>T
 // the remote claims Write, so that Restore is offered: what it can do with it is write the remote
 const links = `<${DOC}?timemap>; rel="timemap", <http://www.w3.org/ns/auth/acl#Read>; rel="http://www.w3.org/ns/auth/acl#mode", <http://www.w3.org/ns/auth/acl#Write>; rel="http://www.w3.org/ns/auth/acl#mode"`;
 
-test('restores a remote document\'s version into that document, with the token, then through the proxy', { tag: '@owner' }, async ({ page, allowNoise }) => {
+test('restores a remote document\'s version into that document, with the token, and nowhere else', { tag: '@owner' }, async ({ page, allowNoise }) => {
     allowNoise.push(
-        { pattern: /^console\.error: Failed to load resource: net::ERR_FAILED$/, reason: 'the spec aborts the restore\'s write' },
         { pattern: /^HTTP 401: https:\/\/evil\.example\/doc$/, reason: 'the remote refuses the token on purpose' },
         { pattern: /^console\.error: Failed to load resource: .* 401 /, reason: 'the browser\'s own line for the same refusal' });
     const writes = [];
@@ -67,8 +66,10 @@ test('restores a remote document\'s version into that document, with the token, 
     await restore.click();
 
     // the route records the write after the request event, so the list is polled rather than read once
-    await expect.poll(() => writes.map(({ method, url }) => `${method} ${url}`)).toEqual([`PUT ${endUserBase}?uri=${encodeURIComponent(DOC)}`]);
-    expect(directWrites.map(({ method, url }) => `${method} ${url}`)).toEqual([`PUT ${DOC}`]);
+    await expect.poll(() => directWrites.map(({ method, url }) => `${method} ${url}`)).toEqual([`PUT ${DOC}`]);
+    // the refusal is the answer: give a write that should not happen the time to be made, then check none was
+    await page.waitForTimeout(1000);
+    expect(writes.map(({ method, url }) => `${method} ${url}`), 'a write went to the page\'s origin').toEqual([]);
     expect(directWrites[0].authorization, 'the direct write carried no token').toMatch(/^DPoP /);
     expect(directWrites[0].cookie).toBe('');
 });

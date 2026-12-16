@@ -65,9 +65,9 @@ import static org.mockito.Mockito.when;
 /**
  * Tests the hypermedia and language headers the filter attaches to a response.
  *
- * Two things here are load-bearing beyond the header values themselves. Local hypermedia is suppressed for proxy requests,
- * because a proxied response describes a remote application and its links are forwarded by {@code ProxyRequestFilter}
- * instead. And a snapshot request advertises at most {@code acl:Read}, which is what stops the UI offering edit affordances
+ * Two things here are load-bearing beyond the header values themselves. Local hypermedia is suppressed for the shell of a page
+ * browsing another origin's document, because the page describes a remote application, whose links its client reads from
+ * the origin. And a snapshot request advertises at most {@code acl:Read}, which is what stops the UI offering edit affordances
  * on immutable historical content.
  *
  * @author {@literal Martynas Jusevičius <martynas@atomgraph.com>}
@@ -459,9 +459,9 @@ public class ResponseHeadersFilterTest
     }
 
     /**
-     * A proxy response describes a remote application, and ProxyRequestFilter forwards that application's own Link headers.
-     * Emitting the local ones as well would attribute this instance's endpoint, ontology and stylesheet to someone else's
-     * resource.
+     * The shell of a page browsing another origin's document describes a remote application, whose own Link headers the
+     * client reads from the origin. Emitting the local ones would attribute this instance's endpoint, ontology and
+     * stylesheet to someone else's resource.
      */
     @Test
     public void testProxyRequestSuppressesLocalHypermedia() throws IOException

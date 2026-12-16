@@ -181,9 +181,6 @@ public class LDHC
     /** Enable WebID signup property **/
     public static final Property enableWebIDSignUp = m_model.createDataProperty( NS + "enableWebIDSignUp" );
 
-    /** Enable Linked Data proxy property */
-    public static final Property enableLinkedDataProxy = m_model.createDataProperty( NS + "enableLinkedDataProxy" );
-
     /** Allow internal URLs property */
     public static final Property allowInternalUrls = m_model.createDataProperty( NS + "allowInternalUrls" );
 

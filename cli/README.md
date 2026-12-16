@@ -295,8 +295,8 @@ ldh packages list | grep ^available | cut -f2
 ```
 
 The registry defaults to `https://packages.linkeddatahub.com/` and `--registry` overrides it. It is
-read through the application's Linked Data proxy rather than fetched directly, the same way the
-application settings modal reads it, so `packages list` needs the application URI as much as the other two do.
+read from the registry itself, in any RDF syntax it serves, as the application settings modal reads
+it; `packages list` still needs the application URI, to mark the packages the application imports.
 
 The commands go through `PATCH /settings`, which is the live path: the change is in effect
 immediately but lives in the running application's context dataset. Declaring the same

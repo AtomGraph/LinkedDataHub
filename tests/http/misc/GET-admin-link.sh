@@ -23,10 +23,10 @@ echo "$end_user_links" | grep "$admin_rel" | grep -q "<${ADMIN_BASE_URL}>" || { 
 admin_links=$(links "$ADMIN_BASE_URL")
 echo "$admin_links" | grep "$admin_rel" | grep -q "<${ADMIN_BASE_URL}>" || { echo "DEBUG: admin links: $admin_links"; exit 1; }
 
-# nor does a proxied response, which describes a remote application
+# nor does the shell of a page browsing another origin's document, which describes a remote application
 
-served=$(links -G --data-urlencode "uri=http://www.w3.org/2004/02/skos/core" "$END_USER_BASE_URL")
+served=$(curl -k -f -s -o /dev/null -D - -E "$OWNER_CERT_FILE":"$OWNER_CERT_PWD" -H "Accept: text/html" -G --data-urlencode "uri=http://www.w3.org/2004/02/skos/core" "$END_USER_BASE_URL" | grep -i '^link:' | tr ',' '\n' || true)
 if grep -q "$admin_rel" <<< "$served"; then
-  echo "DEBUG: a proxied response advertises lds:admin"
+  echo "DEBUG: the shell of another origin's document advertises lds:admin: $served"
   exit 1
 fi

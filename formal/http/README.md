@@ -169,6 +169,9 @@ The TimeGate is replayed twice:
 
 ## Not modelled
 
+The removal of the Linked Data proxy changes `ResponseHeadersFilter` and `VersioningFilter` in their comments alone:
+`Versioning.step` and `Versioning.lastMemento` stand as they are.
+
 - **Concurrency:** writes are sequential. Under the locks, a `PUT` holds its parent's lock as well as its own and
   re-checks that the parent exists, and a `DELETE` checks for children; the model does not prove that
   serialisation.

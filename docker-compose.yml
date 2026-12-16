@@ -505,9 +505,8 @@ configs:
                   add_header Cache-Control "private, max-age=604800, immutable"; # access-controlled: no shared cache may store it
               }
 
-              # the system ontologies (OntologyServlet), which a page loads ~27 of at once: counted as the Linked Data requests
-              # they were when the client asked the proxy for them by ?uri=, not against the static files' smaller burst, and
-              # cached as static files are, so a page loads them once
+              # the system ontologies (OntologyServlet), which a page loads ~27 of at once: counted as Linked Data requests, not
+              # against the static files' smaller burst, and cached as static files are, so a page loads them once
               location ^~ /static/ontologies/ {
                   gzip on;
                   gzip_proxied any;
@@ -741,6 +740,17 @@ configs:
               }
           }
 
+          # ?uri= naming an http(s) document of another host is the address of the page that browses it, which the
+          # platform answers with the same shell whatever document it names (ApplicationFilter), its client reading the
+          # document itself. X-Shell carries the named host; ?uri= naming this host's own document is that document
+          unset req.http.X-Shell;
+          if (req.url ~ "(?i)[?&]uri=https?(%3A|:)") {
+              set req.http.X-Shell = std.tolower(regsuball(regsub(req.url, "(?i)^.*[?&]uri=https?(%3A|:)(%2F|/)(%2F|/)([^/?&#%]+(%3A[0-9]+)?).*$", "\4"), "(?i)%3A", ":"));
+              if (req.http.X-Shell == std.tolower(req.http.host)) {
+                  unset req.http.X-Shell;
+              }
+          }
+
           return (hash);
       }
 
@@ -748,6 +758,17 @@ configs:
           # a cached query is keyed on its body as well as the URL (and, through Vary, the Accept header)
           if (req.http.X-SPARQL-Query == "cache") {
               bodyaccess.hash_req_body();
+          }
+          # the shell is one copy per path and other parameters, whatever document it browses, so that a burst of distinct
+          # ?uri= values is not a render each
+          if (req.http.X-Shell) {
+              hash_data(regsuball(req.url, "([?&])uri=[^&]*", "\1uri="));
+              if (req.http.host) {
+                  hash_data(req.http.host);
+              } else {
+                  hash_data(server.ip);
+              }
+              return (lookup);
           }
       }
 
@@ -768,6 +789,13 @@ configs:
                   set beresp.ttl = 1h;
                   set beresp.http.X-SPARQL-Query = "cached";
               }
+              return (deliver);
+          }
+
+          # only the shell itself is kept under the key every ?uri= value shares: an error is the one request's
+          if (bereq.http.X-Shell && beresp.status != 200) {
+              set beresp.uncacheable = true;
+              set beresp.ttl = 0s;
               return (deliver);
           }
 
@@ -808,6 +836,7 @@ configs:
 
       sub vcl_deliver {
           unset resp.http.X-SPARQL-Query;
+          unset resp.http.X-Shell;
           unset resp.http.xkey; # the cache's index, not part of the representation
       }
   varnish-admin_vcl:

@@ -27,8 +27,6 @@ import jakarta.ws.rs.core.Form;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import java.net.URI;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
 import org.apache.jena.rdf.model.Model;
@@ -67,7 +65,6 @@ import picocli.CommandLine.ParameterException;
 public class ImportOntology extends BaseCommand
 {
 
-    private static final MediaType[] ACCEPT_RDF_XML = { com.atomgraph.core.MediaType.APPLICATION_RDF_XML_TYPE };
     private static final String CONSTRUCT_CONSTRUCTORS_PATH = "queries/construct-constructors/";
     /** Path of the namespace ontology document, relative to the admin base: the slug the platform seeds */
     private static final String NAMESPACE_DOCUMENT_PATH = "ontologies/namespace/";
@@ -115,7 +112,7 @@ public class ImportOntology extends BaseCommand
         if (graph == null) throw new ParameterException(getSpec().commandLine(), "Missing required option: '--graph=GRAPH_URI' (required with --source)");
 
         URI adminBase = getAdminBase(base);
-        Model vocabulary = getVocabulary(adminBase, input.source);
+        Model vocabulary = getVocabulary(input.source);
         String query = getConstructorQuery(adminBase);
 
         // the vocabulary, the constructors the CONSTRUCT derives from it and the annotation of its source, as one write:
@@ -204,18 +201,14 @@ public class ImportOntology extends BaseCommand
     }
 
     /**
-     * Fetches the source ontology through the Linked Data proxy, which converts any Jena-parseable
-     * format to RDF/XML.
+     * Fetches the source ontology from where its URI names, in any RDF syntax it is served in.
      *
-     * @param base admin application base URI
      * @param source imported ontology URI
      * @return vocabulary model, without containment
      */
-    protected Model getVocabulary(URI base, URI source)
+    protected Model getVocabulary(URI source)
     {
-        URI target = URI.create(base + "?uri=" + URLEncoder.encode(source.toString(), StandardCharsets.UTF_8));
-
-        try (Response response = HttpException.check(target, getClient().get(target, ACCEPT_RDF_XML)))
+        try (Response response = HttpException.check(source, getClient().dereference(source, ACCEPT_RDF)))
         {
             return removeContainment(response.readEntity(Model.class));
         }

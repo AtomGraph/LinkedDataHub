@@ -1,8 +1,8 @@
 # LinkedDataHub browser client model in Lean
 
 A Lean 4 model of where the browser client sends its requests and the window: `ldh:href`, which builds nearly every
-request target, the base `lds:base()` gives the rest, and the branch that opens an external document the proxy could
-not fetch. It proves which targets stay on the page's origin and where they do not.
+request target, the base `lds:base()` gives the rest, and the branch that opens an external document the client could
+not read. It proves which targets stay on the page's origin and where they do not.
 
 The model is a specification. It is not extracted from the stylesheets: each definition is transcribed from the
 code listed in the mapping below, and when that code changes, the definition changes in the same commit.
@@ -34,7 +34,7 @@ formal/client/tracks-code.sh origin/develop
 | `LdhClient/Sites.lean` | The request sites not built by `ldh:href`, and why each stays on the page's origin |
 | `LdhClient/Resource.lean` | `ldh:resource-href`, the link to a resource named in data read from a service, and what `ldh:parse-href` reads back from it |
 | `LdhClient/Fetch.lean` | Where the fetch wrapper (`js/fetch.js`) sends a request: to the document's own origin, with the page's token, the browser's credentials or neither, or to the server |
-| `LdhClient/Navigate.lean` | Where the window goes for an external document the proxy could not fetch, and where a version restore writes |
+| `LdhClient/Navigate.lean` | Where the window goes for an external document the client could not read, and where a version restore writes |
 | `Main.lean` | `ldh-client`: the href cases and the site list, for the workflow |
 | `href-cases.tsv` | The href cases, as the model answers them |
 | `href-cases.xsl` | The href cases, as the stylesheets answer them |
@@ -82,10 +82,12 @@ formal/client/tracks-code.sh origin/develop
   and none of the browser's credentials to this deployment's dataspaces and with every write (`token_where_named`,
   `token_no_credentials`); another origin's read goes without it, until the origin asks (`token_not_announced`). A SPARQL query is a read,
   whatever its method (`queryParams`), and goes to another origin as a `GET` where its URL is short enough; that rewrite
-  is below the model, which sees the read. Without a
+  is below the model, which sees the read. A synchronous read of Saxon-JS's (`document()` of a document missing from
+  its pool) takes the same decision (`syncTarget`), the browser's credentials standing in for the token, which a
+  synchronous request cannot be signed with. Without a
   token, it goes with the browser's credentials if the origin is trusted (one of this deployment's dataspaces) and the
-  agent's session is not an ID token's, with none if the origin is any other, unless it is an authenticated write,
-  which stays with the proxy. A page the server rendered for nobody sends its token with its own origin's requests too,
+  agent's session is not an ID token's, with none if the origin is any other. No request for
+  another origin's document is left to the page's server (`never_passed`). A page the server rendered for nobody sends its token with its own origin's requests too,
   and with nothing else (`token_passes_only_own`). Every other request goes as it was made. URL parsing is the
   browser's and is not modelled: a request is the fields `route` reads off it.
 - **The window:** an external `http(s)` document answered with a status from 400 on, other than 401, 403 and 429,
@@ -138,8 +140,8 @@ Proven with no `sorry`, using only the axioms `propext` and `Quot.sound`:
 | `untrusted_omit` | A request for any other origin goes without credentials, whoever asks and whatever the method |
 | `direct_target` | A direct request is for the `http(s)` document the `?uri=` names, on another origin and not mapped |
 | `mapped_copy` | A mapped document is read from the server's copy of it on the page's origin, which the configuration names |
-| `pass_only_where_proxy_delegates` | Of the requests the wrapper could send directly, it leaves to the deprecated proxy only those the proxy delegates the agent for (`Proxy.target`, `../auth/`) |
-| `foreign_read_direct` | A read of another origin goes direct and anonymous, as the proxy sent it (`foreign_read_anonymous`) |
+| `never_passed` | Every request for an `http(s)` document of another origin that is not mapped goes to that origin, whatever the agent, the token and the method: none is left to the page's server |
+| `foreign_read_direct` | A read of another origin goes direct and anonymous |
 | `fallback_web` | The window is sent only to a URL starting with `http://` or `https://`, whatever the document and the status |
 | `fallback_is_uri_param` | The window goes to the `http(s)` document `?uri=` names |
 | `uri_param_script_refused` | `https://localhost:4443/?uri=javascript:alert(document.domain)` leaves the window where it is, whatever the server answers |
@@ -147,12 +149,12 @@ Proven with no `sorry`, using only the axioms `propext` and `Quot.sound`:
 Each of the three below was a counterexample, proven of the code as it was and reproduced on a local instance,
 until the fix that turned it into the theorem it names:
 
-- `uri_param_navigates_any_scheme`, now `uri_param_script_refused`: the proxy answered `?uri=javascript:…` 502, the
+- `uri_param_navigates_any_scheme`, now `uri_param_script_refused`: the Linked Data proxy, since removed, answered `?uri=javascript:…` 502, the
   client called `window.open('javascript:alert(document.domain)', '_blank')`, and when the browser blocked that popup,
   as it does without a user gesture, `alert` ran on the dataspace's origin. The branch now opens only `http(s)`, and
   `ApplicationFilter` refuses a `?uri=` that is not `http(s)` with 400.
-- `proxied_link_moves_base`, now `proxied_link_keeps_chat`: the proxy forwards the origin's `Link` headers as they
-  are (`ProxyRequestFilter.overlayHeaders`), so a proxied document names the `lds:dataspace` that moves `lds:base()`,
+- `proxied_link_moves_base`, now `proxied_link_keeps_chat`: the Linked Data proxy, since removed, forwarded the
+  origin's `Link` headers as they were, as the client now reads them from the origin, so a proxied document names the `lds:dataspace` that moves `lds:base()`,
   and the assistant posted the question, the document, the endpoint and the last turns to that origin's
   `/webalgebra`. Proxying another LinkedDataHub instance moved the pane's `data-base` to its origin. The ontology
   import's query and the namespace `clear` were built on `lds:base()` with no `ldh:href` too. `lds:base()` still
@@ -165,7 +167,7 @@ until the fix that turned it into the theorem it names:
   TimeMap and the version were requested from the remote's origin directly.
 
 `tests/ui/specs/axes/uri-scheme.spec.mjs` replays the first and `tests/ui/specs/axes/proxied-dataspace.spec.mjs` the
-third, expecting each refused; `tests/http/proxy/GET-proxied-non-http-400.sh` checks the server's half of the first.
+third, expecting each refused; `tests/http/misc/GET-uri-param.sh` checks the server's half of the first.
 The second takes the assistant, which the stacks the suites run on go without, and `sites_confined` holds it: a new site
 that bypasses `ldh:href` fails the `sites.py` diff until it is classified, and `unbounded_sites` once it is classified
 `base` or `given`.

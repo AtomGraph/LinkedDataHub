@@ -1091,10 +1091,6 @@ if [ -n "$OWNER_AUTH_QUERY" ]; then
     OWNER_AUTH_QUERY_PARAM="--stringparam ldhc:ownerAuthQuery '$OWNER_AUTH_QUERY' "
 fi
 
-if [ -n "$ENABLE_LINKED_DATA_PROXY" ]; then
-    ENABLE_LINKED_DATA_PROXY_PARAM="--stringparam ldhc:enableLinkedDataProxy '$ENABLE_LINKED_DATA_PROXY' "
-fi
-
 # the assistant is opt-in: its plan service is the web-algebra container, which runs only under the "assistant" compose
 # profile, so the same profile list says whether the UI offers it. COMPOSE_PROFILES is comma-separated
 case ",${COMPOSE_PROFILES// /}," in
@@ -1303,7 +1299,6 @@ transform="xsltproc \
   $SETTINGS_OVERLAY_PARAM \
   $AUTH_QUERY_PARAM \
   $OWNER_AUTH_QUERY_PARAM \
-  $ENABLE_LINKED_DATA_PROXY_PARAM \
   $MAX_CONTENT_LENGTH_PARAM \
   $MAX_UPLOAD_LENGTH_PARAM \
   $MAX_QUERY_RESPONSE_LENGTH_PARAM \

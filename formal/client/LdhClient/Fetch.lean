@@ -84,8 +84,7 @@ def route (c : Config) (r : Request) (read : Bool) : Decision :=
     else if c.token then
       if c.trusted.contains t.origin || !read then .direct t .omit true else .direct t .omit false
     else if c.trusted.contains t.origin then
-      if c.auth == .idToken then .pass false else .direct t .include false
-    else if !read && c.auth != .anonymous then .pass false
+      if c.auth == .idToken then .direct t .omit false else .direct t .include false
     else .direct t .omit false
 
 /-! ## Where credentials and tokens go -/
@@ -171,24 +170,16 @@ theorem mapped_copy {c : Config} {r : Request} {read : Bool} {d : Str} (h : rout
     c.mapped.contains d = true := by
   cases_request c r read h
 
-/-! ## The deprecated proxy, where it is still used -/
+/-! ## No request for another origin's document reaches the page's server -/
 
-/-- The proxy delegates the caller (`Proxy.target` in `../auth/`): an authenticated caller, to one of this deployment's
-dataspaces, or to another origin for a write. -/
-def proxyDelegates (c : Config) (trusted read : Bool) : Bool :=
-  c.auth != .anonymous && (trusted || !read)
+/-- A document the wrapper can send directly (`http(s)`, another origin, not mapped) is always sent to its own origin,
+whatever the page's agent, token and method: the server has no proxy to leave it to. -/
+theorem never_passed {c : Config} {read : Bool} {t : Target}
+    (hw : t.web = true) (ho : (t.origin == c.origin) = false) (hm : c.mapped.contains t.doc = false) :
+    ∃ cr k, route c (.uri (some t)) read = .direct t cr k := by
+  cases_route c t read
 
-/-- For a document the wrapper could send directly (`http(s)`, another origin, not mapped), it leaves the request to the
-proxy only for a page without a token, and only where the proxy delegates the caller: the proxy is kept for what it does
-that a direct request cannot. -/
-theorem pass_only_where_proxy_delegates {c : Config} {read : Bool} {t : Target} {k : Bool}
-    (hw' : t.web = true) (ho' : (t.origin == c.origin) = false) (hm' : c.mapped.contains t.doc = false)
-    (h : route c (.uri (some t)) read = .pass k) :
-    k = false ∧ c.token = false ∧ proxyDelegates c (c.trusted.contains t.origin) read = true := by
-  cases_route c t read <;> simp_all [proxyDelegates]
-
-/-- A read of another origin goes direct and anonymous, as the proxy sent it (`foreign_read_anonymous`), whether or not
-the page holds a token. -/
+/-- A read of another origin goes direct and anonymous, whether or not the page holds a token. -/
 theorem foreign_read_direct {c : Config} {t : Target}
     (hw : t.web = true) (ho : (t.origin == c.origin) = false) (hm : c.mapped.contains t.doc = false)
     (hu : c.trusted.contains t.origin = false) : route c (.uri (some t)) true = .direct t .omit false := by
@@ -205,8 +196,9 @@ private def tgt (o d : String) : Target := ⟨true, o.toList, d.toList⟩
 example : route (cfg .webid) (.uri (some (tgt "https://admin.localhost:4443" "https://admin.localhost:4443/acl/"))) false =
     .direct (tgt "https://admin.localhost:4443" "https://admin.localhost:4443/acl/") .include false := by decide
 example : route (cfg .idToken) (.uri (some (tgt "https://other.localhost:4443" "https://other.localhost:4443/"))) true =
-    .pass false := by decide
-example : route (cfg .webid) (.uri (some (tgt "https://remote.org" "https://remote.org/doc/"))) false = .pass false := by decide
+    .direct (tgt "https://other.localhost:4443" "https://other.localhost:4443/") .omit false := by decide
+example : route (cfg .webid) (.uri (some (tgt "https://remote.org" "https://remote.org/doc/"))) false =
+    .direct (tgt "https://remote.org" "https://remote.org/doc/") .omit false := by decide
 example : route (cfg .anonymous) (.uri (some (tgt "https://remote.org" "https://remote.org/sparql"))) false =
     .direct (tgt "https://remote.org" "https://remote.org/sparql") .omit false := by decide
 example : route (cfg .webid) (.uri (some (tgt "http://www.w3.org" "http://www.w3.org/2000/01/rdf-schema"))) true =

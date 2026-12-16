@@ -13,7 +13,7 @@ clear_ontology
 
 # Federation across instances: A's owner asks A's endpoint a query whose SERVICE names B's. A's triplestore makes the
 # call on the owner's behalf - A's secretary presenting its certificate, On-Behalf-Of naming the owner - because B asks
-# for a client certificate. B verifies the delegation as it verifies a write A's proxy sends (the owner's WebID says the
+# for a client certificate. B verifies the delegation as it verifies any delegated request (the owner's WebID says the
 # secretary delegates for them) and applies its own access control: its endpoint answers any authenticated agent, and an
 # anonymous caller is refused (GET-sparql-401.sh), so an answer is the delegation at work. B's root document is in B's
 # store alone, and B's endpoint answers from the graphs its caller may read, so B grants A's owner read on it
