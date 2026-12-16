@@ -10,6 +10,10 @@ sef:
 	find ./target/ROOT/static/com/atomgraph -type f -name "*.xsl" -exec sh -c 'xmlstarlet c14n "$$1" > "$$1".c14n && mv "$$1".c14n "$$1"' x {} \;
 # compile client.xsl to SEF. The output path is mounted in docker-compose.override.yml
 	npx xslt3-he -t -xsl:./target/ROOT/static/com/atomgraph/linkeddatahub/xsl/client.xsl -export:./target/ROOT/static/com/atomgraph/linkeddatahub/xsl/client.xsl.sef.json -nogo -ns:##html5 -relocate:on
+# and the stylesheets js/fetch.js runs on documents from other origins, as pom.xml compiles them
+	npx xslt3-he -t -xsl:./target/ROOT/static/com/atomgraph/linkeddatahub/xsl/convert/rdf-xml.xsl -export:./target/ROOT/static/com/atomgraph/linkeddatahub/xsl/convert/rdf-xml.xsl.sef.json -nogo -relocate:on
+	mkdir -p ./target/ROOT/static/com/atomgraph/linkeddatahub/xsl/grddl
+	npx xslt3-he -t -xsl:./src/main/resources/com/atomgraph/linkeddatahub/xsl/grddl/youtube.xsl -export:./target/ROOT/static/com/atomgraph/linkeddatahub/xsl/grddl/youtube.xsl.sef.json -nogo -relocate:on
 
 # Run the full Maven release process (prepare, deploy to Sonatype, merge to master/develop)
 release:

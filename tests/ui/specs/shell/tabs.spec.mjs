@@ -107,12 +107,13 @@ test('a map in the first tab is not initialized again when a second dataspace op
 const activePane = page => page.locator('#tab-content div.ldh-pane.is-active');
 const tabOf = (page, uri) => page.locator(`#tab-bar-list li[data-uri="${uri}"]`);
 
-// the documents' own loads: the local one by its URI, the remote one through the proxy (?uri=)
+// the documents' own loads: the local one by its URI, the remote one by ?uri= on the page's origin, which js/fetch.js
+// sends to the remote's own origin, or there directly
 function loadsOf(page, remote) {
     const loads = [];
     page.on('request', request => {
         if (request.method() !== 'GET') return;
-        if (request.url() === fixtures.container || new URL(request.url()).searchParams.get('uri') === remote)
+        if (request.url() === fixtures.container || request.url() === remote || new URL(request.url()).searchParams.get('uri') === remote)
             loads.push(`${request.resourceType()} ${request.headers()['accept'] ?? '-'} ${request.url()}`);
     });
     return loads;
@@ -155,14 +156,17 @@ test('switching back to a tab shows its pane without loading the document again'
 test('a tab whose document failed to load loads it again when switched back to', { tag: '@owner' }, async ({ page, allowNoise }) => {
     allowNoise.push({ pattern: /HTTP 401|status of 401/, reason: 'the spec fails the remote document\'s first load on purpose' });
     const remote = remoteDocument();
-    const isProxied = url => new URL(url).searchParams.get('uri') === remote;
+    // the remote document's load: by ?uri= on the page's origin, or at its own origin, where js/fetch.js sends it
+    const isLoad = url => url.href === remote || url.searchParams.get('uri') === remote;
     await goto(page, inMode(fixtures.container, READ_MODE));
     await expect(activePane(page)).toHaveAttribute('data-status', '200', { timeout: 30_000 });
     await loaded(page);
 
     // the first load is refused; the error renders in the remote document's own tab, and the pane records it
-    await page.route(isProxied, route => route.request().resourceType() === 'document' ? route.fallback()
-        : route.fulfill({ status: 401, contentType: 'text/html', body: '<html><body>401</body></html>' }));
+    // with the CORS headers the remote dataspace answers this page's origin with, so the client reads the refusal
+    const cors = { 'access-control-allow-origin': new URL(page.url()).origin, 'access-control-allow-credentials': 'true' };
+    await page.route(isLoad, route => route.request().resourceType() === 'document' ? route.fallback()
+        : route.fulfill({ status: 401, contentType: 'text/html', body: '<html><body>401</body></html>', headers: cors }));
     await openRemote(page, remote);
     await expect(activePane(page)).toHaveAttribute('data-status', '401');
 
@@ -170,7 +174,7 @@ test('a tab whose document failed to load loads it again when switched back to',
     await expect(activePane(page).locator('div.document-body')).toHaveAttribute('about', fixtures.container);
 
     // the remote document answers now, and switching back asks it again rather than showing the error it left
-    await page.unroute(isProxied);
+    await page.unroute(isLoad);
     const loads = loadsOf(page, remote);
     await tabOf(page, remote).locator('a').click();
     await expect(activePane(page).locator('div.document-body')).toHaveAttribute('about', remote);

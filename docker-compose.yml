@@ -364,14 +364,25 @@ configs:
               default "";
               /sparql $$limit_key;
           }
+          # CORS is the platform's (CORSFilter): only it knows this deployment's dataspaces, which may grow at runtime, and a
+          # response to one of them names it and allows credentials. A response nginx makes itself (a 429, a 502) has no
+          # CORS headers from the platform, and gets "*"
+          map $$upstream_http_access_control_allow_origin $$cors_allow_origin {
+              "" "*";
+              default $$upstream_http_access_control_allow_origin;
+          }
+
           # Two tiers, told apart by Sec-Fetch-Site. A browser sets it on every request and a page's script cannot (it is a
           # forbidden header), so "same-origin" is LinkedDataHub's own client rendering a page: a rich one sends up to ~55
           # queries, ~22 within a second and ~14 in flight. Everything else - scripts, other sites - is the external tier
           # and keeps the strict limits. A non-browser client can send the header and claim the UI tier, so the tier is not
           # a security boundary: the UI tier's total in flight is what bounds the store's load, sized so that ~50 visitors
           # loading pages at once fit (in flight ~ visitors x query seconds per page / seconds between page loads)
+          # A dataspace's client sends its queries for another dataspace of this deployment there directly (js/fetch.js), as a
+          # "same-site" request, which is the UI tier too
           map $$http_sec_fetch_site $$sparql_ui {
               same-origin 1;
+              same-site 1;
               default 0;
           }
           map $$sparql_ui $$sparql_ui_key {
@@ -466,19 +477,10 @@ configs:
               }
 
               location / {
-                  add_header Access-Control-Allow-Origin "*" always;
-                  add_header Access-Control-Allow-Methods "GET, POST, PUT, DELETE, PATCH, HEAD, OPTIONS" always;
-                  add_header Access-Control-Allow-Headers "Accept, Content-Type, Authorization" always;
-                  add_header Access-Control-Expose-Headers "Link, Content-Location, Location, Memento-Datetime" always;
-
-                  if ($$request_method = OPTIONS) {
-                      add_header Access-Control-Allow-Origin "*";
-                      add_header Access-Control-Allow-Methods "GET, POST, PUT, DELETE, PATCH, HEAD, OPTIONS";
-                      add_header Access-Control-Allow-Headers "Accept, Content-Type, Authorization";
-                      add_header Access-Control-Expose-Headers "Link, Content-Location, Location, Memento-Datetime";
-                      add_header Access-Control-Max-Age "1728000";
-                      return 204;
-                  }
+                  # the platform answers CORS, preflights included (CORSFilter); its Access-Control-Allow-Origin is relayed, or "*"
+                  # on a response nginx makes itself
+                  proxy_hide_header Access-Control-Allow-Origin;
+                  add_header Access-Control-Allow-Origin $$cors_allow_origin always;
 
                   proxy_pass http://linkeddatahub;
                   #proxy_cache backcache;
@@ -501,6 +503,22 @@ configs:
                   limit_req zone=static_files burst=20 nodelay;
 
                   add_header Cache-Control "private, max-age=604800, immutable"; # access-controlled: no shared cache may store it
+              }
+
+              # the system ontologies (OntologyServlet), which a page loads ~27 of at once: counted as the Linked Data requests
+              # they were when the client asked the proxy for them by ?uri=, not against the static files' smaller burst, and
+              # cached as static files are, so a page loads them once
+              location ^~ /static/ontologies/ {
+                  gzip on;
+                  gzip_proxied any;
+                  gzip_types *;
+                  gzip_min_length 1024;
+
+                  proxy_pass http://linkeddatahub;
+                  limit_req zone=linked_data burst=200 delay=60;
+
+                  add_header Access-Control-Allow-Origin "*" always;
+                  add_header Cache-Control "public, max-age=604800, immutable";
               }
 
               location ^~ /static/ {
@@ -546,19 +564,10 @@ configs:
               }
 
               location / {
-                  add_header Access-Control-Allow-Origin "*" always;
-                  add_header Access-Control-Allow-Methods "GET, POST, PUT, DELETE, PATCH, HEAD, OPTIONS" always;
-                  add_header Access-Control-Allow-Headers "Accept, Content-Type, Authorization" always;
-                  add_header Access-Control-Expose-Headers "Link, Content-Location, Location, Memento-Datetime" always;
-
-                  if ($$request_method = OPTIONS) {
-                      add_header Access-Control-Allow-Origin "*";
-                      add_header Access-Control-Allow-Methods "GET, POST, PUT, DELETE, PATCH, HEAD, OPTIONS";
-                      add_header Access-Control-Allow-Headers "Accept, Content-Type, Authorization";
-                      add_header Access-Control-Expose-Headers "Link, Content-Location, Location, Memento-Datetime";
-                      add_header Access-Control-Max-Age "1728000";
-                      return 204;
-                  }
+                  # the platform answers CORS, preflights included (CORSFilter); its Access-Control-Allow-Origin is relayed, or "*"
+                  # on a response nginx makes itself
+                  proxy_hide_header Access-Control-Allow-Origin;
+                  add_header Access-Control-Allow-Origin $$cors_allow_origin always;
 
                   proxy_pass http://linkeddatahub;
                   #proxy_cache backcache;

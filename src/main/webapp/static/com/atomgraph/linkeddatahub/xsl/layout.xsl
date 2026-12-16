@@ -94,14 +94,16 @@ exclude-result-prefixes="#all">
     <xsl:param name="ac:uri" as="xs:anyURI?"/>
     <xsl:param name="ldh:httpHeaders" select="map{}" as="map(xs:string, xs:string*)"/>
     <xsl:param name="ldh:ajaxRendering" select="true()" as="xs:boolean"/>
+    <!-- whether the agent was authenticated by an ID token, whose session cookie is this origin's alone (XSLTWriterBase) -->
+    <xsl:param name="ldh:idTokenSession" select="false()" as="xs:boolean"/>
     <xsl:param name="ldhc:enableWebIDSignUp" as="xs:boolean"/>
     <xsl:param name="ldh:renderSystemResources" select="false()" as="xs:boolean"/>
     <xsl:param name="google:clientID" as="xs:string?"/>
     <xsl:param name="orcid:clientID" as="xs:string?"/>
-    <!-- The client-side half of prefix-mapping.ttl: each namespace here is resolved through the ?uri= proxy
-         rather than over the network. Keep the two lists in step - a namespace dropped from the mapping file
-         and left here asks the proxy for something the server no longer maps. A namespace earns a place by
-         being imported by a system ontology or used by the stylesheets. -->
+    <!-- The client-side half of prefix-mapping.ttl: each namespace here is loaded from the server's copy under
+         /static/ontologies/ (OntologyServlet), its URI without the scheme, rather than over the network. Keep the two
+         lists in step - a namespace dropped from the mapping file and left here asks for something the server no
+         longer maps. A namespace earns a place by being imported by a system ontology or used by the stylesheets. -->
     <xsl:param name="ldh:ontology-namespaces" as="xs:anyURI*" select="(
         xs:anyURI('&ac;'), xs:anyURI('&adm;'), xs:anyURI('&lacl;'),
         xs:anyURI('&lds;'), xs:anyURI('&ldh;'), xs:anyURI('&def;'),
@@ -129,7 +131,7 @@ exclude-result-prefixes="#all">
             </xsl:if>
 
             <xsl:for-each select="$ldh:ontology-namespaces">
-                <xsl:map-entry key="ac:document-uri(.)" select="ac:build-uri(lds:base(), map{ 'uri': string(ac:document-uri(.)), 'accept': 'application/rdf+xml' })"/>
+                <xsl:map-entry key="ac:document-uri(.)" select="resolve-uri('static/ontologies/' || replace(string(ac:document-uri(.)), '^https?://', ''), lds:origin())"/>
             </xsl:for-each>
             <xsl:if test="$acl:agent">
                 <xsl:map-entry key="ac:document-uri($acl:agent)" select="ac:build-uri(lds:base(), map{ 'uri': string(ac:document-uri($acl:agent)), 'accept': 'application/rdf+xml' })"/>
@@ -344,6 +346,30 @@ exclude-result-prefixes="#all">
             <script type="text/javascript" src="{resolve-uri('static/com/atomgraph/linkeddatahub/js/graph3d.min.js', lds:origin())}"></script>
         </xsl:if>
         <xsl:if test="$load-saxon-js">
+            <!-- the client's requests for documents on other origins go to those origins, not through the deprecated Linked
+                 Data proxy: installed before anything is fetched. Trusted are this deployment's dataspaces, which get the
+                 browser's credentials; mapped are the documents the server serves its own copy of under ontologies -->
+            <script type="text/javascript" src="{resolve-uri('static/com/atomgraph/linkeddatahub/js/fetch.js', lds:origin())}"></script>
+            <xsl:variable name="fetch-config" select="map{
+                'origin': (),
+                'trusted': array{ distinct-values(lds:context()//*[lds:origin/@rdf:resource]/lds:origin/@rdf:resource ! string()) },
+                'mapped': array{ distinct-values($ldh:ontology-namespaces ! string(ac:document-uri(.))) },
+                'ontologies': string(resolve-uri('static/ontologies/', lds:origin())),
+                'auth': if (not($acl:agent)) then () else if ($ldh:idTokenSession) then 'id-token' else 'webid',
+                'rdfBundle': string(resolve-uri('static/com/atomgraph/linkeddatahub/js/rdf.min.js', lds:origin())),
+                'rdfXml': string(resolve-uri('static/com/atomgraph/linkeddatahub/xsl/convert/rdf-xml.xsl.sef.json', lds:origin())),
+                'grddl': array{ string(resolve-uri('static/com/atomgraph/linkeddatahub/xsl/grddl/youtube.xsl.sef.json', lds:origin())) }
+            }" as="map(*)"/>
+            <script type="text/javascript">
+                <xsl:text disable-output-escaping="yes">
+                  //&lt;![CDATA[
+                </xsl:text>
+                <!-- the page's origin is the browser's to say: the server answers on behalf of several -->
+                <xsl:value-of select="'LDH_FETCH.configure(Object.assign(' || serialize($fetch-config, map{ 'method': 'json' }) || ', { origin: window.location.origin }));'" disable-output-escaping="yes"/>
+                <xsl:text disable-output-escaping="yes">
+                  //]]&gt;
+                </xsl:text>
+            </script>
             <script type="text/javascript" src="{resolve-uri('static/com/atomgraph/linkeddatahub/js/resource-resolver.js', lds:origin())}"></script>
             <script type="text/javascript" src="{resolve-uri('static/com/atomgraph/linkeddatahub/js/saxon-js/SaxonJS3.rt.js', lds:origin())}" defer="defer"></script>
             <script type="text/javascript">

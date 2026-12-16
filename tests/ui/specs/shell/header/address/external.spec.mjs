@@ -1,6 +1,7 @@
 // An external document whose RDF cannot be retrieved opens as a page, where a reader can read it.
 //
-// Following an external URI makes the client ask the Linked Data proxy (`?uri=`) for its RDF. When
+// Following an external URI makes the client ask for its RDF: by `?uri=` on this origin, which js/fetch.js sends to
+// the external origin itself (the Linked Data proxy answered it before). When
 // none comes back the document is still a page for people: the client opens it the way a
 // target="_blank" link would, with no opener, and leaves the address bar, history and tab bar on the
 // document being read. It used to do that only for a 406 (an HTML page with no JSON-LD), and every
@@ -12,9 +13,10 @@
 // request access), and a 429 that outlasted the client's retries is this platform's own rate limit -
 // those still render as errors, as does any failure of a document on this platform's own origin.
 //
-// Injected rather than reached: the proxy's answer is the variable, and no origin can be made to
-// produce each status on demand. The routes fulfil the proxy request itself, and the external origin
-// is a reserved name that never resolves, served by a route as well, so nothing leaves the browser.
+// Injected rather than reached: the origin's answer is the variable, and no origin can be made to
+// produce each status on demand. The routes fulfil the client's RDF request, at either address, with the CORS
+// headers that let the client read the status, and the external page, a reserved name that never resolves, is
+// served by a route as well, so nothing leaves the browser.
 import { test, expect } from '../../../../lib/console.mjs';
 import { goto } from '../../../../lib/settle.mjs';
 import { itemUri } from '../../../../lib/fixtures.mjs';
@@ -26,20 +28,20 @@ const EXTERNAL_ORIGIN = /^https:\/\/external\.example\//;
 const uri = page => page.locator('form.ldh-address input#uri');
 const activeBody = page => page.locator('#tab-content div.ldh-pane.is-active div.document-body');
 
-// The client's RDF request for the external document: the proxy entry point on this origin, with the
-// document as `uri=`. Matched on the parameter's value rather than the encoded URL string.
-const isProxyRequest = request => ['fetch', 'xhr'].includes(request.resourceType())
-    && new URL(request.url()).searchParams.get('uri') === EXTERNAL;
+// The client's RDF request for the external document: `?uri=` on this origin, matched on the parameter's value rather
+// than the encoded URL string, or the document itself, where js/fetch.js sends it. A script request, not a navigation.
+const isRdfRequest = request => ['fetch', 'xhr'].includes(request.resourceType())
+    && (request.url() === EXTERNAL || new URL(request.url()).searchParams.get('uri') === EXTERNAL);
 
-// The proxy refuses, with the status under test. Retry-After: 0 so a 429 runs through the client's
-// retries at once instead of over its ~47 s exponential backoff.
+// The origin refuses, with the status under test, and lets the page read the refusal. Retry-After: 0 so a 429 runs
+// through the client's retries at once instead of over its ~47 s exponential backoff.
 async function proxyAnswers(page, status) {
-    await page.route(url => new URL(url).searchParams.get('uri') === EXTERNAL, route => {
-        if (!isProxyRequest(route.request())) return route.fallback();
+    await page.route(url => url.href === EXTERNAL || url.searchParams.get('uri') === EXTERNAL, route => {
+        if (!isRdfRequest(route.request())) return route.fallback();
         return route.fulfill({
             status,
             contentType: 'text/html',
-            headers: status === 429 ? { 'Retry-After': '0' } : {},
+            headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'Retry-After', ...(status === 429 ? { 'Retry-After': '0' } : {}) },
             body: `<html><body>${status}</body></html>`,
         });
     });
@@ -54,7 +56,7 @@ async function proxyAnswers(page, status) {
 
 // The injected failure is the point of the test, so its noise is declared rather than tolerated.
 function allowInjected(allowNoise, status) {
-    allowNoise.push({ pattern: new RegExp(`HTTP ${status}: .*uri=${EXTERNAL}`), reason: 'this spec fails the proxy request on purpose' });
+    allowNoise.push({ pattern: new RegExp(`HTTP ${status}: (.*uri=)?${EXTERNAL}`), reason: 'this spec fails the RDF request on purpose, at either address' });
     allowNoise.push({ pattern: new RegExp(`Failed to load resource.*status of ${status}`), reason: 'the browser logs the injected failure' });
 }
 

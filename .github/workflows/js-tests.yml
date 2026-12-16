@@ -1,8 +1,9 @@
 name: JS-tests
 
 # The Traqula bundle's tests and the query rewrites of client/query-transforms.xsl, run on Saxon-JS over
-# queries Traqula parses. Neither needs the platform, its image or a stack, so they run on their own and
-# fail in seconds.
+# queries Traqula parses; and the client's reading of documents on other origins (src/main/js/rdf): the
+# RDF parsers, convert/rdf-xml.xsl and grddl/youtube.xsl on Saxon-JS, and the fetch wrapper's routing.
+# None needs the platform, its image or a stack, so they run on their own and fail in seconds.
 
 on: [push, pull_request]
 
@@ -22,6 +23,33 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: src/main/js/sparql/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Run tests
+        run: npm test
+
+  rdf:
+    name: Run the RDF reading and fetch wrapper tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/main/js/rdf
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: src/main/js/rdf/package-lock.json
+      # convert/rdf-xml.xsl imports Web-Client's group-sort-triples.xsl, which the webapp has once the
+      # Web-Client WAR is overlaid: the harness reads it from the WAR the pom names, in the local repository
+      - name: Fetch the Web-Client WAR
+        run: |
+          version=$(sed -n '/<artifactId>client<\/artifactId>/{n;s/.*<version>\(.*\)<\/version>.*/\1/p;}' ../../../../pom.xml | head -1)
+          mvn -B -q dependency:get -Dartifact=com.atomgraph:client:${version}:war -Dtransitive=false \
+            -DremoteRepositories=central::default::https://repo.maven.apache.org/maven2,central-portal-snapshots::default::https://central.sonatype.com/repository/maven-snapshots/
       - name: Install dependencies
         run: npm ci
       - name: Run tests

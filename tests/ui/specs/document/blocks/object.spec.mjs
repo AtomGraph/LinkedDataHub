@@ -158,11 +158,12 @@ test.describe('an object block naming an image', { tag: '@owner' }, () => {
         if (scratch.container) await ldh(['delete', scratch.container], { allowFailure: true });
     });
 
-    const embeds = async (page, image) => {
+    // the image directly in the block's body, or, for one the page could not read, in a link to itself
+    const embeds = async (page, image, selector = `.ldh-block-body > img[src="${image}"]`) => {
         await ldh(['add', 'object-block', '--title', 'Image block', '--uri', '#image-block', '--value', image, scratch.container]);
         await goto(page, inMode(scratch.container, CONTENT_MODE));
 
-        const img = page.locator(`div.block[about="${scratch.container}#image-block"] .ldh-block-body > img[src="${image}"]`);
+        const img = page.locator(`div.block[about="${scratch.container}#image-block"] ${selector}`);
         await expect(img).toBeVisible();
         // a broken image is an element too; a decoded one has a width
         await expect.poll(() => img.evaluate(img => img.complete ? img.naturalWidth : 0)).toBeGreaterThan(0);
@@ -182,16 +183,17 @@ test.describe('an object block naming an image', { tag: '@owner' }, () => {
         await embeds(page, `${endUserBase}uploads/${createHash('sha1').update(bytes).digest('hex')}`);
     });
 
-    // An external image is requested through the Linked Data proxy, from an origin that ignores Accept and answers
-    // with the bytes. The proxy used to pass them on as they were, and the block, decoding a PNG as RDF/XML, failed
-    // with "The request did not complete" instead of embedding it.
+    // An external image from an origin that does not let the page read it (it sends no CORS headers), so the block
+    // cannot learn its media type: it embeds it as the browser embeds any image, which needs no CORS, in a link to
+    // itself in case it is none. Through the Linked Data proxy, the block read it on the server's side.
     test('embeds an external image', async ({ page, allowNoise }) => {
         const image = 'https://www.w3.org/Icons/w3c_home.png';
         allowNoise.push(
-            { pattern: /^HTTP 406: .*\?uri=https:\/\/www\.w3\.org\/Icons\/w3c_home\.png/, reason: 'the proxy has no RDF representation of an image' },
-            { pattern: /Failed to load resource: the server responded with a status of 406/, reason: 'the same 406, as the console reports it' });
+            { pattern: /^console\.error: Access to fetch at 'https:\/\/www\.w3\.org\/Icons\/w3c_home\.png' .* blocked by CORS policy/, reason: 'the origin does not let the page read the image, only embed it' },
+            { pattern: /^console\.error: Failed to load resource: net::ERR_FAILED$/, reason: 'the same refused read, as the console reports it' },
+            { pattern: /^HTTP 502: .*\?uri=https:\/\/www\.w3\.org\/Icons\/w3c_home\.png/, reason: 'what the client answers a read it could not make' });
 
-        await embeds(page, image);
+        await embeds(page, image, `.ldh-block-body > a[href="${image}"] > img[src="${image}"]`);
     });
 });
 

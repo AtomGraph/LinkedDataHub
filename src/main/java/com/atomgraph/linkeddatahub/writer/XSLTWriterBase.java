@@ -27,6 +27,7 @@ import com.atomgraph.linkeddatahub.vocabulary.ORCID;
 import com.atomgraph.linkeddatahub.server.util.Link;
 import com.atomgraph.linkeddatahub.vocabulary.LDS;
 import com.atomgraph.linkeddatahub.server.security.AuthorizationContext;
+import com.atomgraph.linkeddatahub.server.security.IDTokenSecurityContext;
 import com.atomgraph.linkeddatahub.vocabulary.FOAF;
 import com.atomgraph.linkeddatahub.vocabulary.LDHC;
 import java.io.IOException;
@@ -137,6 +138,11 @@ public abstract class XSLTWriterBase extends com.atomgraph.client.writer.XSLTWri
                 params.put(new QName("foaf", FOAF.Agent.getNameSpace(), FOAF.Agent.getLocalName()),
                     getXsltExecutable().getProcessor().newDocumentBuilder().build(source));
             }
+            // the client sends a request for another dataspace of this deployment there directly, with the browser's
+            // credentials, except when the agent's session is an ID token's: its cookie is this origin's alone, so such a
+            // request keeps the Linked Data proxy (js/fetch.js)
+            params.put(new QName("ldh", LDH.idTokenSession.getNameSpace(), LDH.idTokenSession.getLocalName()),
+                new XdmAtomicValue(getSecurityContext() instanceof IDTokenSecurityContext));
             XdmMap responseHeaders = new XdmMap();
             for (Map.Entry<String, List<Object>> entry : headerMap.entrySet())
             {

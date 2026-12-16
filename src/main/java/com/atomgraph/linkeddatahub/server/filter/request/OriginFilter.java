@@ -19,6 +19,7 @@ package com.atomgraph.linkeddatahub.server.filter.request;
 import com.atomgraph.linkeddatahub.dataspaces.model.Dataspace;
 import com.atomgraph.linkeddatahub.vocabulary.LDS;
 import jakarta.annotation.Priority;
+import jakarta.inject.Inject;
 import jakarta.ws.rs.ForbiddenException;
 import jakarta.ws.rs.HttpMethod;
 import jakarta.ws.rs.container.ContainerRequestContext;
@@ -29,6 +30,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.Optional;
 import java.util.Set;
+import org.apache.jena.rdf.model.Resource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -37,7 +39,10 @@ import org.slf4j.LoggerFactory;
  * The browser presents the agent's client certificate at the TLS level, and <code>SameSite</code> does not govern it,
  * so a page on any site could otherwise submit a form (<code>multipart/form-data</code>,
  * <code>application/x-www-form-urlencoded</code>) that writes as the agent.
- * The client's own cross-origin requests go through the <code>?uri=</code> proxy on the page origin, so they arrive same-origin.
+ * A request from another dataspace of this deployment, its admin app included, is let through: the client sends its
+ * requests for another dataspace there directly with the browser's credentials (<code>js/fetch.js</code>), as nginx
+ * allows for the same origins, and they are what the Linked Data proxy delegated the agent to before. Any other origin
+ * is refused.
  * Requests without an <code>Origin</code> header (the CLI, Web-Algebra, server-side clients) are not browser requests and pass.
  *
  * @author Martynas Jusevičius {@literal <martynas@atomgraph.com>}
@@ -55,6 +60,8 @@ public class OriginFilter implements ContainerRequestFilter
     /** Methods that do not change state (RFC 9110 §9.2.1) */
     public static final Set<String> SAFE_METHODS = Set.of(HttpMethod.GET, HttpMethod.HEAD, HttpMethod.OPTIONS, "TRACE");
 
+    @Inject com.atomgraph.linkeddatahub.Application system;
+
     @Override
     public void filter(ContainerRequestContext request) throws IOException
     {
@@ -66,10 +73,50 @@ public class OriginFilter implements ContainerRequestFilter
         Optional<Dataspace> dataspace = (Optional<Dataspace>)request.getProperty(LDS.Dataspace.getURI());
         if (dataspace == null || dataspace.isEmpty()) return; // ApplicationFilter has already answered 404
 
-        if (!isSameOrigin(origin, dataspace.get().getOriginURI()))
+        if (!isSameOrigin(origin, dataspace.get().getOriginURI()) && !isDeploymentOrigin(origin))
         {
             if (log.isDebugEnabled()) log.debug("{} request from origin '{}' rejected by dataspace origin <{}>", request.getMethod(), origin, dataspace.get().getOriginURI());
             throw new ForbiddenException("Origin '" + origin + "' cannot make " + request.getMethod() + " requests to this dataspace");
+        }
+    }
+
+    /**
+     * Returns true if the <code>Origin</code> header value is the origin of one of this deployment's dataspaces.
+     * Only an origin is one: a value with a path, a query or no host is not.
+     *
+     * @param origin <code>Origin</code> header value
+     * @return true if a dataspace of this deployment has that origin
+     */
+    public boolean isDeploymentOrigin(String origin)
+    {
+        return isDeploymentOrigin(getSystem(), origin);
+    }
+
+    /**
+     * Returns true if the <code>Origin</code> header value is the origin of one of the system's dataspaces. Only an origin
+     * is one: a value with a path, a query or no host is not. {@link CORSFilter} allows credentials to the same origins.
+     *
+     * @param system the system application
+     * @param origin <code>Origin</code> header value
+     * @return true if a dataspace of the deployment has that origin
+     */
+    public static boolean isDeploymentOrigin(com.atomgraph.linkeddatahub.Application system, String origin)
+    {
+        if (origin == null) return false;
+
+        try
+        {
+            URI uri = new URI(origin);
+            if (uri.getScheme() == null || uri.getHost() == null || !(uri.getRawPath() == null || uri.getRawPath().isEmpty()) ||
+                    uri.getRawQuery() != null || uri.getRawFragment() != null || uri.getRawUserInfo() != null)
+                return false;
+
+            Resource app = system.matchApp(uri.resolve("/"));
+            return app != null && app.canAs(Dataspace.class) && isSameOrigin(origin, app.as(Dataspace.class).getOriginURI());
+        }
+        catch (URISyntaxException | IllegalArgumentException ex)
+        {
+            return false;
         }
     }
 
@@ -91,6 +138,16 @@ public class OriginFilter implements ContainerRequestFilter
         {
             return false;
         }
+    }
+
+    /**
+     * Returns the system application.
+     *
+     * @return system application
+     */
+    public com.atomgraph.linkeddatahub.Application getSystem()
+    {
+        return system;
     }
 
 }

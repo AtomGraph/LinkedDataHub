@@ -1,0 +1,21 @@
+{
+  "name": "ldh-rdf-browser",
+  "type": "module",
+  "private": true,
+  "description": "The client's reading of documents on other origins: js/fetch.js, which sends a request for one to its own origin, and js/rdf.min.js, the RDF parsers it loads to read the response into triples for convert/rdf-xml.xsl",
+  "scripts": {
+    "build": "npm run build:rdf && npm run build:fetch",
+    "test": "node --test",
+    "build:rdf": "esbuild index.js --bundle --minify --format=iife --legal-comments=none --define:process.env.NODE_ENV='\"production\"' --outfile=../../webapp/static/com/atomgraph/linkeddatahub/js/rdf.min.js",
+    "build:fetch": "esbuild fetch.js --bundle --format=iife --legal-comments=inline --outfile=../../webapp/static/com/atomgraph/linkeddatahub/js/fetch.js"
+  },
+  "dependencies": {
+    "jsonld-streaming-parser": "5.0.4",
+    "n3": "2.13.12",
+    "rdfxml-streaming-parser": "3.3.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.10",
+    "xslt3-he": "3.0.0-beta2"
+  }
+}

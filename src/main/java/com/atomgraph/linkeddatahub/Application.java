@@ -104,6 +104,7 @@ import com.atomgraph.linkeddatahub.server.factory.ApplicationFactory;
 import com.atomgraph.linkeddatahub.server.factory.AuthorizationContextFactory;
 import com.atomgraph.linkeddatahub.server.filter.request.AcceptHeadersFilter;
 import com.atomgraph.linkeddatahub.server.filter.request.ApplicationFilter;
+import com.atomgraph.linkeddatahub.server.filter.request.CORSFilter;
 import com.atomgraph.linkeddatahub.server.filter.request.OriginFilter;
 import com.atomgraph.linkeddatahub.server.filter.request.auth.WebIDFilter;
 import com.atomgraph.linkeddatahub.server.io.ValidatingModelProvider;
@@ -1313,12 +1314,14 @@ public class Application extends ResourceConfig
     /**
      * Registers JAX-RS container request filters.
      */
+    @SuppressWarnings("deprecation") // the Linked Data proxy, deprecated and registered while non-browser clients use it
     protected void registerContainerRequestFilters()
     {
         register(new HttpMethodOverrideFilter());
         register(AcceptHeadersFilter.class);
         register(ApplicationFilter.class);
         register(OriginFilter.class);
+        register(CORSFilter.class);
         register(OntologyFilter.class);
         register(ProxiedWebIDFilter.class);
         register(com.atomgraph.linkeddatahub.server.filter.request.auth.SessionFilter.class);
@@ -1406,6 +1409,7 @@ public class Application extends ResourceConfig
     /**
      * Registers JAX-RS client filters.
      */
+    @SuppressWarnings("deprecation") // the server-side GRDDL filters, deprecated and registered while the proxy is
     protected void registerClientFilters()
     {
         ServiceLoader.load(JSONGRDDLFilterProvider.class).forEach(provider ->

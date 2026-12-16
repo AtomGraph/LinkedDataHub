@@ -74,6 +74,14 @@ import com.atomgraph.core.io.SPARQLResultProvider;
 import com.atomgraph.core.util.ResultSetUtils;
 
 /**
+ * <b>Deprecated:</b> the browser client no longer sends its requests for documents on other origins here. Its fetch
+ * wrapper (<code>js/fetch.js</code>) sends them to the document's own origin and reads the response into RDF/XML itself,
+ * and the RDF it reads is parsed in the browser, never on this server. What still reaches the proxy: a request for
+ * another dataspace of this deployment from an ID token session, whose cookie is this origin's alone; an authenticated
+ * write to another origin, which needs the agent delegated; and non-browser clients. Each goes once the client
+ * authenticates to other origins itself (Solid-OIDC). The browser client loads a mapped document (a system ontology)
+ * from {@link com.atomgraph.linkeddatahub.servlet.OntologyServlet}.
+ * <p>
  * JAX-RS request filter that intercepts proxy requests and short-circuits the pipeline
  * via {@link ContainerRequestContext#abortWith(Response)} before {@link AuthorizationFilter} runs.
  * <p>
@@ -112,6 +120,7 @@ import com.atomgraph.core.util.ResultSetUtils;
  *
  * @author Martynas Jusevičius {@literal <martynas@atomgraph.com>}
  */
+@Deprecated
 @PreMatching
 @Priority(Priorities.USER + 50) // after auth filters (Priorities.USER = 4000), before AuthorizationFilter (Priorities.USER + 100)
 public class ProxyRequestFilter implements ContainerRequestFilter
@@ -210,7 +219,8 @@ public class ProxyRequestFilter implements ContainerRequestFilter
         boolean isSafeMethod = "GET".equalsIgnoreCase(requestContext.getMethod())
             || "HEAD".equalsIgnoreCase(requestContext.getMethod());
 
-        // serve mapped URIs (e.g. system ontologies) directly from the DataManager cache
+        // serve mapped URIs (e.g. system ontologies) directly from the DataManager cache: the browser client loads them
+        // from /static/ontologies/ (OntologyServlet), and only a non-browser client still asks for one by ?uri=
         if (isSafeMethod && getSystem().getRepository().isMapped(targetURI.toString()))
         {
             if (log.isDebugEnabled()) log.debug("Serving mapped URI from DataManager cache: {}", targetURI);
