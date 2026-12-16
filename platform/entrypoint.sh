@@ -383,9 +383,11 @@ WHERE
     fi
 }
 
-# counts the store's instances per class into its statistics graph (class-stats.ru), which /.well-known/void serves
-# and the platform keeps current as documents are written. Run after seeding, which loads straight into the store and
-# past the platform; the seed is small, so the endpoint's update answers well within any timeout
+# counts the store's instances per class (class-stats.rq) into its statistics file, which /.well-known/void serves and
+# the platform keeps current as documents are written. Run after seeding, which loads straight into the store and past
+# the platform; the seed is small, so the endpoint answers well within any timeout. The file is named after the last
+# segment of the endpoint's path, as ClassStatistics.key names it: for a Fuseki dataset its name, the one the
+# class-stats service publishes its counts under. Nothing is written into the store
 
 count_classes()
 {
@@ -393,16 +395,29 @@ count_classes()
     local auth_user="$2"
     local auth_pwd="$3"
     local auth_token="$4"
+    local key counts
 
-    printf "\n### Counting the instances per class\n"
+    [ -n "$STATISTICS_ROOT" ] || return 0
+
+    key="${endpoint_url%%\?*}"
+    key="${key#*://}"
+    case "$key" in */*) key="${key#*/}" ;; *) key="" ;; esac
+    while [ "${key%/}" != "$key" ]; do key="${key%/}"; done
+    key="${key##*/}"
+    case "$key" in
+        ""|.*|*[!A-Za-z0-9._-]*) printf "\n### Not counting the instances per class: <%s> names no statistics file\n" "$endpoint_url"; return 0 ;;
+    esac
+    counts="$STATISTICS_ROOT/$key.ttl"
+
+    printf "\n### Counting the instances per class into %s\n" "$counts"
 
     if [ -n "$auth_token" ]; then
-        curl -k -s -f -X POST "$endpoint_url" -H "Authorization: Bearer $auth_token" -H "Content-Type: application/sparql-update" --data-binary @class-stats.ru > /dev/null
+        curl -k -s -f -G "$endpoint_url" -H "Authorization: Bearer $auth_token" -H "Accept: text/turtle" --data-urlencode query@class-stats.rq -o "$counts.tmp"
     elif [ -n "$auth_user" ] && [ -n "$auth_pwd" ]; then
-        curl -k -s -f -X POST "$endpoint_url" --user "$auth_user":"$auth_pwd" -H "Content-Type: application/sparql-update" --data-binary @class-stats.ru > /dev/null
+        curl -k -s -f -G "$endpoint_url" --user "$auth_user":"$auth_pwd" -H "Accept: text/turtle" --data-urlencode query@class-stats.rq -o "$counts.tmp"
     else
-        curl -k -s -f -X POST "$endpoint_url" -H "Content-Type: application/sparql-update" --data-binary @class-stats.ru > /dev/null
-    fi
+        curl -k -s -f -G "$endpoint_url" -H "Accept: text/turtle" --data-urlencode query@class-stats.rq -o "$counts.tmp"
+    fi && mv "$counts.tmp" "$counts" || { rm -f "$counts.tmp"; printf "### The instances per class were not counted\n"; }
 }
 
 # function to append quad data to an RDF graph store
@@ -1053,6 +1068,10 @@ CONTEXT_DATASET_PARAM="--stringparam ldhc:contextDataset '$webapp_context_datase
 # place for a setting changed at runtime. The overlay is: outside the deployed application, on a
 # volume, and a SPARQL Update of what changed, applied to the dataset once it is loaded
 SETTINGS_OVERLAY_PARAM="--stringparam ldhc:settingsOverlay 'file://$SETTINGS_ROOT/dataspaces.ru' "
+# the stores' instances per class, a file per store: outside the stores and on a volume
+if [ -n "$STATISTICS_ROOT" ]; then
+    STATISTICS_ROOT_PARAM="--stringparam ldhc:statisticsRoot 'file://$STATISTICS_ROOT/' "
+fi
 MAIL_SMTP_HOST_PARAM="--stringparam mail.smtp.host '$MAIL_SMTP_HOST' "
 MAIL_SMTP_PORT_PARAM="--stringparam mail.smtp.port '$MAIL_SMTP_PORT' "
 MAIL_USER_PARAM="--stringparam mail.user '$MAIL_USER' "
@@ -1300,6 +1319,7 @@ transform="xsltproc \
   $SIGN_UP_CERT_VALIDITY_PARAM \
   $CONTEXT_DATASET_PARAM \
   $SETTINGS_OVERLAY_PARAM \
+  $STATISTICS_ROOT_PARAM \
   $AUTH_QUERY_PARAM \
   $OWNER_AUTH_QUERY_PARAM \
   $ENABLE_LINKED_DATA_PROXY_PARAM \

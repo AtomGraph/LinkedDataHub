@@ -1,0 +1,24 @@
+# Counts a store's instances per class, as VoID class partitions: [] void:class C ; void:entities n. The result is the
+# store's statistics file (ClassStatistics.java), which the platform keeps current as documents are written and the
+# dataspace's /.well-known/void serves; this full count is what the file starts from, and what repairs a write that went
+# past the platform. It is asked of the store's files before the triplestore starts (class-stats.sh), where no query
+# timeout holds it, and of the endpoint after seeding (entrypoint.sh).
+# COUNT(?s) rather than COUNT(DISTINCT ?s): a counter per class instead of a set of every subject, which on a large
+# store can exhaust the heap; a resource typed in several graphs counts once per graph, as the platform counts a write.
+# Only IRI classes.
+PREFIX void: <http://rdfs.org/ns/void#>
+
+CONSTRUCT
+  { [] void:class ?type ;
+      void:entities ?count
+  }
+WHERE
+  { { SELECT ?type (COUNT(?s) AS ?count)
+      WHERE
+        { GRAPH ?g
+            { ?s  a  ?type }
+          FILTER isIRI(?type)
+        }
+      GROUP BY ?type
+    }
+  }
