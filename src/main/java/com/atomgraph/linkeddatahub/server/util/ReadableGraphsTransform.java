@@ -35,19 +35,26 @@ import org.apache.jena.sparql.algebra.OpVisitor;
 import org.apache.jena.sparql.algebra.OpVisitorBase;
 import org.apache.jena.sparql.algebra.TransformCopy;
 import org.apache.jena.sparql.algebra.Transformer;
+import org.apache.jena.sparql.algebra.op.OpAssign;
 import org.apache.jena.sparql.algebra.op.OpBGP;
 import org.apache.jena.sparql.algebra.op.OpDatasetNames;
 import org.apache.jena.sparql.algebra.op.OpExt;
+import org.apache.jena.sparql.algebra.op.OpExtend;
 import org.apache.jena.sparql.algebra.op.OpFilter;
 import org.apache.jena.sparql.algebra.op.OpGraph;
+import org.apache.jena.sparql.algebra.op.OpJoin;
+import org.apache.jena.sparql.algebra.op.OpLeftJoin;
+import org.apache.jena.sparql.algebra.op.OpMinus;
 import org.apache.jena.sparql.algebra.op.OpPath;
 import org.apache.jena.sparql.algebra.op.OpProcedure;
 import org.apache.jena.sparql.algebra.op.OpPropFunc;
 import org.apache.jena.sparql.algebra.op.OpQuad;
 import org.apache.jena.sparql.algebra.op.OpQuadBlock;
 import org.apache.jena.sparql.algebra.op.OpQuadPattern;
+import org.apache.jena.sparql.algebra.op.OpSequence;
 import org.apache.jena.sparql.algebra.op.OpTable;
 import org.apache.jena.sparql.algebra.op.OpTriple;
+import org.apache.jena.sparql.algebra.op.OpUnion;
 import org.apache.jena.sparql.core.BasicPattern;
 import org.apache.jena.sparql.core.Quad;
 import org.apache.jena.sparql.core.Var;
@@ -85,6 +92,14 @@ import org.apache.jena.vocabulary.RDF;
  * <li><code>SERVICE</code> is left as it is: the remote endpoint decides what it answers.</li>
  * </ul>
  * The union graph is refused: a pattern over it has no one graph to check.
+ * <p>
+ * A pattern that can have no solutions takes what is built on it with it: a join with it, a filter, an assignment or a
+ * <code>GRAPH</code> over it have none either, a <code>UNION</code> is its other branch, and an <code>OPTIONAL</code>
+ * or a <code>MINUS</code> of it leaves the pattern before it as it is. So a query that reads the default graph beside
+ * the named ones, as the client's do for the stores that keep data there, reaches the store without that branch. Left
+ * in, the branch is an empty table under whatever filtered it, which no longer answers anything but still decides how
+ * the store joins the patterns around it: a <code>UNION</code> with such a branch after a text index lookup was
+ * evaluated on its own, over every graph, rather than for the resources the index found.
  * <p>
  * The output is standard SPARQL 1.1 - <code>FILTER</code>, <code>EXISTS</code>, <code>VALUES</code> and
  * <code>STRSTARTS</code> - so the rewrite does not depend on the store.
@@ -220,9 +235,78 @@ public class ReadableGraphsTransform extends TransformCopy
     {
         Node graph = opGraph.getNode();
         if (Quad.isUnionGraph(graph)) throw new IllegalArgumentException("The union graph is not readable through this endpoint; use GRAPH ?g instead");
+        if (isEmpty(subOp)) return OpTable.empty();
         if (Quad.isDefaultGraph(graph)) return super.transform(opGraph, subOp); // its patterns were decided as default graph ones
 
         return guard(graph, super.transform(opGraph, subOp));
+    }
+
+    @Override
+    public Op transform(OpJoin opJoin, Op left, Op right)
+    {
+        if (isEmpty(left) || isEmpty(right)) return OpTable.empty();
+
+        return super.transform(opJoin, left, right);
+    }
+
+    @Override
+    public Op transform(OpSequence opSequence, List<Op> elts)
+    {
+        // a pattern of triples and paths is a sequence of them, joined in order
+        if (elts.stream().anyMatch(ReadableGraphsTransform::isEmpty)) return OpTable.empty();
+
+        return super.transform(opSequence, elts);
+    }
+
+    @Override
+    public Op transform(OpUnion opUnion, Op left, Op right)
+    {
+        if (isEmpty(left)) return right;
+        if (isEmpty(right)) return left;
+
+        return super.transform(opUnion, left, right);
+    }
+
+    @Override
+    public Op transform(OpLeftJoin opLeftJoin, Op left, Op right)
+    {
+        if (isEmpty(left)) return OpTable.empty();
+        if (isEmpty(right)) return left;
+
+        return super.transform(opLeftJoin, left, right);
+    }
+
+    @Override
+    public Op transform(OpMinus opMinus, Op left, Op right)
+    {
+        if (isEmpty(left)) return OpTable.empty();
+        if (isEmpty(right)) return left;
+
+        return super.transform(opMinus, left, right);
+    }
+
+    @Override
+    public Op transform(OpFilter opFilter, Op subOp)
+    {
+        if (isEmpty(subOp)) return OpTable.empty();
+
+        return super.transform(opFilter, subOp);
+    }
+
+    @Override
+    public Op transform(OpExtend opExtend, Op subOp)
+    {
+        if (isEmpty(subOp)) return OpTable.empty();
+
+        return super.transform(opExtend, subOp);
+    }
+
+    @Override
+    public Op transform(OpAssign opAssign, Op subOp)
+    {
+        if (isEmpty(subOp)) return OpTable.empty();
+
+        return super.transform(opAssign, subOp);
     }
 
     @Override
@@ -303,6 +387,18 @@ public class ReadableGraphsTransform extends TransformCopy
     public Op transform(OpExt opExt)
     {
         throw new IllegalArgumentException("Algebra extensions are not supported");
+    }
+
+    /**
+     * Returns true if the operation is the table of no solutions, which is what a pattern the agent may not read
+     * becomes. A table of the query's own without rows (<code>VALUES ?x { }</code>) is one too.
+     *
+     * @param op operation
+     * @return true for no solutions
+     */
+    protected static boolean isEmpty(Op op)
+    {
+        return op instanceof OpTable opTable && opTable.getTable().isEmpty();
     }
 
     /**
