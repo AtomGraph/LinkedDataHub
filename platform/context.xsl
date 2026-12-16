@@ -35,7 +35,6 @@ xmlns:orcid="&orcid;"
     <xsl:param name="ldhc:settingsOverlay"/>
     <xsl:param name="ldhc:authQuery"/>
     <xsl:param name="ldhc:ownerAuthQuery"/>
-    <xsl:param name="ldhc:enableLinkedDataProxy"/>
     <xsl:param name="ldhc:maxContentLength"/>
     <xsl:param name="ldhc:maxUploadLength"/>
     <xsl:param name="ldhc:maxQueryResponseLength"/>
@@ -120,9 +119,6 @@ xmlns:orcid="&orcid;"
             </xsl:if>
             <xsl:if test="$ldhc:ownerAuthQuery">
                 <Parameter name="&ldhc;ownerAuthQuery" value="{$ldhc:ownerAuthQuery}" override="false"/>
-            </xsl:if>
-            <xsl:if test="$ldhc:enableLinkedDataProxy">
-                <Parameter name="&ldhc;enableLinkedDataProxy" value="{$ldhc:enableLinkedDataProxy}" override="false"/>
             </xsl:if>
             <xsl:if test="$ldhc:maxContentLength">
                 <Parameter name="&ldhc;maxContentLength" value="{$ldhc:maxContentLength}" override="false"/>

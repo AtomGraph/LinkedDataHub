@@ -267,14 +267,15 @@ public class AdminDiscoveryTest
     @Test
     public void importOntologySourceWritesTheVocabularyWithItsConstructorsOnce() throws Exception
     {
-        try (StubServer endUser = new StubServer(); StubServer admin = new StubServer())
+        try (StubServer endUser = new StubServer(); StubServer admin = new StubServer(); StubServer origin = new StubServer())
         {
-            URI source = URI.create("http://example.org/vocab#");
+            URI source = origin.baseURI().resolve("vocab#");
             URI graph = admin.baseURI().resolve("ontologies/vocab/");
             URI queryDoc = admin.baseURI().resolve("queries/construct-constructors/");
             endUser.respondsWithHeader("Link", link(admin.baseURI(), LDS + "admin"));
-            // the vocabulary, through the Linked Data proxy
-            admin.respondsTo("/", 200, "text/turtle", "<http://example.org/vocab#Book> a <http://www.w3.org/2002/07/owl#Class> .");
+            // the vocabulary, from where its URI names, which redirects to its document as a vocabulary URI often does
+            origin.respondsOnceTo("/vocab", 301, java.util.Map.of("Location", origin.baseURI().resolve("vocab.ttl").toString()));
+            origin.respondsTo("/vocab.ttl", 200, "text/turtle", "<http://example.org/vocab#Book> a <http://www.w3.org/2002/07/owl#Class> .");
             admin.respondsTo("/queries/construct-constructors/", 200, "text/turtle",
                 "<" + queryDoc + "#this> <http://spinrdf.org/sp#text> \"CONSTRUCT { ?class <http://example.org/constructor> ?class } WHERE { ?class a <http://www.w3.org/2002/07/owl#Class> }\" .");
             admin.responds(200, "");

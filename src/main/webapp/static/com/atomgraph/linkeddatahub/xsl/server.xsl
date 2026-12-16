@@ -37,6 +37,14 @@ exclude-result-prefixes="#all">
         <xsl:sequence select="ldh:link-targets($ldh:httpHeaders('Link'), '&acl;mode')"/>
     </xsl:function>
 
+    <!-- whether a document is available: Jena's location-mapping resolves the system vocabularies locally (client/functions.xsl
+         has the twin, which looks in the document pool only) -->
+    <xsl:function name="ldh:document-held" as="xs:boolean">
+        <xsl:param name="uri" as="xs:anyURI"/>
+
+        <xsl:sequence select="doc-available($uri)"/>
+    </xsl:function>
+
     <xsl:function name="ac:uri" as="xs:anyURI?">
         <xsl:sequence select="$ac:uri"/>
     </xsl:function>

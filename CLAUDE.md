@@ -140,12 +140,16 @@ http-tests workflow runs, fails when the file reads a host path outside the fold
 
 ### Documents on Other Origins and Client-Side Rendering
 
-The stylesheets address a document on another origin by `?uri=` on the page's origin (`ldh:href`). A browser navigation
-to such a URL (`Accept: text/html`) gets the local application shell; Saxon-JS then requests the document as RDF and
-renders it with the same XSLT 3 templates as a local one, so it looks almost identical.
+The stylesheets address a document on another origin by `?uri=` on the page's origin (`ldh:href`): the address of the
+page that browses it. A browser navigation to such a URL (`Accept: text/html`) gets the local application shell, the
+same whatever document it names, so the frontend Varnish keeps one copy per path; Saxon-JS then requests the document as
+RDF and renders it with the same XSLT 3 templates as a local one, so it looks almost identical. The server serves
+nothing of another origin's document: there is no Linked Data proxy, and `ApplicationFilter` answers any other request
+for such a `?uri=` with `404` (and a `?uri=` that is not `http(s)` with `400`). `?uri=` naming the dataspace's own
+document is that document.
 
-That RDF request no longer reaches the server's Linked Data proxy. `js/fetch.js` wraps `window.fetch`, which every
-`ixsl:http-request` and `document()` calls, and sends a `?uri=` request to the document's own origin instead:
+`js/fetch.js` wraps `window.fetch`, which every `ixsl:http-request` and `document()` calls, and sends a `?uri=` request
+to the document's own origin:
 
 - **This deployment's dataspaces** (the public context's `lds:origin`s, admin apps included) are fetched with the
   browser's credentials, which `ixsl:http-request` cannot ask for itself (SaxonJS feature #7073). `CORSFilter` answers
@@ -162,16 +166,20 @@ That RDF request no longer reaches the server's Linked Data proxy. `js/fetch.js`
 - **A page with a Solid-OIDC token session** sends its agent's token, and none of the browser's credentials, to the
   deployment's other dataspaces and with every write (see below). Another origin's read goes without it, and again
   with it only when the origin answers `401` or `403`; an origin whose CORS does not allow the token's headers is read
-  without them, as before tokens.
-- **Left to the server**, on a page without a token: a request for another dataspace from an ID token session, whose
-  cookie is the page's origin's alone, and an authenticated write to another origin, which needs the agent delegated.
-  Both still go through the deprecated `ProxyRequestFilter`, as do non-browser clients, and so does a token's write
-  another origin refuses (an instance that does not accept tokens yet).
+  without them. A SPARQL query is a read whatever its method, and goes to another origin as a `GET` where its URL fits
+  in 8 KB.
+- **Without a token**, an ID token session's request for another dataspace goes with no credentials (the cookie is the
+  page's origin's alone), and a write to another origin goes with none: another origin knows the agent only by a
+  token. A refusal is the answer; nothing is retried through the page's server.
 
+Saxon-JS's `document()`, `doc()` and `doc-available()` fetch a document missing from its pool with a synchronous
+`XMLHttpRequest`, which the `fetch` wrapper does not see: `fetch.js` rewrites such a request's URL by the same decision
+(`syncTarget`), with the browser's credentials where the token would go, as a synchronous request cannot be signed.
 `route()` in `fetch.js` is the decision; the client model transcribes it (`formal/client/LdhClient/Fetch.lean`) and
-proves credentials go only to trusted origins. `layout.xsl` installs the wrapper with its configuration before the
-SaxonJS transform starts. Nothing of another origin is parsed on the server, which closes the proxy's
-resource-exhaustion vector for browsers.
+proves credentials go only to trusted origins and no request for another origin's document reaches the page's server
+(`never_passed`). `layout.xsl` installs the wrapper with its configuration before the SaxonJS transform starts.
+Nothing of another origin is fetched or parsed on the server. Non-browser clients dereference a document themselves:
+the CLI's `packages list` and `admin import ontology` read the registry and the source ontology from their own URIs.
 
 ### Solid-OIDC
 
@@ -199,9 +207,10 @@ Key implementation files:
 - `src/main/js/rdf/` — `fetch.js` (the wrapper, built readable to `js/fetch.js`), `index.js` (the parsers, built to
   `js/rdf.min.js`), and their tests, run on Saxon-JS by the `JS-tests` workflow
 - `xsl/convert/rdf-xml.xsl`, `src/main/resources/.../xsl/grddl/youtube.xsl` — compiled to SEFs by Maven and `make sef`
-- `CORSFilter.java`, `OriginFilter.java`, `servlet/OntologyServlet.java`; `ProxyRequestFilter.java` (deprecated). A mounted
-  URI (`lds:Mount`) is not a proxy request: `resource/Mount.java` serves it after authorization
-- `ApplicationFilter.java` — registers the `?uri=` target in the request context (`AC.uri` property)
+- `CORSFilter.java`, `OriginFilter.java`, `servlet/OntologyServlet.java`. A mounted URI (`lds:Mount`) is served by
+  `resource/Mount.java` after authorization
+- `ApplicationFilter.java` — answers a `?uri=` naming another origin's document with the shell or `404`
+  (`isShellRequest`), and registers the target in the request context (`AC.uri` property) for the shell's stylesheets
 - `client.xsl` (`ldh:rdf-document-response`) — extracts `sd:endpoint` from the response's `Link` header into
   `LinkedDataHub.endpoint`; `functions.xsl` (`sd:endpoint()`) returns it when set, else the local endpoint
 
@@ -290,7 +299,7 @@ until it ends.
 Packages are declarative: an application imports one with a single `<app> ldh:import <package>`
 triple in its settings, and `ldh packages list`, `ldh packages add` and
 `ldh packages remove` write that triple through `PATCH /settings`. `packages list` reads the
-registry catalog through the Linked Data proxy, marking the imported ones.
+registry catalog from the registry, marking the imported ones.
 
 `ldh get` also addresses the RFC 7089 Memento roles of a versioned document, as mutually exclusive
 options: `--timemap` (version history), `--version <sha>` (a historical version) and `--timegate`

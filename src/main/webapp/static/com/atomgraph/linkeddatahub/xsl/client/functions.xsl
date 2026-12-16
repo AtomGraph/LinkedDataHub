@@ -313,6 +313,14 @@ exclude-result-prefixes="#all"
         <xsl:sequence select="lds:origin(lds:base())"/>
     </xsl:function>
 
+    <!-- whether a document is in the document pool: ixsl:doc-fetched looks nowhere else, where doc-available() would fall
+         back to a synchronous request, which fetch.js does not see (server.xsl has the twin) -->
+    <xsl:function name="ldh:document-held" as="xs:boolean">
+        <xsl:param name="uri" as="xs:anyURI"/>
+
+        <xsl:sequence select="ixsl:doc-fetched($uri)"/>
+    </xsl:function>
+
     <xsl:function name="ldh:label-document" as="document-node()?">
         <xsl:param name="uri" as="xs:anyURI"/>
 

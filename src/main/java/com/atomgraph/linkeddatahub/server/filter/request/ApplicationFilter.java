@@ -114,14 +114,18 @@ public class ApplicationFilter implements ContainerRequestFilter
                 }
                 else
                 {
-                    // only http(s) is proxied: ?uri= is anyone's to set, and the client opens the document it names
+                    // only an http(s) document is opened: ?uri= is anyone's to set, and the client opens the document it names
                     if (!"http".equalsIgnoreCase(graphURI.getScheme()) && !"https".equalsIgnoreCase(graphURI.getScheme()))
-                        throw new BadRequestException("Proxied URI <" + graphURI + "> is not an http(s) URI");
+                        throw new BadRequestException("URI <" + graphURI + "> is not an http(s) URI");
+                    // ?uri= naming another origin's document is the address of the page that browses it: the app shell,
+                    // whose client reads the document from its own origin. The server serves nothing of the document
+                    if (!isShellRequest(request))
+                        throw new NotFoundException("<" + graphURI + "> is not served here: dereference it");
 
-                    request.setProperty(AC.uri.getURI(), graphURI); // authoritative external proxy marker
+                    request.setProperty(AC.uri.getURI(), graphURI); // the document the shell's client browses
 
                     // strip ?uri= from the effective request URI — server-side sees only the path;
-                    // the ContainerRequestContext property is the sole indicator of proxy mode
+                    // the ContainerRequestContext property is the sole indicator of the browsed document
                     MultivaluedMap<String, String> externalQueryParams = new MultivaluedHashMap();
                     externalQueryParams.putAll(request.getUriInfo().getQueryParameters());
                     externalQueryParams.remove(AC.uri.getLocalName());
@@ -193,4 +197,25 @@ public class ApplicationFilter implements ContainerRequestFilter
         return system;
     }
     
+    /**
+     * Returns true if the request asks for the app shell: a <code>GET</code> or <code>HEAD</code> whose top-ranked
+     * acceptable type is (X)HTML. Browsers list <code>text/html</code> (or <code>application/xhtml+xml</code>) first;
+     * a client that only also accepts (X)HTML at a lower quality, as Saxon-JS's <code>document()</code> does, asks for
+     * the document itself.
+     *
+     * @param request the request
+     * @return true if the shell is asked for
+     */
+    protected boolean isShellRequest(ContainerRequestContext request)
+    {
+        if (!"GET".equalsIgnoreCase(request.getMethod()) && !"HEAD".equalsIgnoreCase(request.getMethod())) return false;
+
+        for (MediaType mediaType : request.getAcceptableMediaTypes())
+        {
+            if (mediaType.isWildcardType() || mediaType.isWildcardSubtype()) continue;
+            return mediaType.isCompatible(MediaType.TEXT_HTML_TYPE) || mediaType.isCompatible(MediaType.APPLICATION_XHTML_XML_TYPE);
+        }
+        return false;
+    }
+
 }

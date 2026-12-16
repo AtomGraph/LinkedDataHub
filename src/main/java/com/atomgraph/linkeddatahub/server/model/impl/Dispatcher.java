@@ -34,8 +34,8 @@ import org.slf4j.LoggerFactory;
 
 /**
  * A catch-all JAX-RS resource that routes requests to sub-resources.
- * Linked Data proxy requests ({@code ?uri=}) are handled earlier by
- * {@link com.atomgraph.linkeddatahub.server.filter.request.ProxyRequestFilter} and never reach this class. A request for a
+ * A {@code ?uri=} request naming another origin's document is
+ * the app shell's, and reaches this class for the path it is made on. A request for a
  * mounted URI ({@code lds:Mount}) does, once authenticated and authorized like any other, and is served by {@link Mount}.
  *
  * @author Martynas Jusevičius {@literal <martynas@atomgraph.com>}

@@ -1,7 +1,7 @@
 /-
 The other end of a federated query: the door a `SERVICE` call arrives at, when it is a dataspace's endpoint.
 
-A delegated call is a request like the Linked Data proxy's delegated write: the secretary's certificate, which the
+A delegated call is a request like any the platform delegates: the secretary's certificate, which the
 target's front door asked for, and `On-Behalf-Of` naming the agent. The target's own filter chain
 (`LdhAuth.authenticate`) establishes the agent, by dereferencing the secretary's WebID and the agent's, and the
 target's own authorization decides. So a dataspace is guarded by its own door whichever dataspace, of this deployment

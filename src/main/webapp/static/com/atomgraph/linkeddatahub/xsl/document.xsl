@@ -379,10 +379,9 @@ exclude-result-prefixes="#all"
             <div class="ldh-of-menu">
                 <!-- RDF export links, one per serialization (target=_blank exempts them from CSR link interception) -->
                 <xsl:variable name="translations" select="ldh:translations()" as="document-node()"/>
-                <xsl:variable name="request-uri" select="ac:absolute-path(ldh:request-uri())" as="xs:anyURI"/>
-                <xsl:variable name="proxied" select="exists(ac:uri())" as="xs:boolean"/>
+                <!-- the document itself, on its own origin: a LinkedDataHub document serves the type its accept parameter names -->
                 <xsl:for-each select="map{ 'accept': 'application/rdf+xml', 'label': 'rdf-xml' }, map{ 'accept': 'text/turtle', 'label': 'turtle' }, map{ 'accept': 'application/ld+json', 'label': 'json-ld' }">
-                    <a class="it" href="{ac:build-uri($request-uri, let $params := map{ 'accept': .('accept') } return if ($proxied) then map:merge(($params, map{ 'uri': string($uri) })) else $params)}" title="{.('accept')}" target="_blank">
+                    <a class="it" href="{ac:build-uri($uri, map{ 'accept': .('accept') })}" title="{.('accept')}" target="_blank">
                         <span class="msi sm" aria-hidden="true">download</span>
                         <span class="it-txt"><xsl:value-of select="ac:label(key('resources', .('label'), $translations))"/></span>
                     </a>
@@ -829,8 +828,10 @@ exclude-result-prefixes="#all"
         <xsl:param name="create-resource" select="true()" as="xs:boolean"/>
         <!-- TO-DO: generate ontology classes from the OWL vocabulary -->
         <xsl:param name="class-uris" select="(xs:anyURI('&owl;Ontology'), xs:anyURI('&owl;Class'), xs:anyURI('&owl;DatatypeProperty'), xs:anyURI('&owl;ObjectProperty'), xs:anyURI('&owl;Restriction'), xs:anyURI('&ldh;Constructor'), xs:anyURI('&sh;NodeShape'), xs:anyURI('&sh;PropertyShape'), xs:anyURI('&acl;Authorization'), xs:anyURI('&foaf;Person'), xs:anyURI('&cert;PublicKey'), xs:anyURI('&sioc;UserAccount'), xs:anyURI('&foaf;Group'))" as="xs:anyURI*"/>
-        <!-- on SaxonJS proxy via ldh:href (no browser catalog, cross-origin term URIs would otherwise hit mixed-content); on SAXON keep the raw URI so Jena's location-mapping resolves it locally -->
-        <xsl:param name="classes" select="for $class-uri in $class-uris return key('resources', $class-uri, document(ldh:href(ac:document-uri($class-uri), map{ 'accept': 'application/rdf+xml' }, ())))" as="element()*" use-when="system-property('xsl:product-name') = 'SaxonJS'"/>
+        <!-- on SaxonJS the class documents the bootstrap pooled ($ldh:location-mapping), read by their own URIs and never
+             fetched: a document() of anything else is a synchronous request fetch.js does not see; on SAXON the raw URI, which
+             Jena's location-mapping resolves locally -->
+        <xsl:param name="classes" select="for $class-uri in $class-uris return key('resources', $class-uri, ldh:label-document(ac:document-uri($class-uri)))" as="element()*" use-when="system-property('xsl:product-name') = 'SaxonJS'"/>
         <xsl:param name="classes" select="for $class-uri in $class-uris return key('resources', $class-uri, document(ac:document-uri($class-uri)))" as="element()*" use-when="system-property('xsl:product-name') = 'SAXON'"/>
 
         <xsl:next-match>

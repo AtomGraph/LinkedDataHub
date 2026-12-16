@@ -77,8 +77,6 @@ import com.atomgraph.linkeddatahub.writer.factory.xslt.XsltExecutableSupplier;
 import com.atomgraph.linkeddatahub.writer.factory.XsltExecutableSupplierFactory;
 import com.atomgraph.linkeddatahub.client.GraphStoreClient;
 import com.atomgraph.linkeddatahub.client.filter.ClientUriRewriteFilter;
-import com.atomgraph.linkeddatahub.client.filter.JSONGRDDLFilter;
-import com.atomgraph.linkeddatahub.client.filter.JSONGRDDLFilterProvider;
 import com.atomgraph.linkeddatahub.imports.ImportExecutor;
 import com.atomgraph.linkeddatahub.io.HtmlJsonLDReaderFactory;
 import com.atomgraph.linkeddatahub.io.SchemaOrgDocumentLoader;
@@ -113,7 +111,6 @@ import com.atomgraph.server.mapper.ConfigurationExceptionMapper;
 import com.atomgraph.linkeddatahub.server.factory.OntologyFactory;
 import com.atomgraph.linkeddatahub.server.factory.ServiceFactory;
 import com.atomgraph.linkeddatahub.server.filter.request.OntologyFilter;
-import com.atomgraph.linkeddatahub.server.filter.request.ProxyRequestFilter;
 import com.atomgraph.linkeddatahub.server.filter.request.AuthorizationFilter;
 import com.atomgraph.linkeddatahub.server.filter.request.ContentLengthLimitFilter;
 import com.atomgraph.linkeddatahub.server.filter.request.auth.ProxiedWebIDFilter;
@@ -305,7 +302,7 @@ public class Application extends ResourceConfig
     private final PackageService packageService = new PackageService(this);
     private final GraphLocks graphLocks = new GraphLocks();
     private final MediaTypes mediaTypes;
-    private final Client client, externalClient, externalNoCertClient, importClient, noCertClient, verifiedClient, mountClient;
+    private final Client client, importClient, noCertClient, verifiedClient, mountClient;
     private final Query documentContextQuery, aclQuery, webIDQuery, agentQuery, userAccountQuery, ontologyQuery, childQuery, fileQuery; // no relative URIs
     private final Integer maxGetRequestSize;
     private final Processor xsltProc = new Processor(false);
@@ -318,7 +315,6 @@ public class Application extends ResourceConfig
     private final URI packageRoot;
     private final boolean invalidateCache;
     private final Integer cookieMaxAge;
-    private final boolean enableLinkedDataProxy;
     private final boolean enableAssistant;
     private final boolean allowInternalUrls;
     private final URLValidator urlValidator;
@@ -405,7 +401,6 @@ public class Application extends ResourceConfig
             System.getProperty("com.atomgraph.linkeddatahub.clientStylesheet"),
             servletConfig.getServletContext().getInitParameter(LDHC.invalidateCache.getURI()) != null ? Boolean.parseBoolean(servletConfig.getServletContext().getInitParameter(LDHC.invalidateCache.getURI())) : false,
             servletConfig.getServletContext().getInitParameter(LDHC.cookieMaxAge.getURI()) != null ? Integer.valueOf(servletConfig.getServletContext().getInitParameter(LDHC.cookieMaxAge.getURI())) : null,
-            servletConfig.getServletContext().getInitParameter(LDHC.enableLinkedDataProxy.getURI()) != null ? Boolean.parseBoolean(servletConfig.getServletContext().getInitParameter(LDHC.enableLinkedDataProxy.getURI())) : true,
             Boolean.parseBoolean(System.getProperty("com.atomgraph.linkeddatahub.enableAssistant")), // opt-in: the plan service is a separate, optional container
             System.getProperty("com.atomgraph.linkeddatahub.allowInternalUrls") != null ? Boolean.parseBoolean(System.getProperty("com.atomgraph.linkeddatahub.allowInternalUrls")) :
             servletConfig.getServletContext().getInitParameter(LDHC.allowInternalUrls.getURI()) != null ? Boolean.parseBoolean(servletConfig.getServletContext().getInitParameter(LDHC.allowInternalUrls.getURI())) : false,
@@ -480,7 +475,6 @@ public class Application extends ResourceConfig
      * @param clientStylesheetString webapp path of the client stylesheet the page bootstraps, composed with the packages; the stock one if null
      * @param invalidateCache true if Varnish proxy cache should be invalidated
      * @param cookieMaxAge max age of auth cookies
-     * @param enableLinkedDataProxy true if Linked Data proxy is enabled
      * @param enableAssistant true if the assistant's plan service is deployed beside this instance
      * @param allowInternalUrls true if internal/private network URLs are allowed (disables SSRF protection)
      * @param maxContentLength maximum size of request entity
@@ -524,7 +518,7 @@ public class Application extends ResourceConfig
             final String childQueryString, final String fileQueryString,
             final String baseURIString, final String proxyScheme, final String proxyHostname, final Integer proxyPort,
             final String uploadRootString, final String sefRootString, final String sefCompilerString, final String clientStylesheetString, final boolean invalidateCache,
-            final Integer cookieMaxAge, final boolean enableLinkedDataProxy, final boolean enableAssistant, final boolean allowInternalUrls, final Integer maxContentLength, final Long maxUploadLength, final int maxQueryResponseLength,
+            final Integer cookieMaxAge, final boolean enableAssistant, final boolean allowInternalUrls, final Integer maxContentLength, final Long maxUploadLength, final int maxQueryResponseLength,
             final Integer maxConnPerRoute, final Integer maxTotalConn, final Integer maxRequestRetries, final Integer connectionRequestTimeout,
             final Integer socketTimeout, final Integer connectTimeout, final Integer selfRequestTimeout, final Long connectionTimeToLive, final Integer validateAfterInactivity, final Integer maxImportThreads,
             final String notificationAddressString, final boolean enableWebIDSignUp, final String oidcRefreshTokensPropertiesPath,
@@ -660,7 +654,6 @@ public class Application extends ResourceConfig
         this.maxGetRequestSize = maxGetRequestSize;
         this.cacheStylesheet = cacheStylesheet;
         this.resolvingUncached = resolvingUncached;
-        this.enableLinkedDataProxy = enableLinkedDataProxy;
         this.enableAssistant = enableAssistant;
         this.allowInternalUrls = allowInternalUrls;
         this.urlValidator = new URLValidator(allowInternalUrls);
@@ -847,14 +840,6 @@ public class Application extends ResourceConfig
             }
             
             client = getClient(keyStore, clientKeyStorePassword, trustStore, maxConnPerRoute, maxTotalConn, null, false, connectionRequestTimeout, socketTimeout, connectTimeout, connectionTimeToLive, validateAfterInactivity);
-            externalClient = getClient(keyStore, clientKeyStorePassword, trustStore, maxConnPerRoute, maxTotalConn, null, false, connectionRequestTimeout, socketTimeout, connectTimeout, connectionTimeToLive, validateAfterInactivity);
-            // redirects are followed by RedirectingClient, which validates every hop
-            externalClient.property(ClientProperties.FOLLOW_REDIRECTS, false);
-            // the external client's twin without the secretary's certificate: the Linked Data proxy's
-            // upstream request for a caller who holds no identity, so the origin answers nobody rather
-            // than the platform. Same pool sizing and timeouts, and like its twin no retries - a proxied
-            // PATCH must not be replayed
-            externalNoCertClient = getNoCertClient(trustStore, maxConnPerRoute, maxTotalConn, null, connectionRequestTimeout, socketTimeout, connectTimeout, connectionTimeToLive, validateAfterInactivity);
             importClient =getClient(keyStore, clientKeyStorePassword, trustStore, maxConnPerRoute, maxTotalConn, maxRequestRetries, true, connectionRequestTimeout, socketTimeout, connectTimeout, connectionTimeToLive, validateAfterInactivity);
             noCertClient = getNoCertClient(trustStore, maxConnPerRoute, maxTotalConn, maxRequestRetries, connectionRequestTimeout, socketTimeout, connectTimeout, connectionTimeToLive, validateAfterInactivity);
             verifiedClient = getVerifiedClient(maxConnPerRoute, maxTotalConn, maxRequestRetries, connectionRequestTimeout, socketTimeout, connectTimeout, connectionTimeToLive, validateAfterInactivity);
@@ -869,8 +854,6 @@ public class Application extends ResourceConfig
             if (maxContentLength != null)
             {
                 client.register(new ContentLengthLimitFilter(maxContentLength));
-                externalClient.register(new ContentLengthLimitFilter(maxContentLength));
-                externalNoCertClient.register(new ContentLengthLimitFilter(maxContentLength));
                 importClient.register(new ContentLengthLimitFilter(maxContentLength));
                 noCertClient.register(new ContentLengthLimitFilter(maxContentLength));
             }
@@ -882,8 +865,6 @@ public class Application extends ResourceConfig
                     proxySecret != null ? new String(proxySecret, StandardCharsets.UTF_8) : null);
 
                 client.register(rewriteFilter);
-                externalClient.register(rewriteFilter);
-                externalNoCertClient.register(rewriteFilter);
                 importClient.register(rewriteFilter);
                 noCertClient.register(rewriteFilter);
             }
@@ -1176,7 +1157,6 @@ public class Application extends ResourceConfig
         registerContainerRequestFilters();
         registerContainerResponseFilters();
         registerExceptionMappers();
-        registerClientFilters();
         
         eventBus.register(this); // this system application will be receiving events about context changes
         
@@ -1344,7 +1324,6 @@ public class Application extends ResourceConfig
         register(com.atomgraph.linkeddatahub.server.filter.request.auth.DPoPFilter.class);
         register(ProxiedWebIDFilter.class);
         register(com.atomgraph.linkeddatahub.server.filter.request.auth.SessionFilter.class);
-        register(ProxyRequestFilter.class);
         register(AuthorizationFilter.class);
         Integer contentLimit = getMaxContentLength();
         if (contentLimit != null)
@@ -1423,28 +1402,6 @@ public class Application extends ResourceConfig
         register(ForbiddenExceptionMapper.class);
         register(AuthorizationExceptionMapper.class);
         register(MessagingExceptionMapper.class);
-    }
-    
-    /**
-     * Registers JAX-RS client filters.
-     */
-    @SuppressWarnings("deprecation") // the server-side GRDDL filters, deprecated and registered while the proxy is
-    protected void registerClientFilters()
-    {
-        ServiceLoader.load(JSONGRDDLFilterProvider.class).forEach(provider ->
-        {
-            try
-            {
-                JSONGRDDLFilter filter = provider.getFilter(xsltComp);
-                client.register(filter);
-                externalClient.register(filter);
-                externalNoCertClient.register(filter);
-            }
-            catch (SaxonApiException ex)
-            {
-                if (log.isErrorEnabled()) log.error("Failed to initialize GRDDL client filter for {}", provider.getClass().getSimpleName());
-            }
-        });
     }
     
     /**
@@ -2267,30 +2224,6 @@ public class Application extends ResourceConfig
     }
     
     /**
-     * Returns the external HTTP client.
-     * It is used by the Linked Data browser to avoid sharing the connection pool with the system client.
-     *
-     * @return client object
-     */
-    public Client getExternalClient()
-    {
-        return externalClient;
-    }
-
-    /**
-     * Returns the external HTTP client that sends no client certificate.
-     * It is what the Linked Data proxy dereferences with on behalf of a caller who holds no identity:
-     * the origin then sees an anonymous request, and answers with the access an anonymous agent has,
-     * rather than seeing the platform's secretary and answering with the secretary's.
-     *
-     * @return client object
-     */
-    public Client getExternalNoCertClient()
-    {
-        return externalNoCertClient;
-    }
-
-    /**
      * Returns the service context for the given service (client + proxy configuration).
      * The context is keyed by the service's URI string. A service the map does not hold yet - one of a dataspace
      * added to the descriptions after the platform started - gets its context built now, by
@@ -2850,15 +2783,6 @@ public class Application extends ResourceConfig
         return cookieMaxAge;
     }
 
-    /**
-     * Returns true if Linked Data proxy is enabled.
-     * 
-     * @return true if enabled
-     */
-    public boolean isEnableLinkedDataProxy()
-    {
-        return enableLinkedDataProxy;
-    }
 
     /**
      * Returns true if the assistant is enabled, i.e. its plan service is deployed beside this instance.

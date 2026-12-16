@@ -59,6 +59,8 @@ public class OriginFilter implements ContainerRequestFilter
     public static final String ORIGIN = "Origin";
 
     /** Methods that do not change state (RFC 9110 §9.2.1) */
+    /** The media type of a SPARQL query sent in a request body */
+    public static final jakarta.ws.rs.core.MediaType SPARQL_QUERY_TYPE = jakarta.ws.rs.core.MediaType.valueOf("application/sparql-query");
     public static final Set<String> SAFE_METHODS = Set.of(HttpMethod.GET, HttpMethod.HEAD, HttpMethod.OPTIONS, "TRACE");
 
     @Inject com.atomgraph.linkeddatahub.Application system;
@@ -67,6 +69,11 @@ public class OriginFilter implements ContainerRequestFilter
     public void filter(ContainerRequestContext request) throws IOException
     {
         if (SAFE_METHODS.contains(request.getMethod())) return;
+        // a SPARQL query reads, however it is sent: a page of another origin asks one too long for a GET this way. Its media
+        // type is not CORS-safelisted, so the browser sends it only after a preflight, which allows credentials to this
+        // deployment's origins alone: another origin's page can ask it anonymously, and nothing ambient is ridden
+        if (HttpMethod.POST.equals(request.getMethod()) && request.getMediaType() != null &&
+            request.getMediaType().isCompatible(SPARQL_QUERY_TYPE)) return;
 
         String origin = request.getHeaderString(ORIGIN);
         if (origin == null) return;

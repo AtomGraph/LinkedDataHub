@@ -59,7 +59,7 @@ public class VersioningFilter implements ContainerResponseFilter
     {
         if (!WRITE_METHODS.contains(request.getMethod())) return;
         if (response.getStatusInfo().getFamily() != Response.Status.Family.SUCCESSFUL) return; // excludes the PUT 308 redirect and error responses
-        if (request.getProperty(AC.uri.getURI()) != null) return; // proxied request — not a local document write
+        if (request.getProperty(AC.uri.getURI()) != null) return; // the shell of another origin's document — not a local document write
 
         Optional<com.atomgraph.linkeddatahub.dataspaces.model.Dataspace> application = getDataspace();
         if (application == null || application.isEmpty()) return;

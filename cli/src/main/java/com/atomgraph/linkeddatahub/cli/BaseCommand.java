@@ -59,6 +59,9 @@ public abstract class BaseCommand implements Callable<Integer>
 
     /** Accepted response media type used by the scripts (<code>Accept: text/turtle</code>) */
     protected static final MediaType[] ACCEPT_TURTLE = { com.atomgraph.core.MediaType.TEXT_TURTLE_TYPE };
+    /** Accepted response media types of a document on another server, which may serve RDF in any of these syntaxes */
+    protected static final MediaType[] ACCEPT_RDF = { com.atomgraph.core.MediaType.TEXT_TURTLE_TYPE, com.atomgraph.core.MediaType.APPLICATION_RDF_XML_TYPE,
+        com.atomgraph.core.MediaType.APPLICATION_NTRIPLES_TYPE, com.atomgraph.core.MediaType.APPLICATION_LD_JSON_TYPE };
     /** Accepted response media type for content block sequence scanning */
     protected static final MediaType[] ACCEPT_NTRIPLES = { com.atomgraph.core.MediaType.APPLICATION_NTRIPLES_TYPE };
     /** Turtle request body media type */

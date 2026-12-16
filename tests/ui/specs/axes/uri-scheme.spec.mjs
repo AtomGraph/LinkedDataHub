@@ -1,6 +1,6 @@
 // A ?uri= that is not http(s) is never opened.
 //
-// An external document the proxy cannot fetch is opened as a link would open it: window.open, and
+// An external document the client cannot read is opened as a link would open it: window.open, and
 // location.assign when the browser blocks the popup, as it does on a page loaded from a link, with no user
 // gesture. ?uri= is anyone's to set, so https://<dataspace>/?uri=javascript:alert(document.domain) ran
 // alert() on the dataspace's origin (formal/client, uri_param_navigates_any_scheme, now

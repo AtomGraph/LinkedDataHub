@@ -117,8 +117,8 @@ public class ResponseHeadersFilter implements ContainerResponseFilter
                 filter(mode -> !isSnapshotRequest || mode.toString().equals(ACL.Read.getURI())).
                 forEach(mode -> response.getHeaders().add(HttpHeaders.LINK, Link.fromUri(mode).rel(ACL.mode.getURI()).build()));
 
-        // for proxy requests the external Link headers are forwarded by ProxyRequestFilter, and a mounted URI answers with its
-        // target's: suppress local-only hypermedia for both
+        // the shell of a page browsing another origin's document (?uri=) describes nothing local, as its client reads the
+        // document's own Link headers, and a mounted URI answers with its target's: suppress local-only hypermedia for both
         boolean isProxyRequest = request.getProperty(AC.uri.getURI()) != null ||
             (request.getProperty(LDS.Mount.getURI()) instanceof Optional<?> mount && mount.isPresent());
 

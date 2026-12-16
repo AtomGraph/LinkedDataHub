@@ -171,4 +171,30 @@ public class LDHClient extends GraphStoreClient
         return getWebTarget(uri).request(acceptedTypes).post(Entity.form(form));
     }
 
+    /** The most redirects {@link #dereference} follows */
+    public static final int MAX_REDIRECTS = 5;
+
+    /**
+     * Reads a document from its own URI, following its redirects as a Linked Data client does: a vocabulary URI is
+     * commonly <code>http:</code> and redirected to <code>https:</code>, or a hash namespace's document to another path.
+     * The commands' other requests follow none.
+     *
+     * @param uri document URI
+     * @param acceptedTypes accepted response media types
+     * @return the response of the last hop
+     */
+    public Response dereference(URI uri, MediaType... acceptedTypes)
+    {
+        URI target = uri;
+        for (int hop = 0; ; hop++)
+        {
+            Response response = get(target, acceptedTypes);
+            if (response.getStatusInfo().getFamily() != Response.Status.Family.REDIRECTION || response.getLocation() == null ||
+                hop == MAX_REDIRECTS) return response;
+
+            target = target.resolve(response.getLocation());
+            response.close();
+        }
+    }
+
 }

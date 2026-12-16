@@ -7,6 +7,7 @@
 - A deployment with its own compose file takes nginx's `location /` blocks from `docker-compose.yml`: CORS is the platform's now (`CORSFilter`), so nginx relays its `Access-Control-Allow-Origin` (`proxy_hide_header`, the `$cors_allow_origin` map), answers no preflight itself, and counts a `same-site` request in the SPARQL UI tier
 - Existing agents of a deployment name its Solid-OIDC provider in their WebID profiles (`solid:oidcIssuer` the root dataspace's base) and each dataspace's admin dataset grants everyone access to the Solid-OIDC endpoints (`acl/authorizations/solid-oidc/`, as `platform/namespace-ontology.trig.template` seeds it), which a SPARQL update over the admin datasets adds: until then the provider refuses those agents a token (`access_denied`) and a page signs in with no provider, as before
 - A deployment with its own compose file takes the frontend Varnish's `vcl_recv` from `docker-compose.yml`, which passes a request carrying `Authorization` as it passes one with a certificate or the ID token cookie; a front server of its own forwards the `Authorization` and `DPoP` headers and leaves CORS, preflights included, to the platform
+- A client that read another server's document through `?uri=` reads it from its own URI: the server answers such a request `404`. A deployment with its own compose file takes the frontend Varnish's `vcl_recv`, `vcl_hash` and `vcl_backend_response` from `docker-compose.yml`, which keep one copy of the shell a `?uri=` page gets per path, and drops `ENABLE_LINKED_DATA_PROXY`
 
 ### Security
 - An OAuth login is a session that ends. A login starts a session, kept on the server by the digest of its ID token, and a token authenticates only while its session is in force: until the agent logs out (a `Log out` item in the account menu, a `POST` to `oauth2/logout` on any dataspace) or the session is older than `OIDC_SESSION_MAX_AGE` (a week by default). An expired token of any age was refreshed with the refresh token stored for its subject, so a copy of a token authenticated for as long as that subject kept logging in, and the platform had no logout
@@ -29,6 +30,8 @@
 - The authentication model proves that a token authenticates exactly its WebID and only with its issuer named, that a request with one is never anonymous nor anyone else's, and what the provider issues codes and tokens for (`formal/auth/LdhAuth/Token.lean`); the client model, where a token goes, never with the browser's credentials, and that another origin's read does not announce the agent (`formal/client/LdhClient/Fetch.lean`)
 
 ### Changed
+- `ldh packages list` and `ldh admin import ontology` read the registry and the source ontology from their own URIs, in Turtle, RDF/XML, N-Triples or JSON-LD
+- The export links of a document's download menu point at the document itself, with the `accept` parameter
 - The `class-stats` service counts the datasets `fuseki` serves, those `config.ttl` declares and those the admin API created, where it counted every folder under `fuseki/`: a previous store kept beside the live one for a rollback is no longer counted while `fuseki` waits
 - The TimeGate tells a failed commit from a pending one: `503` with `Retry-After` while the commit is on its way, `500` with the reason in plain text and no `Retry-After` once it failed, until the next write is committed
 - The namespace ontology seeded for a new dataspace no longer carries `owl:versionInfo "1.0-SNAPSHOT"`, which nothing maintained
@@ -37,12 +40,16 @@
 - Web-Client 6.1.4-SNAPSHOT: `group-sort-triples.xsl` groups RDF/XML by subject as Jena does, as the function `ac:group-triples()`, and sorts nothing
 - A Google or ORCID login is in force on the root dataspace too, where its callback is, so the Solid-OIDC provider there knows the agent whichever dataspace the login started from
 - `OriginFilter` lets a write that carries a Solid-OIDC token through from any origin: a token is sent by the page, not added by the browser
+- `OriginFilter` lets another origin `POST` a SPARQL query (`application/sparql-query`), which only reads: a page sends one too long for a `GET` that way, anonymously, as the preflight allows credentials to the deployment's origins alone
+- A synchronous read of Saxon-JS's (`document()`, `doc()`, `doc-available()` of a document missing from its pool), which goes out as a synchronous `XMLHttpRequest` no `fetch` wrapper sees, goes where `route()` sends a request for the same `?uri=` (`syncTarget` in `js/fetch.js`): the server's copy of a mapped document, or the document's own origin, with the browser's credentials to the deployment's dataspaces and none elsewhere
+- The client reads a class's document for its label and icon (the create menu, the ontology form's classes) from the document pool only, by the class's own URI, where it fetched it synchronously through `?uri=`
 - The browser client sends a SPARQL query to another origin as a `GET` where its URL fits in 8 KB, and as a read, without the token unless the origin asks for it: it was a `POST`, which an instance's `OriginFilter` refuses from another origin and the proxy then served
 - CORS allows the `Authorization` and `DPoP` request headers and exposes `WWW-Authenticate` and `DPoP-Nonce`
 
-### Deprecated
-- The Linked Data proxy (`ProxyRequestFilter`): the browser client uses it only on a page without a token session, for a request to another dataspace from an ID token session and for an authenticated write to another origin, and for a token's write another origin refuses, from an instance that does not accept tokens yet, and for a query too long for a `GET` that another origin refuses
-- The server-side GRDDL filters (`JSONGRDDLFilter`, `JSONGRDDLFilterProvider`, `YouTubeGRDDLFilter`, `YouTubeGRDDLFilterProvider`), which serve only the proxy
+### Removed
+- The Linked Data proxy (`ProxyRequestFilter`): the server fetches nothing for `?uri=`. A browser's navigation to `?uri=` naming another origin's document gets the app shell, the same for every document it names, and any other request for it `404`; the browser client reads every document of another origin from that origin, and a write it refuses is not retried through the server
+- `ENABLE_LINKED_DATA_PROXY` and the `ldhc:enableLinkedDataProxy` context parameter
+- The server-side GRDDL filters (`JSONGRDDLFilter`, `JSONGRDDLFilterProvider`, `YouTubeGRDDLFilter`, `YouTubeGRDDLFilterProvider`)
 
 ### Fixed
 - The Assistant sent a question without the dataspace's ontology when it was asked before the page had read its own document, whose response is what names the ontology: the plan was then written as for an unknown endpoint, and its explorations found nothing. A question now waits for that document, for ten seconds at most

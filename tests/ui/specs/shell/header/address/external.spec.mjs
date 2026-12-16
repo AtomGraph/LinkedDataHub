@@ -35,7 +35,7 @@ const isRdfRequest = request => ['fetch', 'xhr'].includes(request.resourceType()
 
 // The origin refuses, with the status under test, and lets the page read the refusal. Retry-After: 0 so a 429 runs
 // through the client's retries at once instead of over its ~47 s exponential backoff.
-async function proxyAnswers(page, status) {
+async function originAnswers(page, status) {
     await page.route(url => url.href === EXTERNAL || url.searchParams.get('uri') === EXTERNAL, route => {
         if (!isRdfRequest(route.request())) return route.fallback();
         return route.fulfill({
@@ -66,9 +66,9 @@ async function follow(page, href) {
 }
 
 for (const status of [405, 406, 500]) {
-    test(`a ${status} from the proxy opens the external document in a new tab`, async ({ page, allowNoise }) => {
+    test(`a ${status} from the origin opens the external document in a new tab`, async ({ page, allowNoise }) => {
         allowInjected(allowNoise, status);
-        await proxyAnswers(page, status);
+        await originAnswers(page, status);
         await goto(page, itemUri(1));
         // the URL the document was loaded at, mode and all: the address it is to be left on
         const reading = page.url();
@@ -97,7 +97,7 @@ for (const status of [405, 406, 500]) {
 test('a blocked popup navigates the window to the external document', async ({ page, allowNoise }) => {
     allowInjected(allowNoise, 406);
     await page.addInitScript(() => { window.open = () => null; });
-    await proxyAnswers(page, 406);
+    await originAnswers(page, 406);
     await goto(page, itemUri(1));
 
     await follow(page, EXTERNAL);
@@ -107,9 +107,9 @@ test('a blocked popup navigates the window to the external document', async ({ p
 });
 
 for (const status of [401, 403, 429]) {
-    test(`a ${status} from the proxy renders the error here`, async ({ page, allowNoise }) => {
+    test(`a ${status} from the origin renders the error here`, async ({ page, allowNoise }) => {
         allowInjected(allowNoise, status);
-        await proxyAnswers(page, status);
+        await originAnswers(page, status);
         await goto(page, itemUri(1));
 
         const popups = [];

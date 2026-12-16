@@ -371,16 +371,12 @@
     if (config.mapped.includes(documentUri(target)))
       return { kind: "direct", target: mappedLocation(config, documentUri(target)), credentials: "omit", trusted: true };
     if (config.token) {
-      const trusted = config.trusted.includes(parsed.origin);
-      if (trusted || !read) return { kind: "direct", target, credentials: "omit", trusted, token: true };
+      const trusted2 = config.trusted.includes(parsed.origin);
+      if (trusted2 || !read) return { kind: "direct", target, credentials: "omit", trusted: trusted2, token: true };
       return { kind: "direct", target, credentials: "omit", trusted: false, challenge: true };
     }
-    if (config.trusted.includes(parsed.origin)) {
-      if (config.auth === "id-token") return pass;
-      return { kind: "direct", target, credentials: "include", trusted: true };
-    }
-    if (!read && config.auth) return pass;
-    return { kind: "direct", target, credentials: "omit", trusted: false };
+    const trusted = config.trusted.includes(parsed.origin);
+    return { kind: "direct", target, credentials: trusted && config.auth !== "id-token" ? "include" : "omit", trusted };
   }
   function requestedAccept(url, headers) {
     const param = new URL(url, "http://localhost/").searchParams.get("accept");
@@ -477,7 +473,7 @@
       headers: sent,
       body,
       credentials: decision.credentials,
-      // no Referer, as the proxy forwarded none: an origin answers the request, not the page it came from (a form
+      // no Referer: an origin answers the request, not the page it came from (a form
       // endpoint such as /clear redirects to its Referer, which would be across origins), and another origin learns
       // nothing of the page
       referrerPolicy: "no-referrer",
@@ -523,14 +519,11 @@
     return async function(input, init) {
       const url = input instanceof Request ? input.url : String(input);
       const method = init && init.method || (input instanceof Request ? input.method : "GET");
-      const asWrite = route(url, method, config);
-      const asQuery = isRead(method) ? asWrite : route(url, method, config, true);
-      const passed = (decision2) => decision2.kind === "pass" && !(decision2.token && authorize);
-      if (passed(asWrite) && passed(asQuery)) return fetch2(input, init);
+      let decision = route(url, method, config);
+      if (decision.kind === "pass" && !(decision.token && authorize)) return fetch2(input, init);
       let request2 = new Request(input, init);
-      const query = isRead(method) ? null : await queryParams(request2);
-      let decision = query !== null ? asQuery : asWrite;
-      if (passed(decision)) return fetch2(request2);
+      const query = decision.kind === "direct" && !isRead(method) ? await queryParams(request2) : null;
+      if (query !== null) decision = route(url, method, config, true);
       if (decision.kind === "pass") {
         const auth = await authorize(request2.method, request2.url);
         if (!auth) return fetch2(request2);
@@ -548,11 +541,8 @@
           request2 = new Request(request2.url, { method: "GET", headers, signal: request2.signal });
         }
       }
-      const fallback = !decision.trusted && !isRead(request2.method) && (decision.token && config.auth || query !== null) ? request2.clone() : null;
       try {
-        const response = await direct(config, fetch2, request2, decision, authorize);
-        if (fallback && (response.status === 401 || response.status === 403)) return fetch2(fallback);
-        return response;
+        return await direct(config, fetch2, request2, decision, authorize);
       } catch (error) {
         if (request2.signal && request2.signal.aborted) throw error;
         console.error(`Could not read ${decision.target}`, error);
@@ -560,8 +550,27 @@
       }
     };
   }
+  function syncTarget(url, method, config) {
+    if (!isRead(method)) return null;
+    const decision = route(url, method, config);
+    if (decision.kind !== "direct") return null;
+    const target = new URL(decision.target);
+    for (const [name, value] of new URL(url, config.origin + "/").searchParams)
+      if (name !== "uri" && !target.searchParams.has(name)) target.searchParams.append(name, value);
+    return { url: target.href, withCredentials: decision.credentials === "include" || decision.trusted && !!decision.token };
+  }
   if (typeof window !== "undefined") {
     const browserFetch = window.fetch.bind(window);
+    if (typeof XMLHttpRequest !== "undefined") {
+      const open = XMLHttpRequest.prototype.open;
+      XMLHttpRequest.prototype.open = function(method, url, async, ...rest) {
+        const config = window.LDH_FETCH && window.LDH_FETCH.config;
+        const target = async === false && config ? syncTarget(String(url), method, config) : null;
+        if (!target) return open.apply(this, arguments);
+        open.call(this, method, target.url, false, ...rest);
+        if (target.withCredentials) this.withCredentials = true;
+      };
+    }
     const tokens = { authorization: (method, url) => authorization(browserFetch, method, url) };
     window.LDH_FETCH = {
       /**

@@ -819,23 +819,24 @@ public class CommandOutputTest
             </rdf:RDF>
             """;
 
-        try (StubServer server = new StubServer())
+        try (StubServer server = new StubServer(); StubServer registry = new StubServer())
         {
             server.respondsTo("/settings", 200, "text/turtle", settings);
-            server.respondsTo("/", 200, "application/rdf+xml", catalog);
+            registry.respondsTo("/", 200, "application/rdf+xml", catalog);
             URI base = server.baseURI();
             StringWriter out = new StringWriter(), err = new StringWriter();
 
             int code = commandLine(out, err).execute("packages", "list",
-                "-c", keyStorePath().toString(), "-p", "changeit", base.toString());
+                "-c", keyStorePath().toString(), "-p", "changeit", "--registry", registry.baseURI().toString(), base.toString());
 
             assertEquals(0, code);
             assertEquals(List.of("installed\thttps://packages.linkeddatahub.com/editor/taxonomy/#this\tTaxonomy Editor",
                                  "available\thttps://packages.linkeddatahub.com/foaf/#this\tFOAF"),
                 out.toString().lines().toList());
             assertEquals("", err.toString(), "stderr is not empty on success");
-            // the registry is not the application's own URI, so the catalog is read through the proxy
-            assertEquals("/?uri=https%3A%2F%2Fpackages.linkeddatahub.com%2F", server.getLastTarget());
+            // the catalog is read from the registry itself, and the application is asked for its settings only
+            assertEquals("/", registry.getLastTarget());
+            assertEquals("/settings", server.getLastTarget());
         }
     }
 

@@ -1280,12 +1280,13 @@ exclude-result-prefixes="#all"
 
     <xsl:template match="*[*][@rdf:about]" mode="ldh:ConstructorListItem">
         <xsl:param name="create-graph" select="false()" as="xs:boolean"/>
-        <!-- on SaxonJS proxy via ldh:href (no browser catalog, cross-origin term URIs would otherwise hit mixed-content); on SAXON keep the raw URI so Jena's location-mapping resolves it locally -->
-        <xsl:param name="request-uri" select="ldh:href(ac:document-uri(@rdf:about), map{ 'accept': 'application/rdf+xml' }, ())" as="xs:anyURI" use-when="system-property('xsl:product-name') = 'SaxonJS'"/>
-        <xsl:param name="request-uri" select="ac:document-uri(@rdf:about)" as="xs:anyURI" use-when="system-property('xsl:product-name') = 'SAXON'"/>
+        <!-- the class's document, by its own URI: on SaxonJS one the bootstrap pooled ($ldh:location-mapping), as a
+             doc-available() of anything else is a synchronous request fetch.js does not see; on SAXON one Jena's
+             location-mapping resolves locally -->
+        <xsl:param name="request-uri" select="ac:document-uri(@rdf:about)" as="xs:anyURI"/>
         <xsl:param name="icon" select="(map:get($ldh:class-icons, string(@rdf:about)), 'category')[1]" as="xs:string"/>
 
-        <xsl:if test="doc-available($request-uri)">
+        <xsl:if test="ldh:document-held($request-uri)">
             <button type="button" class="it add-constructor" title="{@rdf:about}" data-for-class="{@rdf:about}">
                 <xsl:if test="$create-graph">
                     <xsl:attribute name="data-create-graph" select="'true'"/>
