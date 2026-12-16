@@ -33,7 +33,7 @@ formal/client/tracks-code.sh origin/develop
 | `LdhClient/Pane.lean` | The pane's base and `lds:base()` |
 | `LdhClient/Sites.lean` | The request sites not built by `ldh:href`, and why each stays on the page's origin |
 | `LdhClient/Resource.lean` | `ldh:resource-href`, the link to a resource named in data read from a service, and what `ldh:parse-href` reads back from it |
-| `LdhClient/Fetch.lean` | Where the fetch wrapper (`js/fetch.js`) sends a `?uri=` request: to the document's own origin, with or without credentials, or to the server |
+| `LdhClient/Fetch.lean` | Where the fetch wrapper (`js/fetch.js`) sends a request: to the document's own origin, with the page's token, the browser's credentials or neither, or to the server |
 | `LdhClient/Navigate.lean` | Where the window goes for an external document the proxy could not fetch, and where a version restore writes |
 | `Main.lean` | `ldh-client`: the href cases and the site list, for the workflow |
 | `href-cases.tsv` | The href cases, as the model answers them |
@@ -78,10 +78,16 @@ formal/client/tracks-code.sh origin/develop
 - **The fetch wrapper (`Fetch.lean`):** every request the stylesheets make goes through `window.fetch`, which
   `js/fetch.js` wraps. A `?uri=` request on the page's origin naming a mapped document (a system ontology) reads the
   server's copy under `/static/ontologies/`, on the page's origin. One naming any other `http(s)` document on another
-  origin goes to that origin instead: with the browser's credentials if the origin is trusted (one of this
-  deployment's dataspaces) and the agent's session is not an ID token's, with none if the origin is any other, unless
-  it is an authenticated write, which stays with the proxy. Every other request goes as it was made. URL parsing is
-  the browser's and is not modelled: a request is the fields `route` reads off it.
+  origin goes to that origin instead. A page holding a Solid-OIDC token session (`js/oidc.js`) sends it with the token
+  and none of the browser's credentials to this deployment's dataspaces and with every write (`token_where_named`,
+  `token_no_credentials`); another origin's read goes without it, until the origin asks (`token_not_announced`). A SPARQL query is a read,
+  whatever its method (`queryParams`), and goes to another origin as a `GET` where its URL is short enough; that rewrite
+  is below the model, which sees the read. Without a
+  token, it goes with the browser's credentials if the origin is trusted (one of this deployment's dataspaces) and the
+  agent's session is not an ID token's, with none if the origin is any other, unless it is an authenticated write,
+  which stays with the proxy. A page the server rendered for nobody sends its token with its own origin's requests too,
+  and with nothing else (`token_passes_only_own`). Every other request goes as it was made. URL parsing is the
+  browser's and is not modelled: a request is the fields `route` reads off it.
 - **The window:** an external `http(s)` document answered with a status from 400 on, other than 401, 403 and 429,
   is opened as the document's URI says. On a page loaded with `?uri=`, that URI is the parameter.
 

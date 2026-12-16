@@ -8,13 +8,22 @@
 // credentials (the client certificate, the origin's own cookie), which ixsl:http-request cannot ask for itself
 // (SaxonJS feature #7073). A request on any other origin goes with none.
 //
-// Two kinds stay on the proxy, where it delegates the caller as no direct request can: a request on a trusted origin
-// from an ID token session, whose cookie belongs to the page's origin alone, and a write to another origin from an
-// authenticated agent, which the proxy delegates with the platform's certificate and On-Behalf-Of. A mapped URI (a
-// system ontology) is read from the server's copy under /static/ontologies/ (OntologyServlet), its URI without the
-// scheme. route() is the decision, and the formal model of the client transcribes it (formal/client/LdhClient/Fetch.lean).
+// A page that holds a Solid-OIDC token session (oidc.js) sends its token, and none of the browser's credentials, with
+// every request for one of this deployment's dataspaces and with every write; another origin's read gets it only when
+// the origin asks (401, 403). A SPARQL query reads, whatever its method, and goes to another origin as a GET where its
+// URL is short enough: it needs no preflight, and an instance refuses no GET from another origin, as it may a POST.
+// A page the server rendered for nobody, signed in by a token alone, sends it with its own origin's requests too.
+//
+// Without a token, two kinds stay on the proxy, where it delegates the caller as no direct request can: a request on a
+// trusted origin from an ID token session, whose cookie belongs to the page's origin alone, and a write to another
+// origin from an authenticated agent, which the proxy delegates with the platform's certificate and On-Behalf-Of. A
+// token's write that another origin refuses goes there too, for an instance that does not accept tokens yet. A mapped
+// URI (a system ontology) is read from the server's copy under /static/ontologies/ (OntologyServlet), its URI without
+// the scheme. route() is the decision, and the formal model of the client transcribes it
+// (formal/client/LdhClient/Fetch.lean).
 
 import { baseType, isReadable } from './types.js';
+import * as oidc from './oidc.js';
 
 const RDF_XML = 'application/rdf+xml';
 const SPARQL_RESULTS = [ 'application/sparql-results+xml', 'application/sparql-results+json', 'text/csv', 'text/tab-separated-values' ];
@@ -29,6 +38,23 @@ const FOREIGN_HEADERS = [ 'accept', 'accept-language', 'content-type', 'if-match
 /** Whether a method only reads. */
 export function isRead(method) {
   return [ 'GET', 'HEAD' ].includes(String(method || 'GET').toUpperCase());
+}
+
+// the longest URL a SPARQL query is sent to another origin in: servers commonly accept 8 KB request lines
+export const MAX_QUERY_URL = 8000;
+
+/**
+ * The query a SPARQL protocol request carries, as the parameters of a GET: a POST with the query as its body, or a form
+ * with a query and no update. A query only reads, however it is sent; null for anything else.
+ */
+export async function queryParams(request) {
+  if (request.method.toUpperCase() !== 'POST') return null;
+  const type = baseType(request.headers.get('content-type'));
+  if (type === 'application/sparql-query') return 'query=' + encodeURIComponent(await request.clone().text());
+  if (type !== 'application/x-www-form-urlencoded') return null;
+  const form = await request.clone().text();
+  const params = new URLSearchParams(form);
+  return params.has('query') && !params.has('update') ? form : null;
 }
 
 /** A URI without its fragment, as ac:document-uri gives it. */
@@ -47,32 +73,46 @@ export function mappedLocation(config, document) {
  *
  * @param {string} url the request URL
  * @param {string} method the request method
- * @param {{origin: string, trusted: string[], mapped: string[], ontologies: string, auth: ('webid'|'id-token'|null)}} config
+ * @param {{origin: string, trusted: string[], mapped: string[], ontologies: string, auth: ('webid'|'id-token'|null), token: boolean}} config
  *   the page's origin, this deployment's dataspace origins, the mapped document URIs and where the server serves them,
- *   and how the page's agent is authenticated
- * @returns {{kind: 'pass'} | {kind: 'direct', target: string, credentials: ('include'|'omit'), trusted: boolean}}
+ *   how the server knows the page's agent, and whether the page holds a token session
+ * @param {boolean} query whether the request is a SPARQL query, which reads whatever its method
+ * @returns {{kind: 'pass', token?: true} | {kind: 'direct', target: string, credentials: ('include'|'omit'), trusted: boolean, token?: true, challenge?: true}}
  */
-export function route(url, method, config) {
+export function route(url, method, config, query = false) {
   const pass = { kind: 'pass' };
+  // a page the server rendered for nobody knows its agent by the token alone, which its own origin's requests need too
+  const own = config.token && !config.auth ? { kind: 'pass', token: true } : pass;
 
+  const read = isRead(method) || query;
   let request;
   try { request = new URL(url, config.origin + '/'); } catch { return pass; }
-  if (request.origin !== config.origin || !request.searchParams.has('uri')) return pass;
+  if (request.origin !== config.origin) return pass;
+  if (!request.searchParams.has('uri')) return own;
 
   const target = request.searchParams.get('uri');
   let parsed;
-  try { parsed = new URL(target); } catch { return pass; } // a relative or malformed ?uri= is the server's to answer
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return pass; // which it refuses with 400
-  if (parsed.origin === config.origin) return pass; // a document of the page's own origin
+  try { parsed = new URL(target); } catch { return own; } // a relative or malformed ?uri= is the server's to answer
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return own; // which it refuses with 400
+  if (parsed.origin === config.origin) return own; // a document of the page's own origin
   if (config.mapped.includes(documentUri(target))) // the server's copy, on the page's origin
     return { kind: 'direct', target: mappedLocation(config, documentUri(target)), credentials: 'omit', trusted: true };
+
+  // the agent's own WebID, by its token, and nothing the browser would add: to this deployment's dataspaces and with
+  // every write; another origin's read is sent without it first, and with it only when the origin asks (401, 403), so
+  // the agent is not announced to every origin the page reads
+  if (config.token) {
+    const trusted = config.trusted.includes(parsed.origin);
+    if (trusted || !read) return { kind: 'direct', target, credentials: 'omit', trusted, token: true };
+    return { kind: 'direct', target, credentials: 'omit', trusted: false, challenge: true };
+  }
 
   if (config.trusted.includes(parsed.origin)) {
     if (config.auth === 'id-token') return pass; // the session cookie is the page's origin's alone
     return { kind: 'direct', target, credentials: 'include', trusted: true };
   }
 
-  if (!isRead(method) && config.auth) return pass; // the proxy delegates the agent to another origin's write
+  if (!read && config.auth) return pass; // the proxy delegates the agent to another origin's write
   return { kind: 'direct', target, credentials: 'omit', trusted: false };
 }
 
@@ -160,12 +200,16 @@ async function grddl(config, fetch, target) {
   return null;
 }
 
-/** The request sent to the document's own origin, and its response read as the stylesheets read the proxy's. */
-export async function direct(config, fetch, request, decision) {
+/**
+ * The request sent to the document's own origin, and its response read as the stylesheets read the proxy's.
+ *
+ * @param authorize gives the headers that authenticate a request by the page's token, for a decision with a token
+ */
+export async function direct(config, fetch, request, decision, authorize) {
   const accept = requestedAccept(request.url, request.headers);
   const wantsRdfXml = accepts(accept, RDF_XML);
 
-  if (!decision.trusted && request.method === 'GET' && wantsRdfXml) {
+  if (!decision.trusted && !decision.query && request.method === 'GET' && wantsRdfXml) {
     try {
       const gleaned = await grddl(config, fetch, decision.target);
       if (gleaned) return gleaned;
@@ -178,24 +222,52 @@ export async function direct(config, fetch, request, decision) {
   for (const [ name, value ] of request.headers)
     if (decision.trusted || FOREIGN_HEADERS.includes(name)) headers.set(name, value);
   headers.set('accept', decision.trusted || !wantsRdfXml ? accept : RDF_ACCEPT);
+  const withToken = async () => {
+    const tokened = new Headers(headers);
+    const auth = authorize ? await authorize(request.method, decision.target) : null;
+    if (auth) for (const [ name, value ] of Object.entries(auth)) tokened.set(name, value);
+    return tokened;
+  };
+  const tokened = decision.token ? await withToken() : headers;
+
+  const body = isRead(request.method) ? undefined : await request.arrayBuffer();
+  const send = sent => fetch(decision.target, {
+    method: request.method,
+    headers: sent,
+    body,
+    credentials: decision.credentials,
+    // no Referer, as the proxy forwarded none: an origin answers the request, not the page it came from (a form
+    // endpoint such as /clear redirects to its Referer, which would be across origins), and another origin learns
+    // nothing of the page
+    referrerPolicy: 'no-referrer',
+    redirect: 'follow',
+    signal: request.signal
+  });
 
   let response;
   try {
-    response = await fetch(decision.target, {
-      method: request.method,
-      headers,
-      body: isRead(request.method) ? undefined : await request.arrayBuffer(),
-      credentials: decision.credentials,
-      // no Referer, as the proxy forwarded none: an origin answers the request, not the page it came from (a form
-      // endpoint such as /clear redirects to its Referer, which would be across origins), and another origin learns
-      // nothing of the page
-      referrerPolicy: 'no-referrer',
-      redirect: 'follow',
-      signal: request.signal
-    });
+    try {
+      response = await send(tokened);
+    } catch (error) {
+      // an origin that does not let the token's headers through (its preflight does not allow Authorization and DPoP)
+      // fails the request as it fails an unreachable one: it is read as before tokens, with nothing
+      if ((request.signal && request.signal.aborted) || !tokened.has('authorization')) throw error;
+      response = await send(headers);
+    }
   } catch (error) {
     if (request.signal && request.signal.aborted) throw error;
     return status(502, 'Bad Gateway'); // the origin is unreachable, or does not let this one read it
+  }
+
+  // the origin asks who reads: the token answers, if the origin lets it through
+  if (decision.challenge && (response.status === 401 || response.status === 403)) {
+    const tokened = await withToken();
+    if (tokened.has('authorization'))
+      try {
+        response = await send(tokened);
+      } catch (error) {
+        if (request.signal && request.signal.aborted) throw error;
+      }
   }
 
   // an error is relayed as it is: its body is a diagnostic, not the document
@@ -223,15 +295,55 @@ export async function direct(config, fetch, request, decision) {
  * reads the URL and the method only: a Request made from another takes over its body, so the one passed on would have
  * none left to send.
  */
-export function wrap(fetch, config) {
+export function wrap(fetch, config, tokens) {
+  const authorize = tokens ? (method, url) => tokens.authorization(method, url) : null;
+
   return async function (input, init) {
     const url = input instanceof Request ? input.url : String(input);
     const method = (init && init.method) || (input instanceof Request ? input.method : 'GET');
-    const decision = route(url, method, config);
-    if (decision.kind === 'pass') return fetch(input, init);
-    const request = new Request(input, init);
+    // a request passed whether or not it is a query goes as it was given: a Request made from it would take over its
+    // body, which then reaches fetch as a stream. Otherwise a write's body is read to tell a SPARQL query, which only
+    // reads, from a write; the request is made once, for the same reason
+    const asWrite = route(url, method, config);
+    const asQuery = isRead(method) ? asWrite : route(url, method, config, true);
+    const passed = decision => decision.kind === 'pass' && !(decision.token && authorize);
+    if (passed(asWrite) && passed(asQuery)) return fetch(input, init);
+
+    let request = new Request(input, init);
+    const query = isRead(method) ? null : await queryParams(request);
+    let decision = query !== null ? asQuery : asWrite;
+    if (passed(decision)) return fetch(request);
+
+    if (decision.kind === 'pass') {
+      const auth = await authorize(request.method, request.url);
+      if (!auth) return fetch(request);
+      const headers = new Headers(request.headers);
+      for (const [ name, value ] of Object.entries(auth)) headers.set(name, value);
+      return fetch(new Request(request, { headers }));
+    }
+
+    // a query to another origin is a GET where its URL is short enough: it needs no preflight, an origin can cache it,
+    // and an instance refuses no GET from another origin, as it may refuse a POST (OriginFilter)
+    if (query !== null && decision.kind === 'direct' && !decision.trusted) {
+      const target = decision.target + (decision.target.includes('?') ? '&' : '?') + query;
+      const headers = new Headers(request.headers);
+      headers.delete('content-type');
+      decision = { ...decision, query: true };
+      if (target.length <= MAX_QUERY_URL) {
+        decision.target = target;
+        request = new Request(request.url, { method: 'GET', headers, signal: request.signal });
+      }
+    }
+
+    // a write the token does not get through may be to an instance that does not accept tokens yet, and a query too
+    // long for a GET to an instance that refuses another origin's POST: the proxy sends them as before. The body is
+    // kept for that
+    const fallback = !decision.trusted && !isRead(request.method) &&
+      ((decision.token && config.auth) || query !== null) ? request.clone() : null;
     try {
-      return await direct(config, fetch, request, decision);
+      const response = await direct(config, fetch, request, decision, authorize);
+      if (fallback && (response.status === 401 || response.status === 403)) return fetch(fallback);
+      return response;
     } catch (error) {
       if (request.signal && request.signal.aborted) throw error;
       // a failure of the wrapper's own is this request's, answered as the proxy answered one it could not serve
@@ -242,13 +354,40 @@ export function wrap(fetch, config) {
 }
 
 if (typeof window !== 'undefined') {
+  const browserFetch = window.fetch.bind(window);
+  const tokens = { authorization: (method, url) => oidc.authorization(browserFetch, method, url) };
+
   window.LDH_FETCH = {
-    /** Installs the wrapper, once, with the page's configuration. */
+    /**
+     * Installs the wrapper, once, with the page's configuration, and settles the page's token session: the returned
+     * promise gives the token session's agent, or null, once the client may render.
+     */
     configure(config) {
-      if (window.LDH_FETCH.config) return;
+      if (window.LDH_FETCH.config) return window.LDH_FETCH.ready;
       window.LDH_FETCH.config = config;
-      window.fetch = wrap(window.fetch.bind(window), config);
+      config.token = false;
+      window.fetch = wrap(browserFetch, config, tokens);
+      window.LDH_FETCH.ready = config.issuer ?
+        oidc.start(browserFetch, { issuer: config.issuer, agent: config.agent || null }).
+          then(session => { config.token = !!session; return session; }).
+          catch(error => { console.warn('Could not settle the Solid-OIDC session', error); return null; }) :
+        Promise.resolve(null);
+      return window.LDH_FETCH.ready;
     },
     route
   };
+  window.LDH_OIDC = {
+    callback: () => oidc.callback(browserFetch),
+    login: (issuer, options) => oidc.login(browserFetch, issuer, options),
+    logout: oidc.logout,
+    session: oidc.session
+  };
+
+  // logging out of the login ends the page's token session with it: the provider ends its grants too, but a page
+  // signed in by a token on this origin would hold its access token until it expires
+  if (typeof document !== 'undefined')
+    document.addEventListener('submit', event => {
+      const form = event.target;
+      if (form instanceof HTMLFormElement && /\/oauth2\/logout$/.test(new URL(form.action, location.href).pathname)) oidc.logout();
+    }, true);
 }

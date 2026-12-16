@@ -140,8 +140,31 @@ public class Sessions
      */
     public boolean isLive(String token)
     {
+        return isLiveSession(session(token));
+    }
+
+    /**
+     * Returns the session a token belongs to: the digest of the token its login started it with.
+     * Unlike the token, it can be kept by what the session issues, such as the Solid-OIDC grants made in it.
+     *
+     * @param token an ID token: a login's, or one a refresh returned in its session
+     * @return session name
+     */
+    public String session(String token)
+    {
         String digest = digest(token);
-        Instant start = started.get(aliases.getOrDefault(digest, digest));
+        return aliases.getOrDefault(digest, digest);
+    }
+
+    /**
+     * Tells whether the named session is in force: started by a login, not ended, and not older than the limit.
+     *
+     * @param session session name, as {@link #session} returns it
+     * @return true if in force
+     */
+    public boolean isLiveSession(String session)
+    {
+        Instant start = session != null ? started.get(session) : null;
         return start != null && clock.instant().isBefore(start.plus(maxAge));
     }
 

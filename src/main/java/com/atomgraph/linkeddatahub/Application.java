@@ -346,6 +346,9 @@ public class Application extends ResourceConfig
     private final String oidcRefreshTokensPropertiesPath;
     private final Properties oidcRefreshTokens;
     private final Sessions sessions;
+    private final com.atomgraph.linkeddatahub.server.oidc.Issuer issuer;
+    private com.atomgraph.linkeddatahub.server.oidc.Clients clients;
+    private com.atomgraph.linkeddatahub.server.oidc.TokenVerifier tokenVerifier;
     private final URI contextDatasetURI;
     // SPARQL access to the dataspace descriptions, and the only thing here that knows where they are
     // kept. Reads are served from memory; a change is stored before it is published. A deployment
@@ -731,6 +734,21 @@ public class Application extends ResourceConfig
         catch (IOException ex)
         {
             if (log.isErrorEnabled()) log.error("Cannot read the file with OIDC sessions: {}", ex);
+            throw new IllegalStateException(ex);
+        }
+
+        // the Solid-OIDC provider: its issuer is the root dataspace, its key and the consents agents gave are kept beside
+        // the sessions, so the tokens it issued still verify after a restart
+        try
+        {
+            this.issuer = new com.atomgraph.linkeddatahub.server.oidc.Issuer(baseURI,
+                oidcRefreshTokensPropertiesPath != null ? Path.of(oidcRefreshTokensPropertiesPath + ".issuer-key.json") : null,
+                oidcRefreshTokensPropertiesPath != null ? Path.of(oidcRefreshTokensPropertiesPath + ".consents") : null,
+                sessions, Clock.systemUTC());
+        }
+        catch (IOException ex)
+        {
+            if (log.isErrorEnabled()) log.error("Cannot read or store the Solid-OIDC signing key or consents: {}", ex);
             throw new IllegalStateException(ex);
         }
 
@@ -1323,6 +1341,7 @@ public class Application extends ResourceConfig
         register(OriginFilter.class);
         register(CORSFilter.class);
         register(OntologyFilter.class);
+        register(com.atomgraph.linkeddatahub.server.filter.request.auth.DPoPFilter.class);
         register(ProxiedWebIDFilter.class);
         register(com.atomgraph.linkeddatahub.server.filter.request.auth.SessionFilter.class);
         register(ProxyRequestFilter.class);
@@ -3130,6 +3149,43 @@ public class Application extends ResourceConfig
     public Sessions getSessions()
     {
         return sessions;
+    }
+
+    /**
+     * Returns this deployment's Solid-OIDC provider, whose issuer is the root dataspace.
+     *
+     * @return provider
+     */
+    public com.atomgraph.linkeddatahub.server.oidc.Issuer getIssuer()
+    {
+        return issuer;
+    }
+
+    /**
+     * Returns the clients the Solid-OIDC provider answers.
+     *
+     * @return client registry
+     */
+    public synchronized com.atomgraph.linkeddatahub.server.oidc.Clients getClients()
+    {
+        if (clients == null) clients = new com.atomgraph.linkeddatahub.server.oidc.Clients(uri ->
+            {
+                Resource app = matchApp(uri);
+                return app != null && app.canAs(com.atomgraph.linkeddatahub.dataspaces.model.Dataspace.class) ?
+                    java.util.Optional.of(app.as(com.atomgraph.linkeddatahub.dataspaces.model.Dataspace.class)) : java.util.Optional.empty();
+            }, getNoCertClient(), getURLValidator());
+        return clients;
+    }
+
+    /**
+     * Returns the verifier of the Solid-OIDC access tokens requests carry, whichever provider issued them.
+     *
+     * @return verifier
+     */
+    public synchronized com.atomgraph.linkeddatahub.server.oidc.TokenVerifier getTokenVerifier()
+    {
+        if (tokenVerifier == null) tokenVerifier = new com.atomgraph.linkeddatahub.server.oidc.TokenVerifier(getNoCertClient(), getURLValidator(), Clock.systemUTC());
+        return tokenVerifier;
     }
 
     /**

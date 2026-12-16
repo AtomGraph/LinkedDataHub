@@ -37,6 +37,7 @@ formal/auth/tracks-code.sh origin/develop
 | `LdhAuth/Gate.lean` | The server's answer with authentication in front of `LdhAcl.serveB`, and delegation as non-interference |
 | `LdhAuth/Enrolment.lean` | The delegation that signing up and the first login write into an agent's document, and which agent a first login makes the account's |
 | `LdhAuth/Proxy.lean` | The Linked Data proxy's outbound side: the credentials each hop carries, redirects, and the headers it forwards |
+| `LdhAuth/Token.lean` | Solid-OIDC: the filter that authenticates by an access token, in front of the chain, and the provider's authorization and token decisions |
 | `Main.lean` | `ldh-auth`: the WebID filter over a request and WebID documents, for `tests/http/formal/` to replay against the server |
 
 ## The model
@@ -92,6 +93,13 @@ formal/auth/tracks-code.sh origin/develop
   - **Redirects (`follow`, `methods`):** a `303` is followed for any method and continues as `GET` (`HEAD` stays
     `HEAD`). `301`, `302`, `307` and `308` are followed for reads only.
   - **Forwarded headers (`forwarded`):** only the four conditional request headers.
+- **Solid-OIDC (`Token.lean`):** `DPoPFilter` runs first. A request carrying a DPoP-bound access token is
+  authenticated by it or refused (`401`): as the token's `webid`, when the token and its proof verify and the WebID's
+  profile names the token's issuer. A request without one goes through the chain as before (`no_token_unchanged`), so
+  every theorem about `authenticate` stands. The provider's authorization endpoint issues a code only for the agent the
+  browser is logged in as, whose WebID names it, to a registered redirect URI, for a client of the deployment or one
+  the agent consented to; the token endpoint redeems a code once, by its client, at its redirect URI, with its PKCE
+  verifier, while its login is in force. What the signature and proof checks verify is Nimbus's, taken as given.
 - **The server's answer (`Gate.lean`):** a request that fails authentication is answered with the failure's status
   and changes nothing. Otherwise it gets `LdhAcl.serveB` for the agent.
 
@@ -100,6 +108,9 @@ formal/auth/tracks-code.sh origin/develop
 | Lean | Code |
 |------|------|
 | `authenticate` | `AuthenticationFilter.filter`, the filters' priorities in `Application` |
+| `Token.dpop`, `Token.authenticateWith` | `DPoPFilter.authenticate` (priority `USER - 5`, before `WebIDFilter`), `TokenVerifier.verify`, `DPoPFilter.isIssuer` |
+| `Token.authorize` | `resource/oidc/Authorize.get`, `Clients.resolve`, `Issuer.hasConsent` |
+| `Token.redeem`, `Token.refresh` | `resource/oidc/Token.post`, `Issuer.redeemCode`, `Issuer.isCodeVerifier`, `Issuer.redeemRefreshToken`, `Issuer.isLive` |
 | `Request.fromProxy`, the `cert` of `authenticate` | `ProxiedWebIDFilter.filter`, `isProxySecret`, `getWebIDCertificate` |
 | `Cert` | `WebIDFilter.getWebIDURI`, `checkValidity` |
 | `webid` | `WebIDFilter.authenticate(ContainerRequestContext)` |
@@ -169,6 +180,12 @@ Proven with no `sorry`, using only the axioms `propext` and `Quot.sound`:
 | `foreign_read_anonymous` | A read of another origin carries nothing, whoever the caller: browsing does not announce the caller |
 | `foreign_write_delegated` | A write to another origin carries the platform's certificate and `On-Behalf-Of` naming the caller, and no token |
 | `token_stays_home` | The ID token goes to this instance's dataspaces only |
+| `no_token_unchanged` | A request without a Solid-OIDC token is authenticated as before |
+| `token_authenticates_its_webid` | A token authenticates exactly its WebID, and only one whose profile names the token's issuer |
+| `token_never_anonymous`, `token_outranks_ambient` | A request with a token is its agent's or refused, whatever certificate, `On-Behalf-Of` or cookie it also carries |
+| `unverified_refused`, `invalid_token_401` | A token or proof that does not verify is refused with `401` |
+| `code_conditions`, `unregistered_refused`, `silent_shows_nothing` | A code only for the logged-in agent whose WebID names the provider, to a registered redirect URI, for a trusted or consented client; nothing sent to an unregistered one; `prompt=none` shows nothing |
+| `redeem_conditions`, `refresh_needs_key_and_login` | Tokens for the code's agent only, by its client, at its redirect URI, with its verifier, while its login is in force; a refresh token needs the key it was issued to |
 | `obo_is_caller`, `obo_has_cert` | `On-Behalf-Of` names the caller and no one else, and goes with the certificate the receiver verifies it against |
 | `follow_write`, `follow_read` | A write is followed only through a `303`, as `GET`; every hop followed to is a read |
 | `redirects_read`, `redirect_foreign_anonymous` | Every hop after the first is a read, so a redirect to another origin carries nothing |

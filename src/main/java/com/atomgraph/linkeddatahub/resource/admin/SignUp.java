@@ -273,6 +273,7 @@ public class SignUp extends DocumentHierarchyGraphStoreImpl
 
                 Resource publicKey = publicKeyModel.createResource(publicKeyGraphUri.toString()).getPropertyResourceValue(FOAF.primaryTopic);
                 agent.addProperty(Cert.key, publicKey); // add public key
+                agent.addProperty(com.atomgraph.linkeddatahub.vocabulary.Solid.oidcIssuer, agentModel.createResource(getSystem().getIssuer().issuerString())); // this deployment issues the agent's Solid-OIDC tokens
                 agentModel.add(agentModel.createResource(getSystem().getSecretaryWebIDURI().toString()), ACL.delegates, agent); // make secretary delegate whis agent
 
                 Response agentResponse = super.put(agentModel, false, agentGraphUri);

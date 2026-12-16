@@ -348,7 +348,9 @@ exclude-result-prefixes="#all">
         <xsl:if test="$load-saxon-js">
             <!-- the client's requests for documents on other origins go to those origins, not through the deprecated Linked
                  Data proxy: installed before anything is fetched. Trusted are this deployment's dataspaces, which get the
-                 browser's credentials; mapped are the documents the server serves its own copy of under ontologies -->
+                 browser's credentials; mapped are the documents the server serves its own copy of under ontologies. The
+                 issuer is this deployment's Solid-OIDC provider, which the page signs in with to send its agent's token to
+                 other origins, and, on a page the server rendered for nobody, to its own -->
             <script type="text/javascript" src="{resolve-uri('static/com/atomgraph/linkeddatahub/js/fetch.js', lds:origin())}"></script>
             <xsl:variable name="fetch-config" select="map{
                 'origin': (),
@@ -356,6 +358,8 @@ exclude-result-prefixes="#all">
                 'mapped': array{ distinct-values($ldh:ontology-namespaces ! string(ac:document-uri(.))) },
                 'ontologies': string(resolve-uri('static/ontologies/', lds:origin())),
                 'auth': if (not($acl:agent)) then () else if ($ldh:idTokenSession) then 'id-token' else 'webid',
+                'agent': if ($acl:agent) then string($acl:agent) else (),
+                'issuer': string($ac:contextUri),
                 'rdfBundle': string(resolve-uri('static/com/atomgraph/linkeddatahub/js/rdf.min.js', lds:origin())),
                 'rdfXml': string(resolve-uri('static/com/atomgraph/linkeddatahub/xsl/convert/rdf-xml.xsl.sef.json', lds:origin())),
                 'grddl': array{ string(resolve-uri('static/com/atomgraph/linkeddatahub/xsl/grddl/youtube.xsl.sef.json', lds:origin())) }
@@ -403,10 +407,18 @@ exclude-result-prefixes="#all">
                             "Q{https://w3id.org/atomgraph/client#}contextUri": contextUri, // servlet context URI
                             "Q{http://www.w3.org/ns/auth/acl#}agent": agentUri
                             };
-                        
+                        // the page's token session is settled before it renders: on a page the server rendered for nobody,
+                        // the agent is the token's, and the client renders what the token may read
+                        const session = window.LDH_FETCH && window.LDH_FETCH.ready ? window.LDH_FETCH.ready : Promise.resolve(null);
+
                         SaxonJS.setConfigurationProperty("nativeGetElementById", true);
-                        Promise.all(docPromises).
-                            then(resources => {
+                        Promise.all([ session, Promise.all(docPromises) ]).
+                            then(([ tokenSession, resources ]) => {
+                                // agentUri is a sequence: [null] for a page rendered for nobody
+                                if (tokenSession && !agentUri.some(uri => uri)) {
+                                    stylesheetParams["Q{http://www.w3.org/ns/auth/acl#}agent"] = [ tokenSession.webid ];
+                                    stylesheetParams["Q{https://w3id.org/atomgraph/linkeddatahub#}tokenIssuer"] = tokenSession.issuer;
+                                }
                                 const cache = {};
                                 for (var i = 0; i < resources.length; i++) {
                                     cache[locationMapping[i].name] = resources[i]
@@ -646,32 +658,13 @@ WHERE
 
     <!-- account menu shared by the admin and end-user header actions -->
     <xsl:template match="rdf:RDF | srx:sparql" mode="ldh:AccountMenu">
-            <!-- .ldh-avatar-wrap is the design's avatar anchor; .ac-menu-anchor keeps the CSR menu handler and its is-open state -->
-            <div class="ac-menu-anchor ldh-avatar-wrap">
-                <xsl:variable name="agent-label" select="ac:label($foaf:Agent//*[@rdf:about][1])" as="xs:string?"/>
-                <button type="button" class="drop-toggle ldh-avatar" aria-haspopup="menu" aria-expanded="false" title="{$agent-label}">
-                    <xsl:value-of select="string-join(for $word in tokenize(normalize-space($agent-label), ' ')[position() le 2] return upper-case(substring($word, 1, 1)))"/>
-                </button>
-                <div class="ac-menu al-end" role="menu">
-                    <xsl:for-each select="key('resources-by-type', '&foaf;Agent', $foaf:Agent)">
-                        <xsl:apply-templates select="@rdf:about" mode="xhtml:Anchor">
-                            <xsl:with-param name="class" select="'ac-menu-item'"/>
-                            <xsl:with-param name="role" select="'menuitem'"/>
-                        </xsl:apply-templates>
-                    </xsl:for-each>
-                    <!-- an agent with an OAuth account can end the login this browser holds; the server removes the cookie,
-                         which scripts cannot read. A certificate is not something to log out of -->
-                    <xsl:if test="$foaf:Agent//foaf:account">
-                        <form method="post" action="{resolve-uri('oauth2/logout', lds:base())}">
-                            <button type="submit" class="ac-menu-item" role="menuitem">
-                                <xsl:value-of>
-                                    <xsl:apply-templates select="key('resources', 'logout', document('translations.rdf'))" mode="ac:label"/>
-                                </xsl:value-of>
-                            </button>
-                        </form>
-                    </xsl:if>
-                </div>
-            </div>
+        <!-- an agent with an OAuth account can end the login this browser holds; the server removes the cookie, which
+             scripts cannot read. A certificate is not something to log out of -->
+        <xsl:call-template name="ldh:AccountMenu">
+            <xsl:with-param name="label" select="ac:label($foaf:Agent//*[@rdf:about][1])"/>
+            <xsl:with-param name="agents" select="key('resources-by-type', '&foaf;Agent', $foaf:Agent)"/>
+            <xsl:with-param name="logout" select="if ($foaf:Agent//foaf:account) then resolve-uri('oauth2/logout', lds:base()) else ()"/>
+        </xsl:call-template>
     </xsl:template>
 
     <!-- SIGNUP -->
@@ -684,9 +677,9 @@ WHERE
         <xsl:param name="admin-origin" select="lds:dataspace-description()/lds:admin/@rdf:resource/xs:anyURI(.)" as="xs:anyURI"/>
         <xsl:param name="webid-signup-uri" select="ac:build-uri(resolve-uri('sign%20up', $admin-origin), map{ 'referer': string(ac:absolute-path(ldh:request-uri())) })" as="xs:anyURI"/>
 
-        <!-- OAuth providers menu -->
+        <!-- OAuth providers menu. ldh-sign-up marks what a page signed in by a token alone replaces (client.xsl) -->
         <xsl:if test="$google-signup or $orcid-signup">
-            <div class="ac-menu-anchor">
+            <div class="ac-menu-anchor ldh-sign-up">
                 <button type="button" class="drop-toggle ac-btn in-primary ap-solid sz-md" aria-haspopup="menu" aria-expanded="false">
                     <xsl:value-of>
                         <xsl:apply-templates select="key('resources', 'login', document('translations.rdf'))" mode="ac:label"/>
@@ -716,7 +709,7 @@ WHERE
         </xsl:if>
         <!-- WebID signup - separate button -->
         <xsl:if test="$webid-signup">
-            <div>
+            <div class="ldh-sign-up">
                 <a class="ac-btn in-primary ap-solid sz-md" href="{if (not(starts-with(lds:base(), lds:origin()))) then ac:build-uri((), map{ 'uri': string($webid-signup-uri) }) else $webid-signup-uri}">
                     <xsl:value-of>
                         <xsl:apply-templates select="key('resources', 'sign-up', document('translations.rdf'))" mode="ac:label"/>

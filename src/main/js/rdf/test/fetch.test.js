@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { RDF_ACCEPT, accepts, direct, route, wrap } from '../fetch.js';
+import { MAX_QUERY_URL, RDF_ACCEPT, accepts, direct, queryParams, route, wrap } from '../fetch.js';
 
 // The fetch wrapper's decision (route) and what it does with a direct request (direct), on a stub fetch that records
 // what it was sent. The conversions themselves are rdf-xml.test.js's and grddl.test.js's.
@@ -147,6 +147,14 @@ describe('wrap', () => {
     assert.deepEqual(calls.map(c => c.url), [ `${PAGE}/doc/`, proxied('javascript:alert(1)') ]);
   });
 
+  test('passes a request it leaves alone on as the very object it was given, whose body a browser then sends as it is', async () => {
+    const request = new Request(`${PAGE}/sparql`, { method: 'POST', body: 'SELECT * {}', headers: { 'Content-Type': 'application/sparql-query' } });
+    let given;
+    await wrap(async input => { given = input; return new Response('ok'); }, config)(request);
+    assert.equal(given, request, 'the request was rebuilt');
+    assert.equal(given.bodyUsed, false, 'its body was read');
+  });
+
   test('passes a request with a body on with the body unread, as Saxon-JS sends a query', async () => {
     const { fetch, calls } = stub(async (input) => new Response(await input.text()));
     const wrapped = wrap(fetch, config);
@@ -154,5 +162,166 @@ describe('wrap', () => {
     const response = await wrapped(request);
     assert.equal(await response.text(), 'SELECT * {}');
     assert.equal(calls[0].url, `${PAGE}/sparql`);
+  });
+});
+
+describe('a token session', () => {
+  const tokenConfig = { ...config, token: true };
+  const tokens = { authorization: async (method, url) => ({ authorization: 'DPoP token', dpop: `proof ${method} ${url}` }) };
+
+  test('sends every other origin\'s request with the token and none of the browser\'s credentials, trusted or not', () => {
+    for (const auth of [ 'webid', 'id-token', null ])
+      for (const method of [ 'GET', 'PATCH' ]) {
+        assert.deepEqual(route(proxied('https://admin.localhost:4443/acl/'), method, { ...tokenConfig, auth }),
+          { kind: 'direct', target: 'https://admin.localhost:4443/acl/', credentials: 'omit', trusted: true, token: true });
+        assert.deepEqual(route(proxied('https://remote.org/doc/'), method, { ...tokenConfig, auth }),
+          method === 'GET' ?
+            { kind: 'direct', target: 'https://remote.org/doc/', credentials: 'omit', trusted: false, challenge: true } :
+            { kind: 'direct', target: 'https://remote.org/doc/', credentials: 'omit', trusted: false, token: true });
+      }
+  });
+
+  test('another origin\'s read carries the token only when the origin asks for it', async () => {
+    const calls = [];
+    const fetch = async (url, init) => {
+      calls.push(init.headers.get('authorization'));
+      return init.headers.get('authorization') ? new Response('<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"/>', { headers: { 'content-type': 'application/rdf+xml' } }) : new Response(null, { status: 401 });
+    };
+    const response = await wrap(fetch, tokenConfig, tokens)(proxied('https://remote.org/private/'), { headers: { Accept: 'application/sparql-results+xml' } });
+    assert.equal(response.status, 200);
+    assert.deepEqual(calls, [ null, 'DPoP token' ]);
+
+    calls.length = 0;
+    await wrap(async (url, init) => { calls.push(init.headers.get('authorization')); return new Response('', { headers: { 'content-type': 'text/plain' } }); }, tokenConfig, tokens)(proxied('https://remote.org/public/'), { headers: { Accept: 'text/plain' } });
+    assert.deepEqual(calls, [ null ], 'a public read announced the agent');
+  });
+
+  test('reads a mapped document from the server\'s copy without the token', () => {
+    assert.equal(route(proxied('http://www.w3.org/2000/01/rdf-schema#'), 'GET', tokenConfig).token, undefined);
+  });
+
+  test('a page rendered for nobody sends its own origin\'s requests with the token; an authenticated page does not', () => {
+    assert.deepEqual(route(`${PAGE}/some/doc/`, 'GET', { ...tokenConfig, auth: null }), { kind: 'pass', token: true });
+    assert.deepEqual(route(proxied(`${PAGE}/other/`), 'GET', { ...tokenConfig, auth: null }), { kind: 'pass', token: true });
+    assert.deepEqual(route(`${PAGE}/some/doc/`, 'GET', tokenConfig), { kind: 'pass' });
+    assert.deepEqual(route('https://elsewhere.org/doc/', 'GET', { ...tokenConfig, auth: null }), { kind: 'pass' });
+  });
+
+  test('the direct request carries the token and a proof for the document, and no credentials', async () => {
+    const { fetch, calls } = stub(new Response(null, { status: 204 }));
+    const wrapped = wrap(fetch, tokenConfig, tokens);
+    await wrapped(proxied('https://admin.localhost:4443/acl/'), { method: 'DELETE' });
+    assert.equal(calls[0].url, 'https://admin.localhost:4443/acl/');
+    assert.equal(calls[0].init.credentials, 'omit');
+    assert.equal(calls[0].init.headers.get('authorization'), 'DPoP token');
+    assert.equal(calls[0].init.headers.get('dpop'), 'proof DELETE https://admin.localhost:4443/acl/');
+  });
+
+  test('the page\'s own request carries the token on a page rendered for nobody', async () => {
+    const { fetch, calls } = stub(async (input) => new Response(await input.text()));
+    const wrapped = wrap(fetch, { ...tokenConfig, auth: null }, tokens);
+    const response = await wrapped(`${PAGE}/sparql`, { method: 'POST', body: 'SELECT * {}' });
+    assert.equal(await response.text(), 'SELECT * {}');
+    assert.equal(calls.length, 1);
+  });
+
+  test('a write another origin refuses the token for goes through the proxy, body and all', async () => {
+    const { fetch, calls } = stub(async (input) => input instanceof Request ? new Response(await input.text()) : new Response(null, { status: 403 }));
+    const wrapped = wrap(fetch, tokenConfig, tokens);
+    const response = await wrapped(proxied('https://remote.org/doc/'), { method: 'PATCH', body: 'INSERT DATA {}', headers: { 'Content-Type': 'application/sparql-update' } });
+    assert.deepEqual(calls.map(c => c.url), [ 'https://remote.org/doc/', proxied('https://remote.org/doc/') ]);
+    assert.equal(await response.text(), 'INSERT DATA {}');
+  });
+
+  test('an anonymous page\'s refused write, or a trusted origin\'s, is not sent through the proxy', async () => {
+    const { fetch, calls } = stub(new Response(null, { status: 403 }));
+    await wrap(fetch, { ...tokenConfig, auth: null }, tokens)(proxied('https://remote.org/doc/'), { method: 'PATCH', body: 'x' });
+    await wrap(fetch, tokenConfig, tokens)(proxied('https://admin.localhost:4443/doc/'), { method: 'PATCH', body: 'x' });
+    assert.deepEqual(calls.map(c => c.url), [ 'https://remote.org/doc/', 'https://admin.localhost:4443/doc/' ]);
+  });
+});
+
+describe('a token another origin does not let through', () => {
+  test('the request is sent again without it, as before tokens', async () => {
+    const tokens = { authorization: async () => ({ authorization: 'DPoP token', dpop: 'proof' }) };
+    const calls = [];
+    const fetch = async (url, init) => {
+      calls.push(init.headers.get('authorization'));
+      if (init.headers.get('authorization')) throw new TypeError('Failed to fetch'); // the preflight refused DPoP
+      return new Response('<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"/>', { headers: { 'content-type': 'application/rdf+xml' } });
+    };
+    const response = await wrap(fetch, { ...config, token: true, trusted: [ ...config.trusted, 'https://remote.org' ] }, tokens)(proxied('https://remote.org/catalog/'), { headers: { Accept: 'application/sparql-results+xml' } });
+    assert.equal(response.status, 200);
+    assert.deepEqual(calls, [ 'DPoP token', null ]);
+  });
+});
+
+describe('a SPARQL query', () => {
+  const results = () => new Response('<sparql xmlns="http://www.w3.org/2005/sparql-results#"/>', { headers: { 'content-type': 'application/sparql-results+xml' } });
+  const ask = (body, type = 'application/sparql-query') => ({ method: 'POST', body, headers: { 'Content-Type': type, Accept: 'application/sparql-results+xml' } });
+
+  test('is told from a write by its body: a query, or a form with a query and no update', async () => {
+    const request = (body, type) => new Request('https://x.org/sparql', { method: 'POST', body, headers: { 'Content-Type': type } });
+    assert.equal(await queryParams(request('SELECT * {}', 'application/sparql-query')), 'query=SELECT%20*%20%7B%7D');
+    assert.equal(await queryParams(request('query=ASK%7B%7D&default-graph-uri=g', 'application/x-www-form-urlencoded')), 'query=ASK%7B%7D&default-graph-uri=g');
+    assert.equal(await queryParams(request('update=CLEAR%20ALL', 'application/x-www-form-urlencoded')), null);
+    assert.equal(await queryParams(request('uri=https%3A%2F%2Fx.org%2F', 'application/x-www-form-urlencoded')), null);
+    assert.equal(await queryParams(request('INSERT DATA {}', 'application/sparql-update')), null);
+  });
+
+  test('reads, whatever its method: another origin gets no token unless it asks, and an authenticated page no proxy', () => {
+    assert.deepEqual(route(proxied('https://remote.org/sparql'), 'POST', { ...config, token: true }, true),
+      { kind: 'direct', target: 'https://remote.org/sparql', credentials: 'omit', trusted: false, challenge: true });
+    for (const auth of [ 'webid', 'id-token', null ])
+      assert.deepEqual(route(proxied('https://remote.org/sparql'), 'POST', { ...config, auth }, true),
+        { kind: 'direct', target: 'https://remote.org/sparql', credentials: 'omit', trusted: false });
+  });
+
+  test('goes to another origin as a GET, with no token, body or content type', async () => {
+    const { fetch, calls } = stub(results());
+    const tokens = { authorization: async () => ({ authorization: 'DPoP token', dpop: 'proof' }) };
+    const response = await wrap(fetch, { ...config, token: true }, tokens)(proxied('https://remote.org/sparql'), ask('SELECT * {}'));
+    assert.equal(response.status, 200);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, 'https://remote.org/sparql?query=SELECT%20*%20%7B%7D');
+    assert.equal(calls[0].init.method, 'GET');
+    assert.equal(calls[0].init.body, undefined);
+    assert.equal(calls[0].init.headers.get('authorization'), null);
+    assert.equal(calls[0].init.headers.get('content-type'), null);
+    assert.equal(calls[0].init.headers.get('accept'), 'application/sparql-results+xml');
+  });
+
+  test('keeps its form\'s parameters, after the endpoint\'s own', async () => {
+    const { fetch, calls } = stub(results());
+    await wrap(fetch, config)(proxied('https://remote.org/sparql?x=1'), ask('query=ASK%7B%7D&default-graph-uri=g', 'application/x-www-form-urlencoded'));
+    assert.equal(calls[0].url, 'https://remote.org/sparql?x=1&query=ASK%7B%7D&default-graph-uri=g');
+  });
+
+  test('stays a POST to a trusted origin, with the browser\'s credentials', async () => {
+    const { fetch, calls } = stub(results());
+    await wrap(fetch, config)(proxied('https://admin.localhost:4443/sparql'), ask('SELECT * {}'));
+    assert.equal(calls[0].url, 'https://admin.localhost:4443/sparql');
+    assert.equal(calls[0].init.method, 'POST');
+    assert.equal(calls[0].init.credentials, 'include');
+  });
+
+  test('too long for a GET, it is a POST, and goes through the proxy if the origin refuses it', async () => {
+    const long = 'SELECT * { ' + '?s ?p ?o . '.repeat(MAX_QUERY_URL / 10) + '}';
+    const { fetch, calls } = stub(async (input) => input instanceof Request ? new Response(await input.text()) : new Response(null, { status: 403 }));
+    const response = await wrap(fetch, config)(proxied('https://remote.org/sparql'), ask(long));
+    assert.deepEqual(calls.map(c => c.url), [ 'https://remote.org/sparql', proxied('https://remote.org/sparql') ]);
+    assert.equal(calls[0].init.method, 'POST');
+    assert.equal(await response.text(), long);
+  });
+
+  test('a refused GET query is not sent through the proxy', async () => {
+    const { fetch, calls } = stub(new Response(null, { status: 403 }));
+    const response = await wrap(fetch, config)(proxied('https://remote.org/sparql'), ask('SELECT * {}'));
+    assert.equal(response.status, 403);
+    assert.equal(calls.length, 1);
+  });
+
+  test('an update stays a write', async () => {
+    assert.deepEqual(route(proxied('https://remote.org/sparql'), 'POST', config, false), { kind: 'pass' });
   });
 });

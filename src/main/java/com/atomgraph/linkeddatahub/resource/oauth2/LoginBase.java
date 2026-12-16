@@ -249,6 +249,7 @@ public abstract class LoginBase
                         Optional.ofNullable(userInfo.get("picture")));
 
                     agent.addProperty(FOAF.account, userAccount);
+                    agent.addProperty(com.atomgraph.linkeddatahub.vocabulary.Solid.oidcIssuer, agentModel.createResource(getSystem().getIssuer().issuerString())); // this deployment issues the agent's Solid-OIDC tokens
                     agentModel.add(agentModel.createResource(getSystem().getSecretaryWebIDURI().toString()), ACL.delegates, agent); // make secretary delegate whis agent
 
                     // skolemize here because this Model will not go through SkolemizingModelProvider
@@ -302,6 +303,9 @@ public abstract class LoginBase
                     Model agentModel = ModelFactory.createDefaultModel();
                     agent = qs.getResource(FOAF.Agent.getLocalName()).inModel(agentModel);
                     agent.addProperty(FOAF.account, userAccount);
+                    // an agent of this deployment, its tokens issued here; an agent whose WebID is elsewhere keeps its own issuer
+                    if (getSystem().matchApp(URI.create(agent.getURI())) != null)
+                        agent.addProperty(com.atomgraph.linkeddatahub.vocabulary.Solid.oidcIssuer, agentModel.createResource(getSystem().getIssuer().issuerString()));
                     agentModel.add(agentModel.createResource(getSystem().getSecretaryWebIDURI().toString()), ACL.delegates, agent); // make secretary delegate whis agent
 
                     getSystem().getServiceContext(getAgentService()).getGraphStoreClient().add(agentGraph.getURI(), agentModel);
@@ -341,7 +345,9 @@ public abstract class LoginBase
                 httpOnly(true).
                 sameSite(NewCookie.SameSite.LAX).
                 build();
-            return Response.seeOther(redirectUri).cookie(spentNonce).build();
+            // this callback is on the root dataspace, whose base is the Solid-OIDC provider's issuer: the login is in force
+            // there too, so the provider can sign the agent in to the deployment's other dataspaces and other instances
+            return Response.seeOther(redirectUri).cookie(spentNonce, SessionFilter.cookie(idToken)).build();
         }
     }
 

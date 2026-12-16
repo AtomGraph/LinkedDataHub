@@ -41,8 +41,9 @@ import org.slf4j.LoggerFactory;
  * <code>application/x-www-form-urlencoded</code>) that writes as the agent.
  * A request from another dataspace of this deployment, its admin app included, is let through: the client sends its
  * requests for another dataspace there directly with the browser's credentials (<code>js/fetch.js</code>), as nginx
- * allows for the same origins, and they are what the Linked Data proxy delegated the agent to before. Any other origin
- * is refused.
+ * allows for the same origins, and they are what the Linked Data proxy delegated the agent to before. A request that
+ * carries a Solid-OIDC token is let through from any origin: the browser does not add a token, the page does. Any other
+ * request from another origin is refused.
  * Requests without an <code>Origin</code> header (the CLI, Web-Algebra, server-side clients) are not browser requests and pass.
  *
  * @author Martynas Jusevičius {@literal <martynas@atomgraph.com>}
@@ -69,6 +70,9 @@ public class OriginFilter implements ContainerRequestFilter
 
         String origin = request.getHeaderString(ORIGIN);
         if (origin == null) return;
+        // a Solid-OIDC token is not sent by the browser on its own, as a cookie or a certificate is: the page sent it, and
+        // the request is authenticated by it or refused (DPoPFilter). Nothing ambient is ridden, whichever origin it is from
+        if (com.atomgraph.linkeddatahub.server.filter.request.auth.DPoPFilter.getAccessToken(request) != null) return;
 
         Optional<Dataspace> dataspace = (Optional<Dataspace>)request.getProperty(LDS.Dataspace.getURI());
         if (dataspace == null || dataspace.isEmpty()) return; // ApplicationFilter has already answered 404

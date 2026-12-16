@@ -676,7 +676,7 @@ configs:
           # an update - and only anonymous ones, for the same reason the GET branch below passes authenticated
           # requests: the response would carry the agent's identity. Bodies over 64 KB pass.
           if (req.method == "POST" && req.url ~ "^/(sparql|ns)(\?|$)" &&
-            !req.http.Client-Cert && !req.http.On-Behalf-Of && req.http.Cookie !~ "LinkedDataHub\.id_token=" &&
+            !req.http.Client-Cert && !req.http.On-Behalf-Of && !req.http.Authorization && req.http.Cookie !~ "LinkedDataHub\.id_token=" &&
             (req.http.Content-Type ~ "^application/sparql-query" || req.http.Content-Type ~ "^application/x-www-form-urlencoded")) {
               if (std.cache_req_body(64KB)) {
                   if (req.http.Content-Type ~ "^application/sparql-query" ||
@@ -720,6 +720,11 @@ configs:
 
           # the ID token cookie authenticates the request too
           if (req.http.Cookie ~ "LinkedDataHub\.id_token=" && req.url !~ "^/static/") {
+              return (pass);
+          }
+
+          # and so does a Solid-OIDC token, which the page sends in Authorization (DPoPFilter): the response is its agent's
+          if (req.http.Authorization && req.url !~ "^/static/") {
               return (pass);
           }
 
