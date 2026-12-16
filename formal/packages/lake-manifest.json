@@ -1,0 +1,15 @@
+{"version": "1.1.0",
+ "packagesDir": ".lake/packages",
+ "packages":
+ [{"url": "https://github.com/AtomGraph/First-Principles-of-the-Web.git",
+   "type": "git",
+   "subDir": "proofs",
+   "scope": "",
+   "rev": "99fc964f28ba8cff39327135f40456cd7f62871b",
+   "name": "FirstPrinciples",
+   "manifestFile": "lake-manifest.json",
+   "inputRev": "99fc964f28ba8cff39327135f40456cd7f62871b",
+   "inherited": false,
+   "configFile": "lakefile.toml"}],
+ "name": "LdhPackages",
+ "lakeDir": ".lake"}

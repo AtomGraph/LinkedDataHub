@@ -29,6 +29,11 @@ jobs:
       - name: Build the authentication model
         working-directory: formal/auth
         run: lake build
+      # a package's stylesheet over the platform's: it fetches the mechanized appendix of First Principles of the Web
+      # (a public repository) at the commit its manifest pins
+      - name: Build the package model
+        working-directory: formal/packages
+        run: lake build
       # GraphVersioningServiceTest replays these cases against the Java TimeGate; here they are checked against the model
       - name: The TimeGate cases are the model's
         run: |
@@ -107,3 +112,4 @@ jobs:
           formal/uploads/tracks-code.sh "${{ github.event.pull_request.base.sha }}"
           formal/dataspaces/tracks-code.sh "${{ github.event.pull_request.base.sha }}"
           formal/federation/tracks-code.sh "${{ github.event.pull_request.base.sha }}"
+          formal/packages/tracks-code.sh "${{ github.event.pull_request.base.sha }}"
