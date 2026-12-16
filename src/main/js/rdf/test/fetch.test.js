@@ -147,6 +147,14 @@ describe('wrap', () => {
     assert.deepEqual(calls.map(c => c.url), [ `${PAGE}/doc/`, proxied('javascript:alert(1)') ]);
   });
 
+  test('passes a request it leaves alone on as the very object it was given, whose body a browser then sends as it is', async () => {
+    const request = new Request(`${PAGE}/sparql`, { method: 'POST', body: 'SELECT * {}', headers: { 'Content-Type': 'application/sparql-query' } });
+    let given;
+    await wrap(async input => { given = input; return new Response('ok'); }, config)(request);
+    assert.equal(given, request, 'the request was rebuilt');
+    assert.equal(given.bodyUsed, false, 'its body was read');
+  });
+
   test('passes a request with a body on with the body unread, as Saxon-JS sends a query', async () => {
     const { fetch, calls } = stub(async (input) => new Response(await input.text()));
     const wrapped = wrap(fetch, config);

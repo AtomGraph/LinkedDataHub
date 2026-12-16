@@ -523,11 +523,14 @@
     return async function(input, init) {
       const url = input instanceof Request ? input.url : String(input);
       const method = init && init.method || (input instanceof Request ? input.method : "GET");
-      let request2 = isRead(method) ? null : new Request(input, init);
-      const query = request2 ? await queryParams(request2) : null;
-      let decision = route(url, method, config, query !== null);
-      if (decision.kind === "pass" && !(decision.token && authorize)) return request2 ? fetch2(request2) : fetch2(input, init);
-      request2 = request2 || new Request(input, init);
+      const asWrite = route(url, method, config);
+      const asQuery = isRead(method) ? asWrite : route(url, method, config, true);
+      const passed = (decision2) => decision2.kind === "pass" && !(decision2.token && authorize);
+      if (passed(asWrite) && passed(asQuery)) return fetch2(input, init);
+      let request2 = new Request(input, init);
+      const query = isRead(method) ? null : await queryParams(request2);
+      let decision = query !== null ? asQuery : asWrite;
+      if (passed(decision)) return fetch2(request2);
       if (decision.kind === "pass") {
         const auth = await authorize(request2.method, request2.url);
         if (!auth) return fetch2(request2);

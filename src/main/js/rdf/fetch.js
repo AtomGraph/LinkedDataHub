@@ -301,14 +301,19 @@ export function wrap(fetch, config, tokens) {
   return async function (input, init) {
     const url = input instanceof Request ? input.url : String(input);
     const method = (init && init.method) || (input instanceof Request ? input.method : 'GET');
-    // a write's body is read to tell a SPARQL query, which only reads, from a write; the request is made once, since a
-    // Request made from another takes over its body
-    let request = isRead(method) ? null : new Request(input, init);
-    const query = request ? await queryParams(request) : null;
-    let decision = route(url, method, config, query !== null);
-    if (decision.kind === 'pass' && !(decision.token && authorize)) return request ? fetch(request) : fetch(input, init);
+    // a request passed whether or not it is a query goes as it was given: a Request made from it would take over its
+    // body, which then reaches fetch as a stream. Otherwise a write's body is read to tell a SPARQL query, which only
+    // reads, from a write; the request is made once, for the same reason
+    const asWrite = route(url, method, config);
+    const asQuery = isRead(method) ? asWrite : route(url, method, config, true);
+    const passed = decision => decision.kind === 'pass' && !(decision.token && authorize);
+    if (passed(asWrite) && passed(asQuery)) return fetch(input, init);
 
-    request = request || new Request(input, init);
+    let request = new Request(input, init);
+    const query = isRead(method) ? null : await queryParams(request);
+    let decision = query !== null ? asQuery : asWrite;
+    if (passed(decision)) return fetch(request);
+
     if (decision.kind === 'pass') {
       const auth = await authorize(request.method, request.url);
       if (!auth) return fetch(request);
