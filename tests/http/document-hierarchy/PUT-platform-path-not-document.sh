@@ -11,8 +11,10 @@ clear_ontology
 
 # The platform's own paths (Dispatcher's literal @Path templates) own their whole subtree, not just their URI: JAX-RS
 # matches a sub-resource locator's template followed by any suffix, and prefers it to the documents' {path: .*}. So the
-# template with a trailing slash is the platform's resource, a path beneath it is 404, and neither is ever a document,
-# even for the owner. formal/dataspaces models this as Deployment.reserved (Reserved.lean)
+# template with a trailing slash is the platform's resource, a path beneath it is 404 to matching, and neither is ever a
+# document, even for the owner. A PUT beneath one never gets that far: AuthorizationFilter runs before matching and checks
+# a missing document's parent, a platform path no authorization names, so it is 403. formal/dataspaces models this as
+# Deployment.reserved (Reserved.lean)
 
 # assert that the store holds no graph with the given URI
 
@@ -45,13 +47,13 @@ put_document()
 EOF
 }
 
-# beneath a platform path: no resource at all
+# beneath a platform path: refused, and no document
 
 for path in "sparql/beneath/" "context/beneath/" "settings/beneath/" "uploads/0123456789abcdef/beneath/" "access/requestx/"; do
     uri="${END_USER_BASE_URL}${path}"
     actual=$(put_document "$uri")
-    echo "DEBUG: PUT <${uri}>: Expected: $STATUS_NOT_FOUND Got: $actual"
-    [ "$actual" = "$STATUS_NOT_FOUND" ] || exit 1
+    echo "DEBUG: PUT <${uri}>: Expected: $STATUS_FORBIDDEN Got: $actual"
+    [ "$actual" = "$STATUS_FORBIDDEN" ] || exit 1
     assert_no_graph "$uri"
 done
 

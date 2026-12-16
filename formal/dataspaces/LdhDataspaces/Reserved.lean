@@ -6,8 +6,10 @@ one or beneath one.
 `Dispatcher` has. Each of its own paths is a sub-resource locator, whose template JAX-RS matches followed by any
 suffix (`(/.*)?`, JAX-RS 3.1 §3.7.3), and which it prefers to the documents' `{path: .*}`, since that has no literal
 character. So a template claims its path, the path with a slash, and everything beneath it; the classes it returns
-declare no sub-path, so beneath it the answer is `404`. Jersey drops a template's trailing slash (`ns/{slug}/`
-matches `ns/foo`).
+declare no sub-path, so beneath it matching answers `404`. Jersey drops a template's trailing slash (`ns/{slug}/`
+matches `ns/foo`). A `PUT` beneath one is refused before matching: `AuthorizationFilter` is pre-matching and checks a
+missing document's parent, a platform path no authorization names, so the answer is `403`. Either way it is no
+document.
 
 What keeps documents off these paths is not the trailing slash: `sparql/` and `ns/foo/` end in one, as every
 document does (`slash_not_separator`). It is the order of routing: a request on a platform path never reaches the
