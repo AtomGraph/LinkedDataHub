@@ -29,6 +29,11 @@ jobs:
       - name: Build the authentication model
         working-directory: formal/auth
         run: lake build
+      # the joint with the book's mechanized appendix: it requires the graph store model by path and fetches the
+      # book's proofs (a public repository) at the commit its manifest pins
+      - name: Build the model against First Principles of the Web
+        working-directory: formal/principles
+        run: lake build
       # GraphVersioningServiceTest replays these cases against the Java TimeGate; here they are checked against the model
       - name: The TimeGate cases are the model's
         run: |
