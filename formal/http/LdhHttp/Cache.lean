@@ -1,5 +1,6 @@
 /-
-A cache: an extension beside the server. It holds what an earlier read was answered with, a representation and its
+A cache: a layer above conditional requests (`Conditional.lean`), beside the server. It holds what an earlier read was
+answered with, a representation and its
 tag, and stands between a client and the server. Asked for the document, it asks the server, quoting the tag it holds
 (`If-None-Match`); on a `304` it serves what it holds, on a `200` what it is sent, which it then holds instead.
 
@@ -11,7 +12,7 @@ served through the cache what the server would have sent it.
 This is a cache that revalidates every time. One that serves without asking, for as long as `Cache-Control` lets it,
 can serve what the document no longer is; how long that may be is the response's to say and is not modelled.
 -/
-import LdhHttp.Read
+import LdhHttp.Conditional
 
 namespace LdhHttp
 
@@ -70,11 +71,11 @@ theorem cache_is_transparent {fs : FinStore} {x : Node} {chosen : Option V} {hel
       cases this; rfl
     | notAcceptable =>
       obtain ⟨hx, v, rfl, _⟩ := get_ok E R F hnow
-      simp [getB, hx] at hc
+      rw [get_some E R F _ hx] at hc
       split at hc <;> cases hc
     | notFound =>
       obtain ⟨hx, v, rfl, _⟩ := get_ok E R F hnow
-      simp [getB, hx] at hc
+      rw [get_some E R F _ hx] at hc
       split at hc <;> cases hc
 
 /-- **What the cache holds afterwards still came from the server**: so it stays transparent, read after read. -/

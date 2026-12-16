@@ -11,6 +11,9 @@ repetition of triples do not count (`ETags.set`, the sorting), and different gra
 does, from the tag the request quotes and the graph the store has. Every write reads the graph, changes it in memory
 and writes the whole of it back, so a write the precondition does not guard can overwrite another's work; one it
 does guard cannot (`no_lost_update`).
+
+The tag here is the graph's alone, as if a document had one representation. The tag a read sends has the negotiated
+variant folded in, and `Conditional.lean` has the same results of that tag, for reads and writes alike.
 -/
 import LdhHttp.Answer
 
@@ -91,37 +94,5 @@ theorem concurrent_write_changes_nothing {Tag : Type} [DecidableEq Tag] (E : ETa
     fs' = fs :=
   Classical.byContradiction fun hw => hchanged (no_lost_update E hd hw)
 
-/-! ## The tag a read gives -/
-
-/-- What a read of a document answers with: its graph and its entity tag, or nothing when it is not there. -/
-def readWithTag {Tag : Type} (E : ETags Tag) (fs : FinStore) (x : Node) : Option (List Triple × Tag) :=
-  if hasDoc fs x = true then some (graphOf fs x, E.tag x (graphOf fs x)) else none
-
-/-- **The tag a read gave holds for as long as the document is as it was read.** -/
-theorem read_tag_is_current {Tag : Type} [DecidableEq Tag] (E : ETags Tag) {fs : FinStore} {x : Node}
-    {g : List Triple} {t : Tag} (h : readWithTag E fs x = some (g, t)) :
-    (Cond.ifMatch t).resolve E fs x = .current := by
-  simp only [readWithTag] at h
-  split at h
-  · rename_i hx
-    simp only [Option.some.injEq, Prod.mk.injEq] at h
-    obtain ⟨rfl, rfl⟩ := h
-    simp [Cond.resolve, hx]
-  · cases h
-
-/-- **A write guarded by the tag a read gave is a write over what was read.** A client reads a document and its tag,
-and later writes quoting that tag: if the write changes the store, the document then still holds the graph that was
-read, whatever other requests came between. The read and the guarded write are one step for the client. -/
-theorem read_then_guarded_write {Tag : Type} [DecidableEq Tag] (E : ETags Tag) {hs : HSite} {fs₀ fs : FinStore}
-    {agent : Option Node} {req : HReq} {s : Success} {fs' : FinStore} {g : List Triple} {t : Tag}
-    (hr : readWithTag E fs₀ req.target = some (g, t))
-    (hd : answerB hs fs agent ((Cond.ifMatch t).resolve E fs req.target) req = .ok (s, fs')) (hw : fs' ≠ fs) :
-    hasDoc fs req.target = true ∧ ∀ u, u ∈ graphOf fs req.target ↔ u ∈ g := by
-  simp only [readWithTag] at hr
-  split at hr
-  · simp only [Option.some.injEq, Prod.mk.injEq] at hr
-    obtain ⟨rfl, rfl⟩ := hr
-    exact no_lost_update E hd hw
-  · cases hr
 
 end LdhHttp

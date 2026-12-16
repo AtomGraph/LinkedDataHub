@@ -16,8 +16,9 @@ core as it is:
 
 A read gives the graph the store has (`coreGet`), so what is read after a write is what the write left
 (`get_after_put`, `get_after_platform_put`), and the tag a read gives is the one a guarded write is held to
-(`ETag.lean`, `read_then_guarded_write`). Reading over HTTP is layers too, over that plain read: representations and
-the conditional read (`Read.lean`), and a cache beside the server (`Cache.lean`); the SPARQL endpoint is the dataset
+(`Conditional.lean`, `read_then_guarded_write`). Reading over HTTP is layers too, over that plain read:
+representations (`Read.lean`), entity tags with the conditional requests that quote them, reads and writes alike
+(`Conditional.lean`), and above those a cache beside the server (`Cache.lean`); the SPARQL endpoint is the dataset
 asked as a whole (`Query.lean`).
 -/
 import LdhHttp.Answer

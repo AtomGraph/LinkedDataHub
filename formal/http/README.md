@@ -36,8 +36,9 @@ formal/http/tracks-code.sh origin/develop
 | `LdhHttp/Answer.lean` | The graph store's answer as a program: every status and the store after it, and the proof that what goes through is a `Write` |
 | `LdhHttp/Core.lean` | The plain graph store under the platform (`PUT`, `POST`, `DELETE` of the Graph Store Protocol), and the platform as layers over it: its own triples, preconditions, versions |
 | `LdhHttp/ETag.lean` | Entity tags, the precondition they resolve to, and the proof that a write guarded by one loses no update |
-| `LdhHttp/Read.lean` | Reading over HTTP, as two layers over the plain read: a document's representations, and the conditional `GET` with the tag of a variant |
-| `LdhHttp/Cache.lean` | A cache that revalidates, as an extension beside the server |
+| `LdhHttp/Read.lean` | Representations: a document in the variant negotiation selected, the first layer over the plain read |
+| `LdhHttp/Conditional.lean` | Entity tags of representations and the conditional requests that quote them, one layer for reads (`If-None-Match`, `304`) and writes (`If-Match`, `412`) |
+| `LdhHttp/Cache.lean` | A cache that revalidates: a layer above conditional requests, beside the server |
 | `LdhHttp/Query.lean` | The SPARQL endpoint: the dataset a query is asked of, what a write does to it, and that an answer comes from the documents its asker may read |
 | `LdhHttp/Memento.lean` | The TimeGate's choice, the TimeMap, the commit queue and the version file |
 | `LdhHttp/IO.lean` | Reading dumps and a request into the model's terms, and printing an answer |
@@ -72,17 +73,23 @@ formal/http/tracks-code.sh origin/develop
 - **Entity tags (`ETag.lean`):** a function of the document and its graph, the same for the same set of triples
   (`toSortedNTriples` sorts them) and, the one assumption, different for different graphs: the 128 bits of
   SHA-256 `EntityTags.entityTag` keeps being collision-free on the graphs that occur. `If-Match` holds when it quotes
-  the tag of the graph the store has. The negotiated variant the server folds into a tag is left out: the model takes
+  the tag of the graph the store has. `ETag.lean` leaves out the negotiated variant the server folds into a tag, as
+  if there were one; `Conditional.lean` has it, for reads and writes alike. Here the model takes
   one, as the replay negotiates N-Triples throughout.
-- **Reading (`Read.lean`, `Cache.lean`):** three layers over the plain read of `Core.lean`, each leaving what is below
-  it as it is: representations (a `200` is the plain read, rendered), the conditional read (it only answers `304` in
-  place of a `200`), and a cache beside the server (a client is served through it what the server would send). A
-  `GET` answers `404` for a document that is not there, `406` when no offered variant is
-  acceptable, and otherwise a representation of the graph in the variant negotiation selected, with the graph's tag
-  folded with the variant (`Response.getVariantEntityTag`): one graph in two syntaxes has two tags. Quoting a tag in
-  `If-None-Match` is answered `304` when the selected variant still has it (`Response.evaluatePreconditions`). Which
-  variant is selected is the server's choice from the request's `Accept` headers and is taken as given. The one
-  assumption beside `ETags.sound` is that the fold keeps tags apart.
+- **Reading, tags and a cache (`Read.lean`, `Conditional.lean`, `Cache.lean`):** layers over the plain read of
+  `Core.lean`, each leaving what is below it as it is.
+  - *Representations.* A `GET` answers `404` for a document that is not there, `406` when no offered variant is
+    acceptable, and otherwise the graph in the variant negotiation selected: a `200` is the plain read, rendered.
+    Which variant is selected is the server's choice from the request's `Accept` headers and is taken as given.
+  - *Entity tags and conditional requests.* A tag is of a representation: the graph's tag folded with the variant
+    (`Response.getVariantEntityTag`), so one graph in two syntaxes has two tags. A read quoting a tag in
+    `If-None-Match` is answered `304` when the selected variant still has it; a write quoting one in `If-Match` goes
+    through only when it is the current tag of the variant the write's own `Accept` selects, or of any offered
+    variant when it selects none (`evaluatePreconditions`, `evaluatePreconditionsUnnegotiated`). The two are one
+    mechanism over one tag: a conditional read only answers `304` in place of a `200`, a guarded write only
+    refuses. The one assumption beside `ETags.sound` is that the fold keeps tags apart.
+  - *A cache.* Above conditional requests and beside the server: it holds a representation and its tag, asks
+    quoting the tag, and serves what it holds on a `304`.
 - **The SPARQL endpoint (`Query.lean`):** a dataspace's dataset is every document's graph, named by the document. The
   endpoint answers a query as if the store held only the documents the asker may read, and takes no update (`405`):
   writes go through the Graph Store Protocol. A query is taken by what it answers of a dataset; that the rewriting
@@ -117,7 +124,9 @@ formal/http/tracks-code.sh origin/develop
 | `parentIri`, `doubleSlash`, `slashed` (`IO.lean`) | `IRIx.resolve("..")`; `put`'s redirect to a trailing slash and refusal of a double slash |
 | `ETags` | `EntityTags.entityTag`, over `toSortedNTriples` (`server/util/`) |
 | `Cond.resolve` | `evaluatePreconditions`' reading of `If-Match` and `If-None-Match: *` |
-| `getB`, `IfNoneMatch.matches`, `VariantTags.fold` | `com.atomgraph.core.model.impl.Response` (the Core library): `getResponseBuilder`, `evaluatePreconditions`' `If-None-Match` on `GET`, `getVariantEntityTag`; `selectVariant`'s choice is `chosen` |
+| `readRep` | `com.atomgraph.core.model.impl.Response` (the Core library): the selected variant's representation, `404`, `406`; `selectVariant`'s choice is `chosen` |
+| `getB`, `IfNoneMatch.matches`, `tagOf`, `VariantTags.fold` | the same class: `getResponseBuilder`, `evaluatePreconditions`' `If-None-Match` on `GET`, `getVariantEntityTag` |
+| `WCond.resolve`, `tagHolds` | `DocumentHierarchyGraphStoreImpl.evaluatePreconditions` with `getWriteResponse` (the variant the write's `Accept` selects) and `evaluatePreconditionsUnnegotiated` (any offered variant) |
 | `dataset`, `readableDataset`, `ask` | `SPARQLEndpointImpl.getResponseBuilder`: the readable graphs of a query, `ReadableGraphsTransform`; `updateNotAllowed` |
 | `Commit`, the history | `GitHubClient.CommitInfo` and `listCommits` (`client/`): the file's commits, most recent first |
 | `selectMemento`, `closer` | `GraphVersioningService.selectMemento`: `stream().min()` over the absolute distance |
@@ -158,11 +167,11 @@ Proven with no `sorry`, using only the axioms `propext`, `Quot.sound` and, throu
 | `read_is_the_store`, `read_missing` | A `GET` that goes through changes nothing and reads the graph the store has; one of a document the store does not have is answered `404` |
 | `no_lost_update` | A write guarded by `If-Match` with the tag of the graph a client read changes the store only if the document still holds that graph |
 | `concurrent_write_changes_nothing` | Once another write has changed the graph a client read, the client's write quoting its tag changes nothing |
-| `read_tag_is_current` | The tag a read gave holds for as long as the document is as it was read |
-| `read_then_guarded_write` | A write quoting the tag a read gave changes the store only if the document still holds the graph that was read, whatever came between: the read and the guarded write are one step for the client |
+| `no_lost_update_of_variant`, `read_then_guarded_write` | The same of the tag a read sends: a write quoting the tag a `GET` gave changes the store only if the document still holds the graph that was read, whichever variant the tag was of and whichever the write negotiates |
+| `read_tag_holds_same_variant`, `read_tag_holds_unnegotiated`, `read_tag_fails_other_variant` | While the document is as it was read, the tag a read gave lets a write through when the write negotiates the same variant, or none; a write that negotiates another variant is refused though nothing has changed, so a client sends a write the `Accept` it read with |
 | `get_ok`, `conditional_get_is_plain` | A `200` carries the document's graph in the selected variant with that variant's tag; a conditional read differs from a plain one only in answering `304` |
 | `not_modified_means_same` | A `304` means the representation the client holds is the one it would be sent now: the graph is the one that was read and so is the variant, so a `304` never crosses from one syntax or language to another |
-| `get_is_core_get` | A `200` is the plain read, rendered: negotiation chooses how the graph is sent, never what |
+| `read_is_core_get` | A `200` is the plain read, rendered: negotiation chooses how the graph is sent, never what |
 | `cache_is_transparent`, `cache_stays_fromServer` | A cache that revalidates serves what the server would, whatever it holds and however the store has changed, and goes on doing so read after read. The cache is beside the server: it sends reads only, and a read changes nothing |
 | `variant_tags_differ`, `faithful_variants_agree` | Two variants of one graph never share a tag; two reads in variants that lose nothing are of the same graph |
 | `dataset_put`, `dataset_post`, `dataset_delete` | What the dataset holds after each plain write: the payload in the document and the rest as it was; what it had and the payload; the rest as it was |
