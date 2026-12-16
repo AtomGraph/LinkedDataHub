@@ -1,11 +1,17 @@
 /-
-Reading a document over HTTP: its representations, the conditional `GET`, and a cache that revalidates.
+Reading a document over HTTP, as two layers over the plain read of `Core.lean` (`coreGet`, the graph the store has).
 
-A read answers with a representation of the document's graph in the variant negotiation selected (a media type, with
-its language and encoding), or `406` when no offered variant is acceptable, `404` when the document is not there.
-The entity tag it sends is the graph's tag with the variant folded in (`Response.getVariantEntityTag`), so the same
-graph in two syntaxes has two tags. A read that quotes a tag in `If-None-Match` is answered `304` when the selected
-variant still has that tag (`Response.evaluatePreconditions`, RFC 9110 section 13.1.2).
+* **Representations.** A read answers with a representation of the document's graph in the variant negotiation
+  selected (a media type, with its language and encoding), or `406` when no offered variant is acceptable, `404` when
+  the document is not there. The layer changes nothing of what is read: a `200` is the plain read's graph, rendered
+  (`get_is_core_get`).
+* **The conditional read.** The entity tag a read sends is the graph's tag with the variant folded in
+  (`Response.getVariantEntityTag`), so the same graph in two syntaxes has two tags. A read that quotes a tag in
+  `If-None-Match` is answered `304` when the selected variant still has that tag (`Response.evaluatePreconditions`,
+  RFC 9110 section 13.1.2). The layer only ever answers `304` in place of a `200` (`conditional_get_is_plain`), as a
+  write's precondition only refuses.
+
+A cache is a third layer, beside the server (`Cache.lean`).
 
 Which variant is selected is left to the server (`selectVariant`): the model takes the choice, `chosen`, as given.
 It depends on the request's `Accept` headers alone, which is what `Vary` says.
@@ -13,14 +19,14 @@ It depends on the request's `Accept` headers alone, which is what `Vary` says.
 The one assumption beside `ETags.sound`: the fold keeps tags apart (`VariantTags.sound`), as the sum of the two hashes
 does while they do not collide.
 
-The claims: a `200` carries the document's graph in the selected variant; a conditional read differs from a plain one
-only in answering `304`; a `304` means the representation the client holds is the one it would be sent now, graph and
-variant both; so a cache that revalidates serves what the server would; and two variants of one graph never share a
-tag.
+The claims: a `200` carries the plain read's graph in the selected variant; a conditional read differs from a plain
+one only in answering `304`; a `304` means the representation the client holds is the one it would be sent now, graph
+and variant both; and two variants of one graph never share a tag.
 
-Not modelled: `If-Modified-Since` and `If-Match` on a read, weak tags, the per-agent and per-language folding of
-rendered pages, and `Cache-Control`: how long a cache may serve without revalidating is the response's to say.
+Not modelled: `If-Modified-Since` and `If-Match` on a read, weak tags, and the per-agent and per-language folding of
+rendered pages.
 -/
+import LdhHttp.Core
 import LdhHttp.ETag
 
 namespace LdhHttp
@@ -101,6 +107,14 @@ theorem get_ok {fs : FinStore} {x : Node} {chosen : Option V} {inm : IfNoneMatch
         exact ⟨hx, v, rfl, rfl, rfl, by simpa using hm⟩
   · cases h
 
+/-- **A `200` is the plain read, rendered.** The graph a representation is of is the one the store has for the
+document (`coreGet`): negotiation chooses how it is sent, never what. -/
+theorem get_is_core_get {fs : FinStore} {x : Node} {chosen : Option V} {inm : IfNoneMatch VTag} {rep : Rep} {tag : VTag}
+    (h : getB E R F fs x chosen inm = .ok rep tag) :
+    coreGet fs.toStore x = some (fun t => t ∈ graphOf fs x) ∧ ∃ v, chosen = some v ∧ rep = R.render v (graphOf fs x) := by
+  obtain ⟨hx, v, hv, hr, _⟩ := get_ok E R F h
+  exact ⟨toStore_hasDoc hx, v, hv, hr⟩
+
 /-- A `304` is of a document that is there, in the selected variant, whose tag the request quoted. -/
 theorem get_not_modified {fs : FinStore} {x : Node} {chosen : Option V} {inm : IfNoneMatch VTag} {tag : VTag}
     (h : getB E R F fs x chosen inm = (.notModified tag : ReadAnswer Rep VTag)) :
@@ -145,40 +159,6 @@ theorem not_modified_means_same {fs₀ fs : FinStore} {x : Node} {chosen₀ chos
     simpa [IfNoneMatch.matches] using hm
   obtain ⟨htag, rfl⟩ := F.sound _ _ _ _ hmem
   rw [get_plain E R F hx, R.set v _ _ (E.sound x _ _ htag), htag]
-
-/-- What a cache that revalidates serves: it holds a representation, asks the server quoting its tag, and serves what
-it holds on a `304`, or what it is sent. -/
-def served (held : Rep) : ReadAnswer Rep VTag → Option Rep
-  | .ok rep _ => some rep
-  | .notModified _ => some held
-  | _ => Option.none
-
-/-- **A cache that revalidates serves what the server would.** Whatever the cache holds from an earlier read, and
-however the store has changed since: when a plain read now would send `rep`, the cache, asking with the tag it holds,
-serves `rep`. -/
-theorem revalidating_cache_is_transparent {fs₀ fs : FinStore} {x : Node} {chosen₀ chosen : Option V} {rep₀ rep : Rep}
-    {t₀ t : VTag} (h₀ : getB E R F fs₀ x chosen₀ .none = .ok rep₀ t₀)
-    (hnow : getB E R F fs x chosen .none = .ok rep t) :
-    served rep₀ (getB E R F fs x chosen (.tags [t₀])) = some rep := by
-  cases hc : getB E R F fs x chosen (.tags [t₀]) with
-  | ok rep' t' =>
-    have := conditional_get_is_plain E R F hc
-    rw [hnow] at this
-    cases this; rfl
-  | notModified t' =>
-    have := not_modified_means_same E R F h₀ hc
-    rw [hnow] at this
-    cases this; rfl
-  | notAcceptable =>
-    obtain ⟨hx, v, rfl, _⟩ := get_ok E R F hnow
-    simp [getB, hx] at hc
-    split at hc <;> cases hc
-  | notFound =>
-    obtain ⟨hx, _⟩ := get_ok E R F hnow
-    simp [getB, hx] at hc
-    cases chosen with
-    | none => cases hc
-    | some v => simp only at hc; split at hc <;> cases hc
 
 omit [DecidableEq VTag] in
 /-- **Two variants of one graph never share a tag**: a cache keyed by tag cannot hand one syntax for another. -/
