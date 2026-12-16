@@ -120,6 +120,9 @@ formal/auth/tracks-code.sh origin/develop
 | `Proxy.forwarded` | `ProxyRequestFilter.FORWARDED_REQUEST_HEADERS` |
 | `AuthError.code` | `InvalidWebIDPublicKeyExceptionMapper`, `WebIDDelegationExceptionMapper`, `WebIDLoadingExceptionMapper`, `InternalURLExceptionMapper`, `TokenExpiredExceptionMapper` |
 
+`ProxyRequestFilter` is deprecated, as the browser client reads documents on other origins itself: the deprecation
+adds a note, an annotation and a comment, and the credentials it sends for a caller stand as `Proxy.lean` has them.
+
 The filters live in `server/filter/request/` and `server/filter/request/auth/`, the mappers in `server/mapper/auth/`,
 `JWTVerifier` and `Sessions` in `server/util/`, `SessionFilter` in `server/filter/request/auth/` and `LoginBase` and the providers' `Login` in `resource/oauth2/`, all under
 `src/main/java/com/atomgraph/linkeddatahub/`.
