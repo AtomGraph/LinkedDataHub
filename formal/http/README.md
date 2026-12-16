@@ -34,6 +34,7 @@ formal/http/tracks-code.sh origin/develop
 | `LdhHttp/Write.lean` | The graph store's writes as a relation, and the invariants they keep |
 | `LdhHttp/Fin.lean` | A store as data, and the abstract store it denotes |
 | `LdhHttp/Answer.lean` | The graph store's answer as a program: every status and the store after it, and the proof that what goes through is a `Write` |
+| `LdhHttp/Core.lean` | The plain graph store under the platform (`PUT`, `POST`, `DELETE` of the Graph Store Protocol), and the platform as layers over it: its own triples, preconditions, versions |
 | `LdhHttp/ETag.lean` | Entity tags, the precondition they resolve to, and the proof that a write guarded by one loses no update |
 | `LdhHttp/Memento.lean` | The TimeGate's choice, the TimeMap, the commit queue and the version file |
 | `LdhHttp/IO.lean` | Reading dumps and a request into the model's terms, and printing an answer |
@@ -57,6 +58,13 @@ formal/http/tracks-code.sh origin/develop
   document allows (`405`), the URI (`308`, `400`), the write and type rules (`422`), the preconditions (`428` without
   one on an existing document, `412` on a stale one or on `If-None-Match: *`), existence (`404`), the parent and the
   children (`409`), and the rest of `PATCH`'s guards (`422`).
+- **The core and its layers (`Core.lean`):** under everything above is a plain graph store: a document is there or
+  not, `PUT` replaces its graph, `POST` adds to it, `DELETE` removes it. What the platform does beyond that is three
+  layers, each of which leaves the core as it is. Its own triples (`managed`: ownership, containment, the `dh:Item`
+  it gives a document that is not a container) are a rewrite of the request: a write of the platform is a plain write
+  of the graph the platform made of it. Preconditions only refuse: a request that goes through is that plain write,
+  or changes nothing. Versions are kept beside the store, which a reconcile never touches. So a client that knows the
+  Graph Store Protocol knows what the platform does with every triple it does not manage.
 - **Entity tags (`ETag.lean`):** a function of the document and its graph, the same for the same set of triples
   (`toSortedNTriples` sorts them) and, the one assumption, different for different graphs: the 128 bits of
   SHA-256 `EntityTags.entityTag` keeps being collision-free on the graphs that occur. `If-Match` holds when it quotes
@@ -120,12 +128,20 @@ Proven with no `sorry`, using only the axioms `propext`, `Quot.sound` and, throu
 | `answer_write` | A request that goes through is a `Write` of it from the store before to the store after, or changes nothing |
 | `answer_inv` | So the graph store keeps `Inv` and `Typed`, as every `Write` does |
 | `patch_untypes_described` | A PATCH that deletes only `rdf:type` statements of resources other than the document is accepted: only the document is held to being typed. The direction `answer_write` leaves out, since a refusal is never a write |
+| `write_is_core` | Every write of the platform is a plain Graph Store Protocol write of its document: the platform decides which graph, the store takes it as any other |
+| `post_is_core_post`, `patch_is_core_put`, `delete_is_core_delete` | A `POST` is a plain `POST` of the payload without ownership and containment, a `PATCH` a plain `PUT` of the graph after the update, a `DELETE` a plain `DELETE` |
+| `put_is_core_put`, `put_keeps_unmanaged` | A `PUT` is a plain `PUT` of a graph that has, of the triples the platform does not manage, exactly the payload'"'"'s |
+| `post_adds_unmanaged` | After a `POST`, a triple the platform does not manage is in the document exactly when it was there or the payload has it |
+| `put_then_post_keeps_both` | A document written by a `PUT` and then a `POST` holds, of the triples the platform does not manage, exactly those of the two payloads: what is sent in parts adds up to what would have been sent whole |
+| `answer_is_core_or_nothing` | Whatever precondition it carries, a request that goes through is a plain write of its document, or changes nothing: preconditions only refuse |
 | `no_lost_update` | A write guarded by `If-Match` with the tag of the graph a client read changes the store only if the document still holds that graph |
 | `concurrent_write_changes_nothing` | Once another write has changed the graph a client read, the client's write quoting its tag changes nothing |
 | `select_mem`, `select_none_iff` | The TimeGate's Memento is one of the document's; there is one exactly when the history is not empty |
 | `select_latest` | With no datetime, the most recent |
 | `select_closest` | No commit is closer to the datetime, and every more recent one is further from it |
 | `mem_revisions` | Each Memento is a revision of the one before it in the history, and of nothing else |
+| `versioning_leaves_the_store` | A write sets the document'"'"'s graph whatever is queued, recorded or failed, and a reconcile does not touch it: with versioning or without, the store holds the same |
+| `recorded_stays`, `recorded_mem_stays` | A version, once recorded, stays: whatever events follow, the versions recorded so far are the first of those recorded in the end, in the same order |
 | `drained_is_current` | Whatever writes and reconciles follow, whenever none is queued and the last one succeeded the newest version is the document's graph |
 | `timeGate_current` | A TimeGate that redirects a document written since versioning began redirects to its graph, never to an older version |
 | `lastMemento_current` | A read of a document written since versioning began that links a latest version links its graph, never an older version |
