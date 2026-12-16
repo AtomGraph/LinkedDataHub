@@ -113,8 +113,8 @@ from, so that branch cannot hold there. `context` has no such branch: it is the 
 upload's is `formal/uploads`' `upload_context`.
 
 Of `platform/namespace-ontology.trig.template` the model takes the owner's authorization alone. The template's other
-statements, such as the namespace ontology's own description (it no longer carries an `owl:versionInfo`), grant
-nothing, and a change to them leaves the model as it stands.
+statements, such as the namespace ontology's own description (it no longer carries an `owl:versionInfo`, and its imports take the
+deployment's extra ones, such as `aws:` when the AWS extension is on), grant nothing, and a change to them leaves the model as it stands.
 
 ## Results
 
