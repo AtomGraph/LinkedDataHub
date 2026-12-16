@@ -55,6 +55,12 @@ def target {A T : Type} (caller : Caller A T) (own : Bool) (m : Method) : Creds 
   else if delegated then { c with obo := caller.agent? }
   else c
 
+/-- The credentials of a hop that may reach a service the deployment declares for an extension (a Neptune cluster, say):
+none of the platform's on the declared endpoint itself, whose extension components authenticate the platform their own way;
+an ordinary `target` on any other hop, a redirect elsewhere included. -/
+def hop {A T : Type} (caller : Caller A T) (declared own : Bool) (m : Method) : Creds A T :=
+  if declared then anonymous else target caller own m
+
 /-- The method the next hop uses when the client follows a response with the given status, `none` when the response
 is the answer: `RedirectingClient.invoke`. A `303` is followed for any method and continues as `GET` (`HEAD` stays
 `HEAD`); `301`, `302`, `307` and `308` are followed for reads only. -/
@@ -84,6 +90,15 @@ def forwarded : List Header := [.ifMatch, .ifNoneMatch, .ifModifiedSince, .ifUnm
 /-- An anonymous caller is proxied anonymous, everywhere. -/
 theorem anon_anonymous {A T : Type} (own : Bool) (m : Method) : target (Caller.anon : Caller A T) own m = anonymous := by
   cases own <;> rfl
+
+/-- A declared service is sent none of the platform's credentials, whoever the caller and whatever the method: neither
+the certificate, nor `On-Behalf-Of`, nor the ID token. -/
+theorem declared_anonymous {A T : Type} (caller : Caller A T) (own : Bool) (m : Method) :
+    hop caller true own m = anonymous := rfl
+
+/-- Any other hop is the proxy's ordinary target. -/
+theorem undeclared_target {A T : Type} (caller : Caller A T) (own : Bool) (m : Method) :
+    hop caller false own m = target caller own m := rfl
 
 /-- A read of another origin goes out anonymous, whoever the caller: browsing does not announce the caller. -/
 theorem foreign_read_anonymous {A T : Type} (caller : Caller A T) {m : Method} (hm : m.isRead = true) :

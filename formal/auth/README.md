@@ -115,7 +115,7 @@ formal/auth/tracks-code.sh origin/develop
 | `callback`, `nonceOk` | `LoginBase.get`, `isNonce`; the nonce and its cookie in `AuthorizeBase.get` |
 | `login`, `agentByMbox` | `LoginBase.get`, `isKnownSubject`, `userAccountExists`, `findAgentByEmail`, `getAgentService`, `agentQuery` (`web.xml`); the claims `getUserInfo` gives it (`google/Login`, `orcid/Login`) |
 | `loginAgent`, `enrolment` | `LoginBase.get`: the agent it links, and the `acl:delegates` it writes for a new agent and adds to an existing one's; `SignUp.post` writes the same for an agent with a certificate |
-| `Proxy.target`, `Proxy.delegate` | the `targets` function of `ProxyRequestFilter.filter`; `GraphStoreClient.delegate`, `WebIDDelegationFilter`, `IDTokenDelegationFilter` |
+| `Proxy.target`, `Proxy.hop`, `Proxy.delegate` | the `targets` function of `ProxyRequestFilter.filter` (`hop` adds its declared-service branch); `GraphStoreClient.delegate`, `WebIDDelegationFilter`, `IDTokenDelegationFilter` |
 | `Proxy.follow`, `Proxy.methods` | `RedirectingClient.invoke` |
 | `Proxy.forwarded` | `ProxyRequestFilter.FORWARDED_REQUEST_HEADERS` |
 | `AuthError.code` | `InvalidWebIDPublicKeyExceptionMapper`, `WebIDDelegationExceptionMapper`, `WebIDLoadingExceptionMapper`, `InternalURLExceptionMapper`, `TokenExpiredExceptionMapper` |
