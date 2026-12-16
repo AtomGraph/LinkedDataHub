@@ -63,7 +63,8 @@ formal/http/tracks-code.sh origin/develop
   layers, each of which leaves the core as it is. Its own triples (`managed`: ownership, containment, the `dh:Item`
   it gives a document that is not a container) are a rewrite of the request: a write of the platform is a plain write
   of the graph the platform made of it. Preconditions only refuse: a request that goes through is that plain write,
-  or changes nothing. Versions are kept beside the store, which a reconcile never touches. So a client that knows the
+  or changes nothing. Versions are kept beside the store, which a reconcile never touches. A read (`coreGet`) gives
+  the graph the store has, so what a client reads after a write is what the write left. So a client that knows the
   Graph Store Protocol knows what the platform does with every triple it does not manage.
 - **Entity tags (`ETag.lean`):** a function of the document and its graph, the same for the same set of triples
   (`toSortedNTriples` sorts them) and, the one assumption, different for different graphs: the 128 bits of
@@ -134,8 +135,13 @@ Proven with no `sorry`, using only the axioms `propext`, `Quot.sound` and, throu
 | `post_adds_unmanaged` | After a `POST`, a triple the platform does not manage is in the document exactly when it was there or the payload has it |
 | `put_then_post_keeps_both` | A document written by a `PUT` and then a `POST` holds, of the triples the platform does not manage, exactly those of the two payloads: what is sent in parts adds up to what would have been sent whole |
 | `answer_is_core_or_nothing` | Whatever precondition it carries, a request that goes through is a plain write of its document, or changes nothing: preconditions only refuse |
+| `get_after_put`, `get_after_post`, `get_after_delete`, `get_elsewhere` | On the plain store a read gives what the last write of the document left: what was put, what was there with what was added, nothing after a delete; and a write of another document changes no read |
+| `get_after_platform_put`, `get_after_platform_delete` | Through the platform a read after a `PUT` gives the payload back for what the platform does not manage, and a read after a `DELETE` finds nothing |
+| `read_is_the_store`, `read_missing` | A `GET` that goes through changes nothing and reads the graph the store has; one of a document the store does not have is answered `404` |
 | `no_lost_update` | A write guarded by `If-Match` with the tag of the graph a client read changes the store only if the document still holds that graph |
 | `concurrent_write_changes_nothing` | Once another write has changed the graph a client read, the client's write quoting its tag changes nothing |
+| `read_tag_is_current` | The tag a read gave holds for as long as the document is as it was read |
+| `read_then_guarded_write` | A write quoting the tag a read gave changes the store only if the document still holds the graph that was read, whatever came between: the read and the guarded write are one step for the client |
 | `select_mem`, `select_none_iff` | The TimeGate's Memento is one of the document's; there is one exactly when the history is not empty |
 | `select_latest` | With no datetime, the most recent |
 | `select_closest` | No commit is closer to the datetime, and every more recent one is further from it |
