@@ -4,5 +4,7 @@ import LdhHttp.Fin
 import LdhHttp.Answer
 import LdhHttp.Core
 import LdhHttp.ETag
+import LdhHttp.Read
+import LdhHttp.Query
 import LdhHttp.Memento
 import LdhHttp.IO

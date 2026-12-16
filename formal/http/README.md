@@ -36,6 +36,8 @@ formal/http/tracks-code.sh origin/develop
 | `LdhHttp/Answer.lean` | The graph store's answer as a program: every status and the store after it, and the proof that what goes through is a `Write` |
 | `LdhHttp/Core.lean` | The plain graph store under the platform (`PUT`, `POST`, `DELETE` of the Graph Store Protocol), and the platform as layers over it: its own triples, preconditions, versions |
 | `LdhHttp/ETag.lean` | Entity tags, the precondition they resolve to, and the proof that a write guarded by one loses no update |
+| `LdhHttp/Read.lean` | Reading over HTTP: a document's representations, the tag of a variant, the conditional `GET`, and a cache that revalidates |
+| `LdhHttp/Query.lean` | The SPARQL endpoint: the dataset a query is asked of, what a write does to it, and that an answer comes from the documents its asker may read |
 | `LdhHttp/Memento.lean` | The TimeGate's choice, the TimeMap, the commit queue and the version file |
 | `LdhHttp/IO.lean` | Reading dumps and a request into the model's terms, and printing an answer |
 | `Main.lean` | `ldh-http`: the answer over a live instance's datasets, and the TimeGate's choice over a history |
@@ -71,6 +73,16 @@ formal/http/tracks-code.sh origin/develop
   SHA-256 `EntityTags.entityTag` keeps being collision-free on the graphs that occur. `If-Match` holds when it quotes
   the tag of the graph the store has. The negotiated variant the server folds into a tag is left out: the model takes
   one, as the replay negotiates N-Triples throughout.
+- **Reading (`Read.lean`):** a `GET` answers `404` for a document that is not there, `406` when no offered variant is
+  acceptable, and otherwise a representation of the graph in the variant negotiation selected, with the graph's tag
+  folded with the variant (`Response.getVariantEntityTag`): one graph in two syntaxes has two tags. Quoting a tag in
+  `If-None-Match` is answered `304` when the selected variant still has it (`Response.evaluatePreconditions`). Which
+  variant is selected is the server's choice from the request's `Accept` headers and is taken as given. The one
+  assumption beside `ETags.sound` is that the fold keeps tags apart.
+- **The SPARQL endpoint (`Query.lean`):** a dataspace's dataset is every document's graph, named by the document. The
+  endpoint answers a query as if the store held only the documents the asker may read, and takes no update (`405`):
+  writes go through the Graph Store Protocol. A query is taken by what it answers of a dataset; that the rewriting
+  `SPARQLEndpointImpl` does achieves the restriction is its contract, taken as given here.
 - **Memento (`Memento.lean`):** a document's history is the commits that touched its file, most recent first, as
   `GitHubClient.listCommits` lists them. The TimeGate selects the commit closest in time to `Accept-Datetime`, the
   more recent of two as close, and the most recent with none. The TimeMap lists the history, each Memento a
@@ -101,6 +113,8 @@ formal/http/tracks-code.sh origin/develop
 | `parentIri`, `doubleSlash`, `slashed` (`IO.lean`) | `IRIx.resolve("..")`; `put`'s redirect to a trailing slash and refusal of a double slash |
 | `ETags` | `EntityTags.entityTag`, over `toSortedNTriples` (`server/util/`) |
 | `Cond.resolve` | `evaluatePreconditions`' reading of `If-Match` and `If-None-Match: *` |
+| `getB`, `IfNoneMatch.matches`, `VariantTags.fold` | `com.atomgraph.core.model.impl.Response` (the Core library): `getResponseBuilder`, `evaluatePreconditions`' `If-None-Match` on `GET`, `getVariantEntityTag`; `selectVariant`'s choice is `chosen` |
+| `dataset`, `readableDataset`, `ask` | `SPARQLEndpointImpl.getResponseBuilder`: the readable graphs of a query, `ReadableGraphsTransform`; `updateNotAllowed` |
 | `Commit`, the history | `GitHubClient.CommitInfo` and `listCommits` (`client/`): the file's commits, most recent first |
 | `selectMemento`, `closer` | `GraphVersioningService.selectMemento`: `stream().min()` over the absolute distance |
 | `members`, `revisions` | `GraphVersioningService.toTimeMap`'s `prov:hadMember` and `prov:wasRevisionOf` |
@@ -131,7 +145,7 @@ Proven with no `sorry`, using only the axioms `propext`, `Quot.sound` and, throu
 | `patch_untypes_described` | A PATCH that deletes only `rdf:type` statements of resources other than the document is accepted: only the document is held to being typed. The direction `answer_write` leaves out, since a refusal is never a write |
 | `write_is_core` | Every write of the platform is a plain Graph Store Protocol write of its document: the platform decides which graph, the store takes it as any other |
 | `post_is_core_post`, `patch_is_core_put`, `delete_is_core_delete` | A `POST` is a plain `POST` of the payload without ownership and containment, a `PATCH` a plain `PUT` of the graph after the update, a `DELETE` a plain `DELETE` |
-| `put_is_core_put`, `put_keeps_unmanaged` | A `PUT` is a plain `PUT` of a graph that has, of the triples the platform does not manage, exactly the payload'"'"'s |
+| `put_is_core_put`, `put_keeps_unmanaged` | A `PUT` is a plain `PUT` of a graph that has, of the triples the platform does not manage, exactly the payload's |
 | `post_adds_unmanaged` | After a `POST`, a triple the platform does not manage is in the document exactly when it was there or the payload has it |
 | `put_then_post_keeps_both` | A document written by a `PUT` and then a `POST` holds, of the triples the platform does not manage, exactly those of the two payloads: what is sent in parts adds up to what would have been sent whole |
 | `answer_is_core_or_nothing` | Whatever precondition it carries, a request that goes through is a plain write of its document, or changes nothing: preconditions only refuse |
@@ -142,11 +156,19 @@ Proven with no `sorry`, using only the axioms `propext`, `Quot.sound` and, throu
 | `concurrent_write_changes_nothing` | Once another write has changed the graph a client read, the client's write quoting its tag changes nothing |
 | `read_tag_is_current` | The tag a read gave holds for as long as the document is as it was read |
 | `read_then_guarded_write` | A write quoting the tag a read gave changes the store only if the document still holds the graph that was read, whatever came between: the read and the guarded write are one step for the client |
+| `get_ok`, `conditional_get_is_plain` | A `200` carries the document's graph in the selected variant with that variant's tag; a conditional read differs from a plain one only in answering `304` |
+| `not_modified_means_same` | A `304` means the representation the client holds is the one it would be sent now: the graph is the one that was read and so is the variant, so a `304` never crosses from one syntax or language to another |
+| `revalidating_cache_is_transparent` | A cache that revalidates serves what the server would, whatever it holds and however the store has changed |
+| `variant_tags_differ`, `faithful_variants_agree` | Two variants of one graph never share a tag; two reads in variants that lose nothing are of the same graph |
+| `dataset_put`, `dataset_post`, `dataset_delete` | What the dataset holds after each plain write: the payload in the document and the rest as it was; what it had and the payload; the rest as it was |
+| `get_is_a_query` | A read of a document is the query for its graph |
+| `ask_reads_only_readable`, `ask_frame` | A query is answered from the documents its asker may read and no others: stores that agree on those give the same answer, and a write of any other document changes none |
+| `ask_monotone_post`, `ask_sees_put` | A query that only gains answers loses none to a `POST`; a query sees a `PUT` at once |
 | `select_mem`, `select_none_iff` | The TimeGate's Memento is one of the document's; there is one exactly when the history is not empty |
 | `select_latest` | With no datetime, the most recent |
 | `select_closest` | No commit is closer to the datetime, and every more recent one is further from it |
 | `mem_revisions` | Each Memento is a revision of the one before it in the history, and of nothing else |
-| `versioning_leaves_the_store` | A write sets the document'"'"'s graph whatever is queued, recorded or failed, and a reconcile does not touch it: with versioning or without, the store holds the same |
+| `versioning_leaves_the_store` | A write sets the document's graph whatever is queued, recorded or failed, and a reconcile does not touch it: with versioning or without, the store holds the same |
 | `recorded_stays`, `recorded_mem_stays` | A version, once recorded, stays: whatever events follow, the versions recorded so far are the first of those recorded in the end, in the same order |
 | `drained_is_current` | Whatever writes and reconciles follow, whenever none is queued and the last one succeeded the newest version is the document's graph |
 | `timeGate_current` | A TimeGate that redirects a document written since versioning began redirects to its graph, never to an older version |
@@ -194,8 +216,12 @@ The TimeGate is replayed twice:
 - **Concurrency:** writes are sequential. Under the locks, a `PUT` holds its parent's lock as well as its own and
   re-checks that the parent exists, and a `DELETE` checks for children; the model does not prove that
   serialisation.
-- **Other server work:** constraint validation, parsing, skolemization, dates, imports, uploads, content
-  negotiation, conditional `GET` and caching. Uploads have a model of their own, `formal/uploads`, built on this one:
+- **Other server work:** constraint validation, parsing, skolemization, dates, imports and uploads. Of reading:
+  `If-Modified-Since` and `If-Match` on a `GET`, weak tags, the per-agent and per-language folding of a rendered
+  page's tag, and `Cache-Control`, so how long a cache may serve without revalidating. Of the endpoint: a query's
+  text and evaluation, `SERVICE` (`formal/federation`), and the tag and caching of a result. Neither `Read.lean` nor
+  `Query.lean` is replayed against the server yet.
+  Uploads have a model of their own, `formal/uploads`, built on this one:
   staging, committing and recording a write's files (`stageFiles`, `commitFiles`) run beside its graph write, and
   change nothing this model's answer says. A write refused for its body, such as one with a malformed IRI or a
   missing title answered with `422`, changes nothing, and the model has no write for it. Nor are the bodies of
