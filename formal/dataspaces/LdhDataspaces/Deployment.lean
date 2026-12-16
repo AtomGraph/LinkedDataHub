@@ -20,7 +20,8 @@ structure Deployment where
   originOf : Str → Str
   /-- the dispatcher's own paths, which JAX-RS matches before the catch-all `{path: .*}`: `sparql`, `ns`,
   `ns/{slug}/`, `sign up`, `access`, `access/request`, `uploads/{sha1sum}`, `clear`, `context`, `settings`,
-  `.well-known/void` -/
+  `.well-known/void`, and the Solid-OIDC provider's `.well-known/openid-configuration`, `oidc/jwks`, `oidc/authorize`,
+  `oidc/token`, `oidc/session`, `oidc/client` -/
   reserved : Str → Bool
 
 /-- `Application.matchApp` (`getAppByOrigin`): the first dataspace whose origin is the request's. -/
