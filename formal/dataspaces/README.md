@@ -101,3 +101,7 @@ does is its own server's.
 | `matchApp` | `Application.matchApp`, `getAppByOrigin` |
 | `route` | `ApplicationFilter.filter` (the dataspace, then the mount), `Dispatcher` (its literal paths before `getSubResource`, which gives `Mount` or the document class) |
 | `step`, `.underMount` | `DocumentHierarchyGraphStoreImpl` (`existingModel == null && isUnderMountPoint(getURI())`, `409`); `Application.isUnderMountPoint` |
+
+`route` decides a request by its path. A `?uri=` naming another origin's document is answered before that by
+`ApplicationFilter`, with the app shell or `404` since the Linked Data proxy is removed, and the model leaves it out
+as it left the proxy out; the removal changes `Dispatcher` in a comment alone. `route` stands as it is.
