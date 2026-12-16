@@ -27,7 +27,6 @@ the commit `lake-manifest.json` pins; `lake build` fetches the book. No `sorry`.
 | `LdhPrinciples/State.lean` | B-2a to B-2c, Prop. 7.1, Prop. 7.5 | The store's datasets are a state model; a write is a delta; writes of different documents commute |
 | `LdhPrinciples/Anonymity.lean` | Prop. 9.1 | What the store holds is ground, and what skolemizing costs |
 | `LdhPrinciples/Forms.lean` | Prop. 7.2 | A form submission is a delta |
-| `LdhPrinciples/Generic.lean` | B.8 | A package's stylesheet over the platform's is generic relative to what the package declares |
 
 ## Results
 
@@ -41,17 +40,6 @@ the commit `lake-manifest.json` pins; `lake build` fetches the book. No `sorry`.
 | `stored_is_ground`, `stored_merge_is_union`, `stored_idem` | What the store holds has nothing anonymous in it, so stored graphs merge by union exactly and a graph merged with itself is itself | `ground_merge_is_union`, `ground_idem` |
 | `anonymous_twice_is_not_once` | A payload that names something it does not identify is not the same sent twice | `blank_idem_fails`; the store's side is `LdhHttp.blank_sent_twice_is_new` |
 | `form_post_is_a_delta`, `form_put_is_a_delta` | A submitted form is a delta: it adds the graph its fields spell, and replaces the document's triples when it is a `PUT` | Prop. 7.2 |
-| `layered_generic_rel` | The platform's stylesheet with a package's over it is generic relative to the names the package declares | `GenericRel` |
-| `undeclared_names_are_not_special` | A package cannot change how a term it did not declare is rendered | `treats_no_name_outside_W_specially`, the free theorem |
-
-## What is taken as given
-
-- **Of a package** (`Generic.lean`): that which facts it claims is decided by declared names alone, and that its
-  rules treat no other name specially. Precedence, which keeps a package's rules to the open modes, is the
-  platform's; that a rule matches by a term the package's ontology declares is a check on the package, where one is
-  made. The theorem says what follows when both hold.
-- **Of the stylesheets**: they are taken as functions of the facts they are given. Their text is not modelled here;
-  `formal/xslt` models what they put into a page from data someone else controls.
 
 ## What is not joined
 
@@ -59,5 +47,7 @@ the commit `lake-manifest.json` pins; `lake build` fetches the book. No `sorry`.
   which takes a query by what it answers.
 - The book's window of a request (B.5) and what a read or a cache depends on.
 - The book's canonical form (Prop. 6.1) and the representations of `LdhHttp/Read.lean`.
+- The book's genericity (B.8) and a package's stylesheet over the platform's. What makes a package's rules read
+  declared names only is the package contract, which is not in this branch; the joint belongs with it.
 - Arity, uniqueness and the independence of the conditions, which are about why the model is this one, and say
   nothing a platform that takes triples as given has to meet.
