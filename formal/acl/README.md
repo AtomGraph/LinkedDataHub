@@ -114,7 +114,9 @@ upload's is `formal/uploads`' `upload_context`.
 
 Of `platform/namespace-ontology.trig.template` the model takes the owner's authorization alone. The template's other
 statements, such as the namespace ontology's own description (it no longer carries an `owl:versionInfo`), grant
-nothing, and a change to them leaves the model as it stands.
+nothing, and a change to them leaves the model as it stands. The public authorization of the Solid-OIDC endpoints
+(`acl/authorizations/solid-oidc/`) grants access to the provider's resources (`oidc/`), which are not documents of the
+hierarchy the model decides, so adding it leaves the model as it stands too.
 
 ## Results
 
