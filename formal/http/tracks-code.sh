@@ -23,6 +23,8 @@ sources=(
   src/main/java/com/atomgraph/linkeddatahub/server/filter/response/VersioningFilter.java
   src/main/java/com/atomgraph/linkeddatahub/server/filter/response/ResponseHeadersFilter.java
   src/main/java/com/atomgraph/linkeddatahub/client/GitHubClient.java
+  src/main/java/com/atomgraph/linkeddatahub/server/model/impl/SPARQLEndpointImpl.java
+  src/main/java/com/atomgraph/linkeddatahub/server/util/Skolemizer.java
 )
 # web.xml is transcribed query by query: only these context params count
 queries=(childQuery)
