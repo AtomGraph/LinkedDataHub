@@ -350,6 +350,7 @@ public class Application extends ResourceConfig
     // kept. Reads are served from memory; a change is stored before it is published. A deployment
     // that moves its configuration into a triplestore swaps this for core's remote implementation
     private final ContextEndpointAccessor contextAccessor;
+    private final com.atomgraph.linkeddatahub.server.util.ClassStatistics classStatistics;
     private final URI frontendProxy;
     private final URI backendProxyAdmin;
     private final URI backendProxyEndUser;
@@ -814,6 +815,10 @@ public class Application extends ResourceConfig
                     resolve(servletConfig.getServletContext(), contextDatasetURI));
             }
             this.contextAccessor = new ContextEndpointAccessor(contextPersistence.load(), contextPersistence);
+
+            // the stores' instances per class: files outside the stores, on a volume. Without the folder no store has counts
+            String statisticsRoot = servletConfig.getServletContext().getInitParameter(LDHC.statisticsRoot.getURI());
+            this.classStatistics = new com.atomgraph.linkeddatahub.server.util.ClassStatistics(statisticsRoot != null ? java.nio.file.Path.of(URI.create(statisticsRoot)) : null);
 
             keyStore = KeyStore.getInstance("PKCS12");
             try (FileInputStream keyStoreInputStream = new FileInputStream(new java.io.File(new URI(clientKeyStoreURIString))))
@@ -2676,6 +2681,16 @@ public class Application extends ResourceConfig
             found.stream().map(provider -> provider.getClass().getName()).collect(Collectors.joining(", ")));
 
         return found.isEmpty() ? null : found.get(0);
+    }
+
+    /**
+     * Returns the stores' instances per class, kept in files outside the stores.
+     *
+     * @return class statistics
+     */
+    public com.atomgraph.linkeddatahub.server.util.ClassStatistics getClassStatistics()
+    {
+        return classStatistics;
     }
 
     /**

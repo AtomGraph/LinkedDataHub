@@ -1028,9 +1028,9 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
 
     /**
      * Applies what a write changed in its graph's type statements to the store's class statistics
-     * ({@link ClassStatistics}), which the drawer's class list ranks by. It runs after the write, in a request of its own:
-     * a failure leaves the document written and the counts off for its graph until the recount before the triplestore's
-     * next start, so it is logged rather than failing a write that went through.
+     * ({@link ClassStatistics}), which the drawer's class list ranks by and which are kept in a file outside the store.
+     * It runs after the write: a failure leaves the document written and the counts off for its graph until the recount
+     * before the triplestore's next start, so it is logged rather than failing a write that went through.
      *
      * @param countsBefore the graph's counts per class before the write
      * @param after the graph after the write, empty when it was deleted
@@ -1042,9 +1042,9 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
 
         try
         {
-            getSystem().getServiceContext(getService()).getUncachedSPARQLClient().update(ClassStatistics.update(delta), null);
+            getSystem().getClassStatistics().apply(ClassStatistics.key(getService().getSPARQLEndpoint().getURI()), delta);
         }
-        catch (RuntimeException ex)
+        catch (java.io.IOException | RuntimeException ex)
         {
             if (log.isWarnEnabled()) log.warn("Class statistics not updated after the write of <{}>: {}", getURI(), ex.getMessage());
         }

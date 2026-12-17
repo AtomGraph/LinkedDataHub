@@ -148,6 +148,9 @@ public class LDHC
     /** Settings overlay property: where settings written at runtime are persisted, outside the deployed application */
     public static final Property settingsOverlay = m_model.createObjectProperty( NS + "settingsOverlay" );
 
+    /** Statistics root property: the folder the stores' instances per class are kept under, a file per store */
+    public static final Property statisticsRoot = m_model.createObjectProperty( NS + "statisticsRoot" );
+
     /** Max connections per route property */
     public static final Property maxConnPerRoute = m_model.createDataProperty( NS + "maxConnPerRoute" );
     

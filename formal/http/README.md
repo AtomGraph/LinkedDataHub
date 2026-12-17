@@ -263,8 +263,8 @@ The TimeGate is replayed twice:
   payload as ground triples free of `dct:created` and `dct:modified`, and the replay sends only such payloads, valid
   against the ontology's constraints, with a single-operation `PATCH`.
 - **Class statistics:** after a `POST`, `PUT`, `PATCH` or `DELETE` has written, `updateClassStatistics` applies the
-  change in instances per class between the document's graph before and after to `<urn:linkeddatahub:statistics>`, in
-  a separate update. That graph is no document: no request of this model reads or writes it, and a failed update is
+  change in instances per class between the document's graph before and after to the store's statistics file, which
+  is kept outside the store. The store's graphs are documents only, as the model has them, and a failed update is
   logged without changing the answer, so the model's answers and graphs stand. The counts are tested on their own
   (`ClassStatisticsTest`, `tests/http/void/`).
 - **A `PATCH` of several operations:** `patch()` runs the request's operations in order, in one execution, and
