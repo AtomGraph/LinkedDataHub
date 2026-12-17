@@ -73,18 +73,20 @@ theorem step_sound {Agent : Type} {D : Deployment} {allow : Decide Agent} {refus
           · exact hs
           · split
             · exact hs
-            · rename_i hfree
-              intro j d hd m hm
-              by_cases hj : j = ds.id
-              · subst hj
-                dsimp only at hd; rw [setDocs_same] at hd
-                rcases List.mem_cons.mp hd with hd | hd
-                · subst hd
-                  simp only [List.any_eq_true, not_exists, not_and, Bool.not_eq_true] at hfree
-                  exact hfree m hm
-                · exact hs _ d hd m hm
-              · dsimp only at hd; rw [setDocs_other _ _ hj] at hd
-                exact hs j d hd m hm
+            · split
+              · exact hs
+              · rename_i hfree
+                intro j d hd m hm
+                by_cases hj : j = ds.id
+                · subst hj
+                  dsimp only at hd; rw [setDocs_same] at hd
+                  rcases List.mem_cons.mp hd with hd | hd
+                  · subst hd
+                    simp only [List.any_eq_true, not_exists, not_and, Bool.not_eq_true] at hfree
+                    exact hfree m hm
+                  · exact hs _ d hd m hm
+                · dsimp only at hd; rw [setDocs_other _ _ hj] at hd
+                  exact hs j d hd m hm
       · intro j d hd m hm
         by_cases hj : j = ds.id
         · subst hj
@@ -132,7 +134,9 @@ theorem step_isolated {Agent : Type} {D : Deployment} {allow : Decide Agent} {re
             · exact h rfl
             · split at h
               · exact h rfl
-              · exact h (setDocs_other _ _ hj)
+              · split at h
+                · exact h rfl
+                · exact h (setDocs_other _ _ hj)
         · exact h (setDocs_other _ _ hj)
         · exact h rfl
 
@@ -188,7 +192,9 @@ theorem forwarded_allowed {Agent : Type} {D : Deployment} {allow : Decide Agent}
         · cases h
         · split at h
           · cases h
-          · split at h <;> cases h
+          · split at h
+            · cases h
+            · split at h <;> cases h
       · cases h
       · cases h
 
