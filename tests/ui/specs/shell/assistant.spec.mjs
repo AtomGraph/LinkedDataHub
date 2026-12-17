@@ -5,8 +5,10 @@
 // many conversations as it has chat blocks, a conversation is there when the reader comes back, and
 // each chat block ends in its own composer. The create bar's Assistant button starts a new chat
 // block before the bar; nothing is written until its first question, which writes the chat and the
-// block that places it. Every turn is written when it ends, and the block draws its turns from the
-// store whenever it is rendered.
+// block that places it. Every turn is written when it ends - its question, its plan, who asked and
+// when, and the facts of its run, never its rows or its answer - and the block draws its turns from
+// the store whenever it is rendered, running nothing: a reader replays a turn's plan on a click, as
+// themselves. Turns stored before that, with their rows and answer, are drawn as they were.
 //
 // Most of what follows needs no model: a chat is seeded with the CLI, and the plan service is
 // answered by the spec where only the exchange matters - a reply that declines in words is a whole
@@ -37,15 +39,13 @@ test.beforeEach(async () => {
     scratch.authorization = null;
 });
 
-// The plan service keeps no conversations of its own unless a spec says so: its conversations and turns routes answer
-// 404, as a service without them does, and the page then writes the chat and its turns itself. A spec about a service
-// that keeps them routes the two again, which takes precedence over these
-const CONVERSATIONS = /\/webalgebra\/conversations$/;
+// The plan service writes no turns unless a spec says so: its turns route answers 404, as an older service without it
+// does, and the page then writes each turn itself - without its rows and its answer. A spec about a service that writes
+// them routes it again, which takes precedence over this
 const TURNS = /\/webalgebra\/turns$/;
 test.beforeEach(async ({ page, allowNoise }) => {
-    for (const route of [CONVERSATIONS, TURNS])
-        await page.route(route, route => route.fulfill({ status: 404, contentType: 'text/plain', body: 'Not Found' }));
-    allowNoise.push({ pattern: /^HTTP 404: .*\/webalgebra\/(conversations|turns)$/, reason: 'a plan service without conversations answers 404 to its routes' });
+    await page.route(TURNS, route => route.fulfill({ status: 404, contentType: 'text/plain', body: 'Not Found' }));
+    allowNoise.push({ pattern: /^HTTP 404: .*\/webalgebra\/turns$/, reason: 'a plan service without the turns route answers 404' });
     allowNoise.push({ pattern: /^console\.error: Failed to load resource: the server responded with a status of 404 /, reason: 'the browser logs that 404 too' });
 });
 
@@ -189,16 +189,18 @@ test('a stored chat draws its turns, continues with its own history, and stores 
     expect(requests[0].history[0].plan).toContain('SELECT');
     expect(requests[0].history[0].result).toContain('Seeded alpha');
 
-    // and the new turn is written to the chat as its second member
-    await expect.poll(() => stored(scratch.container), { timeout: 30_000 }).toContain(DECLINED);
-    await expect(cards(chat).last()).toHaveAttribute('data-turn', /#turn-/);
+    // and the new turn is written to the chat as its second member: the question, not the service's words
+    await expect(cards(chat).last()).toHaveAttribute('data-turn', /#turn-/, { timeout: 30_000 });
+    await expect.poll(() => stored(scratch.container), { timeout: 30_000 }).toContain('And how many are there?');
+    expect(await stored(scratch.container)).not.toContain(DECLINED);
 
     // leave the page and come back: the conversation is there, both turns, and it continues
     await goto(page, endUserBase);
     await page.goBack();
     const back = chatOf(page, chatUri);
     await expect(back.locator('.ldh-chat-turn')).toHaveText([SEEDED_QUESTION, 'And how many are there?'], { timeout: 30_000 });
-    await expect(cards(back).last().locator('.ldh-chat-answer')).toHaveText(DECLINED);
+    await expect(cards(back).first().locator('.ldh-chat-answer')).toHaveText(SEEDED_ANSWER);
+    await expect(cards(back).last().locator('.ldh-chat-answer')).toHaveCount(0);
     await expect(composer(back)).toBeEnabled();
 });
 
@@ -273,8 +275,11 @@ test('a plan that shows a grid draws its graph as cards with their images, also 
     await assertCards(cards(chatOf(page, chatUri)).last());
     await expect(cards(chatOf(page, chatUri)).last()).toHaveAttribute('data-turn', /#turn-/, { timeout: 30_000 });
 
-    // stored with its plan, the hint included, the turn draws the same grid again
+    // stored with its plan, the hint included, and without its graph: replayed, the turn draws the same grid again
+    await page.route(/\/webalgebra\/replays$/, route => route.fulfill({ status: 202, contentType: 'application/xml', body: `<wa:execution xmlns:wa="${WA}"><wa:id>grid</wa:id></wa:execution>` }));
     await page.reload();
+    await expect(cards(chatOf(page, chatUri)).last().locator('.ldh-chat-result-block')).toHaveCount(0, { timeout: 30_000 });
+    await cards(chatOf(page, chatUri)).last().locator('.ldh-chat-replay').click();
     await assertCards(cards(chatOf(page, chatUri)).last());
 });
 
@@ -309,7 +314,7 @@ test('a plan that shows a timeline draws each row as a span, the one still under
     await expect(canvas.locator('svg rect[stroke]')).not.toHaveCount(0);
 });
 
-test('an answer is XHTML: its list and links are drawn, anything else is not, and it is stored as canonical XML', { tag: '@owner' }, async ({ page }) => {
+test('an answer is XHTML: its list and links are drawn, anything else is not, and it is not stored', { tag: '@owner' }, async ({ page }) => {
     await requireAssistant();
     // the plan service answered by the spec: a SELECT that returned two customers, and an answer that lists them -
     // with what a model must not get into the page: a script, an attribute, an element outside the answer's, a
@@ -346,18 +351,9 @@ test('an answer is XHTML: its list and links are drawn, anything else is not, an
     await assertAnswer(cards(chatOf(page, chatUri)).last());
     await expect(cards(chatOf(page, chatUri)).last()).toHaveAttribute('data-turn', /#turn-/, { timeout: 30_000 });
 
-    // stored as an rdf:XMLLiteral holding the kept markup in exclusive canonical form: one namespace declaration,
-    // no attribute but a link's href, every end tag written
-    const canonical = `<div xmlns="${XHTML}"><p>The customers with the most orders:</p><ol>${items}<li>Also this</li></ol></div>`;
-    const ntriples = (await ldh(['get', '--accept', 'application/n-triples', scratch.container])).stdout;
-    const line = ntriples.split('\n').find(l => l.includes('<https://w3id.org/atomgraph/linkeddatahub#answer>'));
-    expect(line).toBeDefined();
-    expect(line).toContain('^^<http://www.w3.org/1999/02/22-rdf-syntax-ns#XMLLiteral>');
-    expect(JSON.parse(line.slice(line.indexOf('"'), line.lastIndexOf('"^^') + 1))).toBe(canonical);
-
-    // and drawn the same way from the store
-    await page.reload();
-    await assertAnswer(cards(chatOf(page, chatUri)).last());
+    // the turn is stored without it: the answer is the asker's, read off their own result
+    expect(await stored(scratch.container)).not.toContain('https://w3id.org/atomgraph/linkeddatahub#answer');
+    expect(await stored(scratch.container)).not.toContain('The customers with the most orders');
 });
 
 test('a question asked before the page has read its document waits for it, and the plan request carries the dataspace\'s ontology', { tag: '@owner' }, async ({ page }) => {
@@ -391,7 +387,7 @@ test('a question asked before the page has read its document waits for it, and t
     expect(requests[0].question).toBe('Which documents are here?');
 });
 
-test('a value the service did not find in the result is underlined and explained, stored with the answer, and the request names the execution', { tag: '@owner' }, async ({ page }) => {
+test('a value the service did not find in the result is underlined and explained, and the request names the execution', { tag: '@owner' }, async ({ page }) => {
     await requireAssistant();
     // the plan service answered by the spec: a SELECT that returned one row with 14, and an answer that says 15 - which
     // the service has marked, as it marks a number or a date it looked up in the result and did not find there
@@ -429,18 +425,11 @@ test('a value the service did not find in the result is underlined and explained
     expect(asked.execution).toBe('marked');
     expect(asked.rows).toEqual([{ customers: '14' }]);
 
-    // stored with its mark and without the card's line about it
-    const ntriples = (await ldh(['get', '--accept', 'application/n-triples', scratch.container])).stdout;
-    const line = ntriples.split('\n').find(l => l.includes('<https://w3id.org/atomgraph/linkeddatahub#answer>'));
-    expect(line).toBeDefined();
-    expect(JSON.parse(line.slice(line.indexOf('"'), line.lastIndexOf('"^^') + 1))).toBe(answer);
-
-    // and drawn the same way from the store, the line with it
-    await page.reload();
-    await assertAnswer(cards(chatOf(page, chatUri)).last());
+    // the answer, its mark included, is not stored
+    expect(await stored(scratch.container)).not.toContain('There are');
 });
 
-test('a plan that shows a map or a 3D graph draws its canvas, both on one page, and again from the store', { tag: '@owner' }, async ({ page }) => {
+test('a plan that shows a map or a 3D graph draws its canvas, both on one page, and again when replayed', { tag: '@owner' }, async ({ page }) => {
     await requireAssistant();
     // the plan service answered by the spec: two CONSTRUCTs, the first shown as a map, the second as a graph
     const AC = 'https://w3id.org/atomgraph/client#';
@@ -492,8 +481,15 @@ test('a plan that shows a map or a 3D graph draws its canvas, both on one page, 
     await assertCanvases();
     await expect(cards(chat()).last()).toHaveAttribute('data-turn', /#turn-/, { timeout: 30_000 });
 
-    // stored with their plans, the hints included, the turns draw both canvases again
+    // stored with their plans, the hints included, and without their graphs: replayed, the turns draw both canvases
+    // again. The two plans run the same operation, so the replay route answers them in the order they are replayed
+    let replayed = 0;
+    await page.route(/\/webalgebra\/replays$/, route => route.fulfill({ status: 202, contentType: 'application/xml', body: `<wa:execution xmlns:wa="${WA}"><wa:id>${plans[replayed++][0]}</wa:id></wa:execution>` }));
     await page.reload();
+    await expect(chat().locator('.ldh-chat-replay')).toHaveCount(2, { timeout: 30_000 });
+    await cards(chat()).first().locator('.ldh-chat-replay').click();
+    await expect(well('MapMode').locator('.map-canvas .ol-viewport')).toBeVisible({ timeout: 30_000 });
+    await cards(chat()).last().locator('.ldh-chat-replay').click();
     await assertCanvases();
 });
 
@@ -533,131 +529,202 @@ test('two chat blocks on one page are independent, and the first question writes
     await expect(page.locator('.ldh-chat > form.ldh-chat-composer')).toHaveCount(2);
 });
 
-// A plan service that keeps conversations, played by the spec: the first question's conversations request makes the
-// chat's own document - here a child of the scratch container, made with the CLI, where the service would make it in a
-// store only the asker reads - and answers with the chat and that document. Its turns route writes each turn there as
-// the service would, with who asked, and answers with the turn. What each route was sent is kept
-const SERVICE_ANSWER = 'One title.';
-async function keepConversations(page) {
-    const LDH = 'https://w3id.org/atomgraph/linkeddatahub#';
-    const service = { conversations: [], turns: [], chat: null, document: null };
-    await page.route(CONVERSATIONS, async route => {
-        service.conversations.push(route.request().postDataJSON());
-        service.document = (await ldh(['create', 'item', '--container', scratch.container, '--title', 'Private chat', '--slug', `private-${randomUUID().slice(0, 8)}`])).stdout;
-        service.chat = `${service.document}#chat`;
-        await ldh(['post', '--content-type', 'text/turtle', service.document], { stdin: `@prefix ldh: <${LDH}> .
-@prefix dct: <http://purl.org/dc/terms/> .
-<${service.chat}> a ldh:Chat ; dct:title "${service.conversations.at(-1).title}" .
-` });
-        await route.fulfill({ status: 201, contentType: 'application/xml', body: `<wa:conversation xmlns:wa="${WA}" chat="${service.chat}" document="${service.document}"/>` });
-    });
-    await page.route(TURNS, async route => {
-        const asked = route.request().postDataJSON();
-        service.turns.push(asked);
-        const turn = `${asked.document}#turn-${service.turns.length}`;
-        await ldh(['post', '--content-type', 'text/turtle', asked.document], { stdin: `@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
-@prefix ldh: <${LDH}> .
+// A turn as it is stored now: the question, the plan, who asked and when, and the facts of the run - how many rows, the
+// result's digest, how it went, the documents it wrote - and no rows and no answer. Seeded by one POST of the chat, the
+// object block that places it and its turn; `extra` is Turtle about the turn
+const LDH_NS = 'https://w3id.org/atomgraph/linkeddatahub#';
+const SELECT_PLAN = `<wa:plan xmlns:wa="${WA}"><wa:summary>Lists the titles</wa:summary><wa:operations><wa:operation name="SELECT"/></wa:operations><SELECT xmlns="${WA}"><endpoint>${endUserBase}sparql</endpoint><query>SELECT ?title WHERE { GRAPH ?g { ?s &lt;http://purl.org/dc/terms/title&gt; ?title } } LIMIT 2</query></SELECT></wa:plan>`;
+const TWO_TITLES = `<sparql xmlns="http://www.w3.org/2005/sparql-results#"><head><variable name="title"/></head><results><result><binding name="title"><literal>Replayed alpha</literal></binding></result><result><binding name="title"><literal>Replayed beta</literal></binding></result></results></sparql>`;
+async function seedFactsTurn(doc, { name = 'facts', plan = SELECT_PLAN, extra = '' } = {}) {
+    const chat = `${doc}#${name}-chat`;
+    const turn = `${doc}#${name}-turn-1`;
+    await ldh(['add', 'object-block', '--title', `${name} block`, '--uri', `#${name}-block`, '--value', chat, doc]);
+    await ldh(['post', '--content-type', 'text/turtle', doc], { stdin: `@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix ldh: <${LDH_NS}> .
 @prefix dct: <http://purl.org/dc/terms/> .
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
-<${asked.chat}> rdf:_${service.turns.length} <${turn}> .
-<${turn}> a ldh:ChatTurn ; ldh:question "${asked.question}" ; ldh:answer "${asked.message ?? SERVICE_ANSWER}" ; ldh:outcome "${asked.outcome ?? ''}" ;
-${asked.plan ? `    ldh:plan """${asked.plan}"""^^rdf:XMLLiteral ;\n` : ''}    dct:created "${new Date().toISOString()}"^^xsd:dateTime ; dct:creator <https://example.org/agents/asker#this> .
+<${chat}> a ldh:Chat ; dct:title "Facts chat" ; rdf:_1 <${turn}> .
+<${turn}> a ldh:ChatTurn ;
+    ldh:question "${SEEDED_QUESTION}" ;
+    ldh:plan """${plan}"""^^rdf:XMLLiteral ;
+    dct:created "2026-12-01T10:00:00Z"^^xsd:dateTime ;
+    dct:creator <https://example.org/agents/asker#this> ;
+    ${extra}
+    ldh:outcome "2 rows" .
+` });
+    return { chat, turn };
+}
+
+// every request the page sends to the plan service, by its path under /webalgebra
+function watchPlanService(page) {
+    const sent = [];
+    page.on('request', request => {
+        const path = new URL(request.url()).pathname;
+        if (path === '/webalgebra' || path.startsWith('/webalgebra/')) sent.push({ method: request.method(), path });
+    });
+    return sent;
+}
+
+test('a turn the page writes holds the question, the plan and the facts of the run, and no rows and no answer', { tag: '@owner' }, async ({ page }) => {
+    // a chat on the page, continued: its next turn is a SELECT that runs on arrival, and the plan service, answered by
+    // the spec, states the whole result's size and digest with it. Its turns route is the default 404, so the page
+    // writes the turn itself
+    const chatUri = await seedChat(scratch.container);
+    const plan = SELECT_PLAN.replace('Lists the titles', 'Lists two titles');
+    const execution = `<wa:execution xmlns:wa="${WA}" rows="2" digest="digest-of-two"><wa:id>facts</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="SELECT" depth="0" outcome="complete" elapsed="100"/></wa:steps><wa:result>${TWO_TITLES}</wa:result></wa:execution>`;
+    const turns = [];
+    await page.route(/\/webalgebra\/plans$/, route => route.fulfill({ status: 200, contentType: 'application/xml', body: plan }));
+    await page.route(/\/webalgebra$/, route => route.fulfill({ status: 202, contentType: 'application/xml', body: `<wa:execution xmlns:wa="${WA}"><wa:id>facts</wa:id></wa:execution>` }));
+    await page.route(/\/webalgebra\/facts\/result$/, route => route.fulfill({ status: 200, contentType: 'application/xml', body: execution }));
+    await page.route(/\/webalgebra\/answers$/, route => route.fulfill({ status: 200, contentType: 'application/xml', body: `<wa:answer xmlns:wa="${WA}"><div xmlns="${XHTML}"><p>Two titles, answered.</p></div></wa:answer>` }));
+    await page.route(TURNS, route => {
+        turns.push(route.request().postDataJSON());
+        return route.fulfill({ status: 404, contentType: 'text/plain', body: 'Not Found' });
+    });
+    await goto(page, inMode(scratch.container, CONTENT_MODE));
+    const chat = chatOf(page, chatUri);
+    await composer(chat).fill('Which two titles are there?');
+    await composer(chat).press('Enter');
+
+    // the asker sees the rows and the answer, as before
+    const card = cards(chat).last();
+    await expect(card.locator('.ldh-chat-answer')).toHaveText('Two titles, answered.', { timeout: 30_000 });
+    await expect(card.locator('.ldh-chat-result-block table')).toContainText('Replayed alpha');
+    await expect(card).toHaveAttribute('data-turn', /#turn-/, { timeout: 30_000 });
+
+    // the plan service was offered the turn first: the chat, the page, the question, the plan, the execution and how it went
+    expect(turns).toHaveLength(1);
+    expect(turns[0]).toMatchObject({ chat: chatUri, document: scratch.container, question: 'Which two titles are there?', execution: 'facts', outcome: '2 rows' });
+    expect(turns[0].plan).toContain('<wa:summary>Lists two titles</wa:summary>');
+    expect(Object.keys(turns[0]).sort()).toEqual(['chat', 'document', 'execution', 'outcome', 'plan', 'question']);
+
+    // and the page wrote what the service would have: the question, the plan, the facts; not the rows, not the answer
+    const turnUri = await card.getAttribute('data-turn');
+    const about = (await ldh(['get', '--accept', 'application/n-triples', scratch.container])).stdout.split('\n').filter(line => line.startsWith(`<${turnUri}> `));
+    const has = predicate => about.some(line => line.includes(`<${predicate}>`));
+    expect(has(`${LDH_NS}question`)).toBe(true);
+    expect(has(`${LDH_NS}plan`)).toBe(true);
+    expect(about.find(line => line.includes(`<${LDH_NS}resultCount>`))).toContain('"2"^^<http://www.w3.org/2001/XMLSchema#long>');
+    expect(about.find(line => line.includes(`<${LDH_NS}resultDigest>`))).toContain('"digest-of-two"');
+    expect(has('http://purl.org/dc/terms/created')).toBe(true);
+    expect(has(`${LDH_NS}answer`)).toBe(false);
+    expect(has(`${LDH_NS}execution`)).toBe(false);
+    expect(about.join('\n')).not.toContain('Replayed alpha');
+    expect(about.join('\n')).not.toContain('Two titles, answered.');
+});
+
+test('a turn the plan service writes is the service\'s write: the page writes none of it', { tag: '@owner' }, async ({ page }) => {
+    // the plan service, played by the spec, writes the turn into the page with the CLI, as it would on the asker's
+    // behalf, and answers with the turn
+    const chatUri = await seedChat(scratch.container);
+    const turns = [];
+    await declinePlans(page);
+    await page.route(TURNS, async route => {
+        const asked = route.request().postDataJSON();
+        turns.push(asked);
+        const turn = `${asked.document}#service-turn-${turns.length}`;
+        await ldh(['post', '--content-type', 'text/turtle', asked.document], { stdin: `@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix ldh: <${LDH_NS}> .
+<${asked.chat}> rdf:_2 <${turn}> .
+<${turn}> a ldh:ChatTurn ; ldh:question "${asked.question}" ; ldh:outcome "${asked.outcome}" .
 ` });
         await route.fulfill({ status: 201, contentType: 'application/xml', body: `<wa:turn xmlns:wa="${WA}" uri="${turn}"/>` });
     });
-    return service;
-}
-
-test('a chat the plan service keeps is placed in the page by its block alone', { tag: '@owner' }, async ({ page }) => {
-    await requireAssistant();
-    const service = await keepConversations(page);
-    await declinePlans(page);
-    await goto(page, inMode(scratch.container, CONTENT_MODE));
-    await button(page).click();
-    const minted = await ephemeral(page).locator('.ldh-chat').getAttribute('data-chat');
-    await composer(chatOf(page, minted)).fill('A question kept by the service');
-    await composer(chatOf(page, minted)).press('Enter');
-
-    // the service was asked for a conversation named by the question, and the block is now its chat, continued in its document
-    const chat = page.locator('.ldh-chat').filter({ has: page.locator('.ldh-chat-turn', { hasText: 'A question kept by the service' }) });
-    await expect(chat).toHaveAttribute('data-chat', /#chat$/, { timeout: 30_000 });
-    expect(service.conversations).toEqual([{ title: 'A question kept by the service' }]);
-    await expect(chat).toHaveAttribute('data-chat', service.chat);
-    await expect(chat).toHaveAttribute('data-doc', service.document);
-    const block = content(page).locator('> .ldh-block-row').filter({ has: chat });
-    await expect(block).toHaveAttribute('about', /#block-/);
-    await expect(block.locator('.block-row[typeof="https://w3id.org/atomgraph/linkeddatahub#Chat"]')).toHaveAttribute('about', service.chat);
-
-    // the page holds the object block pointing at the service's chat, and of the chat only what it is - no chat of its own
-    const ntriples = (await ldh(['get', '--accept', 'application/n-triples', scratch.container])).stdout;
-    const blockUri = await block.getAttribute('about');
-    expect(ntriples).toContain(`<${blockUri}> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://w3id.org/atomgraph/linkeddatahub#Object> .`);
-    expect(ntriples).toContain(`<${blockUri}> <http://www.w3.org/1999/02/22-rdf-syntax-ns#value> <${service.chat}> .`);
-    const aboutChat = ntriples.split('\n').filter(line => line.startsWith(`<${service.chat}> `));
-    expect(aboutChat).toEqual([`<${service.chat}> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://w3id.org/atomgraph/linkeddatahub#Chat> .`]);
-    expect(ntriples).not.toContain(minted);
-});
-
-test('a turn of a chat the plan service keeps is written by the service, not the page, and drawn from its document', { tag: '@owner' }, async ({ page }) => {
-    await requireAssistant();
-    const service = await keepConversations(page);
-    // the plan service answered by the spec: a SELECT that runs on arrival and returns one row, and its answer
-    const plan = `<wa:plan xmlns:wa="${WA}"><wa:summary>Lists one title.</wa:summary><wa:operations><wa:operation name="SELECT"/></wa:operations><SELECT xmlns="${WA}"><endpoint>${endUserBase}sparql</endpoint><query>SELECT ?title WHERE { ?s &lt;http://purl.org/dc/terms/title&gt; ?title } LIMIT 1</query></SELECT></wa:plan>`;
-    const execution = `<wa:execution xmlns:wa="${WA}"><wa:id>kept</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="SELECT" depth="0" outcome="complete" elapsed="100"/></wa:steps><wa:result><sparql xmlns="http://www.w3.org/2005/sparql-results#"><head><variable name="title"/></head><results><result><binding name="title"><literal>Kept title</literal></binding></result></results></sparql></wa:result></wa:execution>`;
-    await page.route(/\/webalgebra\/plans$/, route => route.fulfill({ status: 200, contentType: 'application/xml', body: plan }));
-    await page.route(/\/webalgebra$/, route => route.fulfill({ status: 202, contentType: 'application/xml', body: `<wa:execution xmlns:wa="${WA}"><wa:id>kept</wa:id></wa:execution>` }));
-    await page.route(/\/webalgebra\/kept\/result$/, route => route.fulfill({ status: 200, contentType: 'application/xml', body: execution }));
-    await page.route(/\/webalgebra\/answers$/, route => route.fulfill({ status: 200, contentType: 'application/xml', body: `<wa:answer xmlns:wa="${WA}"><div xmlns="${XHTML}"><p>${SERVICE_ANSWER}</p></div></wa:answer>` }));
-    // every RDF the page writes itself (queries are POSTed too, as SPARQL): the object block's, and no other
+    // every RDF the page writes itself (queries are POSTed too, as SPARQL)
     const writes = [];
     page.on('request', request => { if (['POST', 'PUT', 'PATCH'].includes(request.method()) && (request.headers()['content-type'] ?? '').startsWith('application/rdf+xml')) writes.push(request.url()); });
     await goto(page, inMode(scratch.container, CONTENT_MODE));
-    await button(page).click();
-    const minted = await ephemeral(page).locator('.ldh-chat').getAttribute('data-chat');
-    await composer(chatOf(page, minted)).fill('A question whose turn the service writes');
-    await composer(chatOf(page, minted)).press('Enter');
+    const chat = chatOf(page, chatUri);
+    await composer(chat).fill('A question whose turn the service writes');
+    await composer(chat).press('Enter');
 
-    // the card is the turn the service wrote
-    await expect.poll(() => service.turns.length, { timeout: 30_000 }).toBe(1);
-    const chat = chatOf(page, service.chat);
-    await expect(cards(chat).last()).toHaveAttribute('data-turn', `${service.document}#turn-1`, { timeout: 30_000 });
-    // it was told the chat, its document, the question, the plan as the card holds it, envelope and all, and the
-    // execution by its id - not the answer's words, which are the service's own
-    const sent = service.turns[0];
-    expect(sent).toMatchObject({ chat: service.chat, document: service.document, question: 'A question whose turn the service writes', execution: 'kept' });
-    expect(sent.message).toBeUndefined();
-    expect(sent.plan).toContain('<wa:summary>Lists one title.</wa:summary>');
-    expect(sent.plan).toContain('<wa:operation name="SELECT"/>');
-    expect(sent.plan).toContain('<SELECT xmlns=');
-    // the page wrote only the block that places the chat
-    expect(writes).toHaveLength(1);
-    expect(writes[0].split('?')[0]).toBe(scratch.container);
-    expect(await stored(scratch.container)).not.toContain('A question whose turn the service writes');
-
-    // drawn again, the turn comes from the service's document, who asked and all
-    await page.reload();
-    await expect(chatOf(page, service.chat).locator('.ldh-chat-turn')).toHaveText(['A question whose turn the service writes'], { timeout: 30_000 });
-    await expect(cards(chatOf(page, service.chat)).last().locator('.ldh-chat-answer')).toHaveText(SERVICE_ANSWER);
+    await expect(cards(chat).last()).toHaveAttribute('data-turn', `${scratch.container}#service-turn-1`, { timeout: 30_000 });
+    expect(turns).toHaveLength(1);
+    expect(turns[0]).toMatchObject({ chat: chatUri, document: scratch.container, question: 'A question whose turn the service writes', outcome: 'declined' });
+    expect(writes).toHaveLength(0);
 });
 
-test('a conversation whose document the reader may not read says it is private, in one line', { tag: '@owner' }, async ({ page, allowNoise }) => {
-    // a page that places a conversation the plan service keeps, as the first question leaves it: the object block, and
-    // of the chat only that it is one. The chat's document refuses every read, as it does anyone but the person who asked
-    const document = `${scratch.container}refused-chat/`;
-    const chatUri = `${document}#chat`;
-    await ldh(['add', 'object-block', '--title', 'refused placement', '--uri', '#refused-placement', '--value', chatUri, scratch.container]);
-    await ldh(['post', '--content-type', 'text/turtle', scratch.container], { stdin: `<${chatUri}> a <https://w3id.org/atomgraph/linkeddatahub#Chat> .\n` });
-    await page.route(url => url.href.includes(encodeURIComponent(document)) || url.href.split('?')[0] === document,
-        route => route.fulfill({ status: 403, contentType: 'text/plain', body: 'Forbidden' }));
-    allowNoise.push({ pattern: /^HTTP 403: .*refused-chat\/$/, reason: 'the conversation\'s document is refused on purpose' });
-    allowNoise.push({ pattern: /^console\.error: Failed to load resource: the server responded with a status of 403 /, reason: 'the browser logs that 403 too' });
-
+test('opening a page with a stored turn runs nothing: it shows the question, the plan and when it was asked, and offers Replay', { tag: '@owner' }, async ({ page }) => {
+    const { chat } = await seedFactsTurn(scratch.container, { extra: 'ldh:resultCount "2"^^xsd:long ; ldh:resultDigest "digest-of-two" ;' });
+    const sent = watchPlanService(page);
     await goto(page, inMode(scratch.container, CONTENT_MODE));
-    const placed = content(page).locator(`> .ldh-block-row[about="${scratch.container}#refused-placement"]`);
-    const line = placed.locator('.ac-alert.va-informative');
-    await expect(line).toHaveText(/This conversation is private to the person who asked\.|Esta conversación es privada/, { timeout: 30_000 });
-    await expect(line).toHaveCount(1);
-    await expect(placed.locator('.ldh-block-error, .ldh-chat-turn')).toHaveCount(0);
+
+    const card = cards(chatOf(page, chat)).first();
+    await expect(chatOf(page, chat).locator('.ldh-chat-turn')).toHaveText([SEEDED_QUESTION], { timeout: 30_000 });
+    await expect(card.locator('> p').first()).toHaveText('Lists the titles');
+    await expect(card.locator('.ldh-chat-asked time')).toHaveAttribute('datetime', '2026-12-01T10:00:00Z');
+    await expect(card.locator('details.ldh-chat-trace > summary')).toContainText(/1 /);
+    await expect(card.locator('.ldh-chat-replay')).toBeVisible();
+    // the asker's rows and answer are not there, because they were never stored
+    await expect(card.locator('.ldh-chat-result-block, .ldh-chat-answer')).toHaveCount(0);
+
+    // and nothing went to the plan service, a replay least of all
+    await page.waitForTimeout(1_500);
+    expect(sent).toEqual([]);
+});
+
+test('Replay runs the plan as the reader, draws their result, says when it differs from when it was asked, and writes the answer only when asked', { tag: '@owner' }, async ({ page }) => {
+    const { chat } = await seedFactsTurn(scratch.container, { extra: 'ldh:resultCount "12"^^xsd:long ; ldh:resultDigest "digest-when-asked" ;' });
+    const execution = `<wa:execution xmlns:wa="${WA}" rows="15" digest="digest-now"><wa:id>replayed</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="SELECT" depth="0" outcome="complete" elapsed="100"/></wa:steps><wa:result>${TWO_TITLES}</wa:result></wa:execution>`;
+    const replays = [], answers = [];
+    await page.route(/\/webalgebra\/replays$/, route => {
+        replays.push(route.request().postData());
+        return route.fulfill({ status: 202, contentType: 'application/xml', body: `<wa:execution xmlns:wa="${WA}"><wa:id>replayed</wa:id></wa:execution>` });
+    });
+    await page.route(/\/webalgebra\/replayed\/result$/, route => route.fulfill({ status: 200, contentType: 'application/xml', body: execution }));
+    await page.route(/\/webalgebra\/answers$/, route => {
+        answers.push(route.request().postDataJSON());
+        return route.fulfill({ status: 200, contentType: 'application/xml', body: `<wa:answer xmlns:wa="${WA}"><div xmlns="${XHTML}"><p>Two titles now.</p></div></wa:answer>` });
+    });
+    const sent = watchPlanService(page);
+    await goto(page, inMode(scratch.container, CONTENT_MODE));
+
+    const card = cards(chatOf(page, chat)).first();
+    await card.locator('.ldh-chat-replay').click();
+
+    // the plan went to the replay route, and the reader's own result is drawn
+    await expect(card.locator('.ldh-chat-result-block table')).toContainText('Replayed alpha', { timeout: 30_000 });
+    expect(replays).toHaveLength(1);
+    expect(replays[0]).toContain('SELECT');
+    await expect(card.locator('.ldh-chat-replay-changed')).toContainText(/12 rows when asked; 15 now|12 filas al preguntar; 15 ahora/);
+
+    // no answer until it is asked for, and nothing of the replay is stored
+    await expect(card.locator('.ldh-chat-answer')).toHaveCount(0);
+    expect(answers).toHaveLength(0);
+    await card.locator('.ldh-chat-write-answer').click();
+    await expect(card.locator('> .ldh-chat-answer')).toHaveText('Two titles now.', { timeout: 30_000 });
+    expect(answers).toHaveLength(1);
+    expect(answers[0].execution).toBe('replayed');
+    expect(sent.filter(({ path }) => path === '/webalgebra' || path === '/webalgebra/turns')).toEqual([]);
+    expect(await stored(scratch.container)).not.toContain('Two titles now.');
+});
+
+test('a replay whose result is the one stored says nothing about it', { tag: '@owner' }, async ({ page }) => {
+    const { chat } = await seedFactsTurn(scratch.container, { extra: 'ldh:resultCount "2"^^xsd:long ; ldh:resultDigest "digest-of-two" ;' });
+    const execution = `<wa:execution xmlns:wa="${WA}" rows="2" digest="digest-of-two"><wa:id>same</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="SELECT" depth="0" outcome="complete" elapsed="100"/></wa:steps><wa:result>${TWO_TITLES}</wa:result></wa:execution>`;
+    await page.route(/\/webalgebra\/replays$/, route => route.fulfill({ status: 202, contentType: 'application/xml', body: `<wa:execution xmlns:wa="${WA}"><wa:id>same</wa:id></wa:execution>` }));
+    await page.route(/\/webalgebra\/same\/result$/, route => route.fulfill({ status: 200, contentType: 'application/xml', body: execution }));
+    await goto(page, inMode(scratch.container, CONTENT_MODE));
+
+    const card = cards(chatOf(page, chat)).first();
+    await card.locator('.ldh-chat-replay').click();
+    await expect(card.locator('.ldh-chat-result-block table')).toContainText('Replayed beta', { timeout: 30_000 });
+    await expect(card.locator('.ldh-chat-write-answer')).toBeVisible();
+    await expect(card.locator('.ldh-chat-replay-changed')).toHaveCount(0);
+});
+
+test('a turn whose plan wrote is not offered Replay: it shows the documents it wrote', { tag: '@owner' }, async ({ page }) => {
+    const written = `${scratch.container}written-by-the-plan/`;
+    const plan = `<wa:plan xmlns:wa="${WA}"><wa:summary>Writes one document.</wa:summary><wa:operations><wa:operation name="PUT"/></wa:operations><PUT xmlns="${WA}"><url>${written}</url><graph/></PUT></wa:plan>`;
+    const { chat } = await seedFactsTurn(scratch.container, { plan, extra: `<http://www.w3.org/ns/prov#generated> <${written}> ;` });
+    const sent = watchPlanService(page);
+    await goto(page, inMode(scratch.container, CONTENT_MODE));
+
+    const card = cards(chatOf(page, chat)).first();
+    await expect(card.locator('.ldh-chat-docs a.iri')).toHaveAttribute('href', written, { timeout: 30_000 });
+    await expect(card.locator('.ldh-chat-replay')).toHaveCount(0);
+    await expect(card.locator('.ldh-chat-execute')).toHaveCount(0);
+    expect(sent).toEqual([]);
 });
 
 test('a reader who may not append sees the transcript and nothing to type into', async ({ page }, testInfo) => {
@@ -731,12 +798,13 @@ test('Execute runs the plan, reports what it wrote, and the stored turn comes ba
     expect(href.startsWith(scratch.container)).toBe(true);
 
     // once answered, the turn is stored and the page catches up with the write: the new child is listed, and the
-    // chat block, drawn again from the store, holds the turn with its answer and the document it wrote
+    // chat block, drawn again from the store, holds the turn with the document it wrote, and no Replay - it would
+    // write again
     await expect(page.locator(`.document-body a[href="${href}"]`).first()).toBeVisible({ timeout: 90_000 });
     const card = cards(chatOf(page, chatUri)).last();
     await expect(card).toHaveAttribute('data-turn', /#turn-/, { timeout: 30_000 });
-    await expect(card.locator('.ldh-chat-answer')).not.toBeEmpty();
     await expect(card.locator('.ldh-chat-docs a.iri')).toHaveAttribute('href', href);
+    await expect(card.locator('.ldh-chat-replay')).toHaveCount(0);
     await expect(card.locator('.ldh-chat-result-block')).toHaveCount(0);
     await expect(composer(chatOf(page, chatUri))).toBeEnabled();
 });
@@ -769,14 +837,15 @@ test('a plan that adds a block to the page being read reloads the page with the 
     await execute.click();
 
     // the page reloads with what the plan wrote: the same document, its breadcrumb included, the added block drawn
-    // and brought into view, and the chat with the turn and its answer
+    // and brought into view, and the chat with the turn and the document it wrote
     const added = page.locator(`.ldh-pane.is-active .content-body [about="${block}"]`).first();
     await expect(added).toBeVisible({ timeout: 30_000 });
     await expect(added).toBeInViewport();
     await expect(breadcrumb).toContainText('Assistant spec');
     const card = cards(chatOf(page, chatUri)).last();
     await expect(card).toHaveAttribute('data-turn', /#turn-/, { timeout: 30_000 });
-    await expect(card.locator('.ldh-chat-answer')).toHaveText('Added a block to this document.');
+    await expect(card.locator('.ldh-chat-docs a.iri')).toHaveAttribute('href', scratch.container);
+    await expect(card.locator('.ldh-chat-replay')).toHaveCount(0);
 });
 
 test('a write reported with ?url alone, as an executor that applies the writes after the plan reports it, is listed, not drawn as a result', { tag: '@owner' }, async ({ page }) => {
@@ -801,9 +870,10 @@ test('a write reported with ?url alone, as an executor that applies the writes a
     await expect(execute).toBeVisible();
     await execute.click();
 
+    // the turn, stored and drawn again once the page has caught up with the write, lists the document
     const card = cards(chatOf(page, chatUri)).last();
+    await expect(card).toHaveAttribute('data-turn', /#turn-/, { timeout: 30_000 });
     await expect(card.locator('.ldh-chat-docs a.iri')).toHaveAttribute('href', written, { timeout: 30_000 });
-    await expect(card.locator('.ldh-chat-answer')).toHaveText('Wrote one document.');
     await expect(card.locator('.ldh-chat-result-block'), 'the write report is not a result to show').toHaveCount(0);
 });
 
@@ -829,11 +899,12 @@ test('an upload reported with ?url and ?sha1 is listed, not drawn as a result', 
     await execute.click();
 
     const card = cards(chatOf(page, chatUri)).last();
-    await expect(card.locator('.ldh-chat-answer')).toHaveText('Uploaded one file.', { timeout: 30_000 });
+    await expect(card).toHaveAttribute('data-turn', /#turn-/, { timeout: 30_000 });
+    await expect(card.locator('.ldh-chat-docs a.iri')).toHaveAttribute('href', scratch.container, { timeout: 30_000 });
     await expect(card.locator('.ldh-chat-result-block'), 'the upload report is not a result to show').toHaveCount(0);
 });
 
-test('a question is answered in words, with its result as a block in the card, also after a reload', { tag: '@owner' }, async ({ page, allowNoise }) => {
+test('a question is answered in words, with its result as a block in the card, and after a reload offers Replay', { tag: '@owner' }, async ({ page, allowNoise }) => {
     await requireAssistant();
     test.setTimeout(300_000);
     for (const title of ['Answer alpha', 'Answer beta'])
@@ -850,9 +921,11 @@ test('a question is answered in words, with its result as a block in the card, a
     await expect(cards(chat).last().locator('.ldh-chat-result-block').first()).toBeVisible();
     await expect(cards(chat).last()).toHaveAttribute('data-turn', /#turn-/, { timeout: 30_000 });
 
-    // the same turn, drawn from the store
+    // the same turn, drawn from the store: its question and plan, and Replay, which draws the result again
     await page.reload();
     const card = cards(chatOf(page, chatUri)).last();
-    await expect(card.locator('.ldh-chat-answer')).not.toBeEmpty({ timeout: 30_000 });
-    await expect(card.locator('.ldh-chat-result-block .ldh-block-head .ttl').first()).not.toBeEmpty();
+    await expect(card.locator('.ldh-chat-replay')).toBeVisible({ timeout: 30_000 });
+    await expect(card.locator('.ldh-chat-answer, .ldh-chat-result-block')).toHaveCount(0);
+    await card.locator('.ldh-chat-replay').click();
+    await expect(card.locator('.ldh-chat-result-block .ldh-block-head .ttl').first()).not.toBeEmpty({ timeout: 180_000 });
 });

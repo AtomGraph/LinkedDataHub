@@ -164,7 +164,7 @@
     rdfs:domain :ChatTurn ;
     rdfs:range xsd:long ;
     rdfs:label "Result count" ;
-    rdfs:comment "How many rows (or resources) the execution's whole result held, of which ldh:execution keeps a capped snapshot" ;
+    rdfs:comment "How many rows (or resources) the execution's whole result held when the question was asked; a replay of the plan is compared with it" ;
     rdfs:isDefinedBy : .
 
 :resultDigest a owl:DatatypeProperty ;
