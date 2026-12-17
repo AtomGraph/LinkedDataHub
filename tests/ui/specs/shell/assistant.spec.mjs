@@ -37,6 +37,18 @@ test.beforeEach(async () => {
     scratch.authorization = null;
 });
 
+// The plan service keeps no conversations of its own unless a spec says so: its conversations and turns routes answer
+// 404, as a service without them does, and the page then writes the chat and its turns itself. A spec about a service
+// that keeps them routes the two again, which takes precedence over these
+const CONVERSATIONS = /\/webalgebra\/conversations$/;
+const TURNS = /\/webalgebra\/turns$/;
+test.beforeEach(async ({ page, allowNoise }) => {
+    for (const route of [CONVERSATIONS, TURNS])
+        await page.route(route, route => route.fulfill({ status: 404, contentType: 'text/plain', body: 'Not Found' }));
+    allowNoise.push({ pattern: /^HTTP 404: .*\/webalgebra\/(conversations|turns)$/, reason: 'a plan service without conversations answers 404 to its routes' });
+    allowNoise.push({ pattern: /^console\.error: Failed to load resource: the server responded with a status of 404 /, reason: 'the browser logs that 404 too' });
+});
+
 test.afterEach(async () => {
     for (const uri of scratch.written) await ldh(['delete', uri], { allowFailure: true });
     if (scratch.container) await ldh(['delete', scratch.container], { allowFailure: true });
@@ -519,6 +531,123 @@ test('two chat blocks on one page are independent, and the first question writes
     await expect(chatOf(page, chatUri).locator('.ldh-chat-turn')).toHaveText(['A question for the new chat'], { timeout: 30_000 });
     await expect(chatOf(page, seeded).locator('.ldh-chat-turn')).toHaveText([SEEDED_QUESTION]);
     await expect(page.locator('.ldh-chat > form.ldh-chat-composer')).toHaveCount(2);
+});
+
+// A plan service that keeps conversations, played by the spec: the first question's conversations request makes the
+// chat's own document - here a child of the scratch container, made with the CLI, where the service would make it in a
+// store only the asker reads - and answers with the chat and that document. Its turns route writes each turn there as
+// the service would, with who asked, and answers with the turn. What each route was sent is kept
+async function keepConversations(page) {
+    const LDH = 'https://w3id.org/atomgraph/linkeddatahub#';
+    const service = { conversations: [], turns: [], chat: null, document: null };
+    await page.route(CONVERSATIONS, async route => {
+        service.conversations.push(route.request().postDataJSON());
+        service.document = (await ldh(['create', 'item', '--container', scratch.container, '--title', 'Private chat', '--slug', `private-${randomUUID().slice(0, 8)}`])).stdout;
+        service.chat = `${service.document}#chat`;
+        await ldh(['post', '--content-type', 'text/turtle', service.document], { stdin: `@prefix ldh: <${LDH}> .
+@prefix dct: <http://purl.org/dc/terms/> .
+<${service.chat}> a ldh:Chat ; dct:title "${service.conversations.at(-1).title}" .
+` });
+        await route.fulfill({ status: 201, contentType: 'application/xml', body: `<wa:conversation xmlns:wa="${WA}" chat="${service.chat}" document="${service.document}"/>` });
+    });
+    await page.route(TURNS, async route => {
+        const asked = route.request().postDataJSON();
+        service.turns.push(asked);
+        const turn = `${asked.document}#turn-${service.turns.length}`;
+        await ldh(['post', '--content-type', 'text/turtle', asked.document], { stdin: `@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix ldh: <${LDH}> .
+@prefix dct: <http://purl.org/dc/terms/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+<${asked.chat}> rdf:_${service.turns.length} <${turn}> .
+<${turn}> a ldh:ChatTurn ; ldh:question "${asked.question}" ; ldh:answer "${asked.message ?? ''}" ; ldh:outcome "${asked.outcome ?? ''}" ;
+    dct:created "${new Date().toISOString()}"^^xsd:dateTime ; dct:creator <https://example.org/agents/asker#this> .
+` });
+        await route.fulfill({ status: 201, contentType: 'application/xml', body: `<wa:turn xmlns:wa="${WA}" uri="${turn}"/>` });
+    });
+    return service;
+}
+
+test('a chat the plan service keeps is placed in the page by its block alone', { tag: '@owner' }, async ({ page }) => {
+    await requireAssistant();
+    const service = await keepConversations(page);
+    await declinePlans(page);
+    await goto(page, inMode(scratch.container, CONTENT_MODE));
+    await button(page).click();
+    const minted = await ephemeral(page).locator('.ldh-chat').getAttribute('data-chat');
+    await composer(chatOf(page, minted)).fill('A question kept by the service');
+    await composer(chatOf(page, minted)).press('Enter');
+
+    // the service was asked for a conversation named by the question, and the block is now its chat, continued in its document
+    const chat = page.locator('.ldh-chat').filter({ has: page.locator('.ldh-chat-turn', { hasText: 'A question kept by the service' }) });
+    await expect(chat).toHaveAttribute('data-chat', /#chat$/, { timeout: 30_000 });
+    expect(service.conversations).toEqual([{ title: 'A question kept by the service' }]);
+    await expect(chat).toHaveAttribute('data-chat', service.chat);
+    await expect(chat).toHaveAttribute('data-doc', service.document);
+    const block = content(page).locator('> .ldh-block-row').filter({ has: chat });
+    await expect(block).toHaveAttribute('about', /#block-/);
+    await expect(block.locator('.block-row[typeof="https://w3id.org/atomgraph/linkeddatahub#Chat"]')).toHaveAttribute('about', service.chat);
+
+    // the page holds the object block pointing at the service's chat, and no chat of its own
+    const ntriples = (await ldh(['get', '--accept', 'application/n-triples', scratch.container])).stdout;
+    const blockUri = await block.getAttribute('about');
+    expect(ntriples).toContain(`<${blockUri}> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://w3id.org/atomgraph/linkeddatahub#Object> .`);
+    expect(ntriples).toContain(`<${blockUri}> <http://www.w3.org/1999/02/22-rdf-syntax-ns#value> <${service.chat}> .`);
+    expect(ntriples).not.toContain('<https://w3id.org/atomgraph/linkeddatahub#Chat>');
+    expect(ntriples).not.toContain(minted);
+});
+
+test('a turn of a chat the plan service keeps is written by the service, not the page, and drawn from its document', { tag: '@owner' }, async ({ page }) => {
+    await requireAssistant();
+    const service = await keepConversations(page);
+    await declinePlans(page);
+    // every RDF the page writes itself (queries are POSTed too, as SPARQL): the object block's, and no other
+    const writes = [];
+    page.on('request', request => { if (['POST', 'PUT', 'PATCH'].includes(request.method()) && (request.headers()['content-type'] ?? '').startsWith('application/rdf+xml')) writes.push(request.url()); });
+    await goto(page, inMode(scratch.container, CONTENT_MODE));
+    await button(page).click();
+    const minted = await ephemeral(page).locator('.ldh-chat').getAttribute('data-chat');
+    await composer(chatOf(page, minted)).fill('A question whose turn the service writes');
+    await composer(chatOf(page, minted)).press('Enter');
+
+    // the card is the turn the service wrote
+    await expect.poll(() => service.turns.length, { timeout: 30_000 }).toBe(1);
+    const chat = chatOf(page, service.chat);
+    await expect(cards(chat).last()).toHaveAttribute('data-turn', `${service.document}#turn-1`, { timeout: 30_000 });
+    // it was told the chat, its document, the question and, no plan having run, the words the turn ended in
+    expect(service.turns[0]).toEqual({ chat: service.chat, document: service.document, question: 'A question whose turn the service writes', outcome: 'declined', message: DECLINED });
+    // the page wrote only the block that places the chat
+    expect(writes).toHaveLength(1);
+    expect(writes[0].split('?')[0]).toBe(scratch.container);
+    expect(await stored(scratch.container)).not.toContain('A question whose turn the service writes');
+
+    // drawn again, the turn comes from the service's document, who asked and all
+    await page.reload();
+    await expect(chatOf(page, service.chat).locator('.ldh-chat-turn')).toHaveText(['A question whose turn the service writes'], { timeout: 30_000 });
+    await expect(cards(chatOf(page, service.chat)).last().locator('.ldh-chat-answer')).toHaveText(DECLINED);
+});
+
+test('a conversation whose document the reader may not read says it is private, in one line', { tag: '@owner' }, async ({ page, allowNoise }) => {
+    // the chat in a document of its own, placed in the page by an object block. The block reads the chat and draws it
+    // as one; the conversation's own read of its document - the one that brings its turns - is refused, as the
+    // document of a conversation the plan service keeps is for anyone but the person who asked
+    const document = (await ldh(['create', 'item', '--container', scratch.container, '--title', 'Refused chat', '--slug', 'refused-chat'])).stdout;
+    const chatUri = await seedChat(document, 'refused');
+    await ldh(['add', 'object-block', '--title', 'refused placement', '--uri', '#refused-placement', '--value', chatUri, scratch.container]);
+    await page.route(url => url.href.includes(encodeURIComponent(document)) || url.href.split('?')[0] === document, async route => {
+        const request = route.request();
+        if (request.method() === 'GET' && request.headers()['cache-control'] === 'no-cache')
+            return route.fulfill({ status: 403, contentType: 'text/plain', body: 'Forbidden' });
+        return route.continue();
+    });
+    allowNoise.push({ pattern: /^HTTP 403: .*refused-chat\/$/, reason: 'the conversation\'s document is refused on purpose' });
+    allowNoise.push({ pattern: /^console\.error: Failed to load resource: the server responded with a status of 403 /, reason: 'the browser logs that 403 too' });
+
+    await goto(page, inMode(scratch.container, CONTENT_MODE));
+    const placed = content(page).locator(`> .ldh-block-row[about="${scratch.container}#refused-placement"]`);
+    const line = placed.locator('.ac-alert.va-informative');
+    await expect(line).toHaveText(/This conversation is private to the person who asked\.|Esta conversación es privada/, { timeout: 30_000 });
+    await expect(line).toHaveCount(1);
+    await expect(placed.locator('.ldh-block-error, .ldh-chat-turn')).toHaveCount(0);
 });
 
 test('a reader who may not append sees the transcript and nothing to type into', async ({ page }, testInfo) => {

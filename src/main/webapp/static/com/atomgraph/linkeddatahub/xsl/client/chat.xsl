@@ -48,6 +48,10 @@ exclude-result-prefixes="#all"
          answer has landed, or could not), with its plan, what the execution reported - the result capped - and how
          it went, so a block rendered again draws every turn from the store (the ldh:Chat RowHook below).
 
+         A plan service may keep conversations itself: then the chat and its turns are in a document the service made
+         for the reader who asked, which others may not read, and the page holds only the block that places the chat
+         (ldh:chat-create, ldh:chat-store-turn). A service that does not answers 404, and the page keeps them as above.
+
          Within a block, a conversation is a sequence of cards, one per question, each holding its plan under its own
          id in LinkedDataHub.chat so that a card's Execute runs that card's plan and no other. -->
 
@@ -205,6 +209,22 @@ exclude-result-prefixes="#all"
                 <xsl:for-each select="$turns">
                     <xsl:variable name="position" select="position()" as="xs:integer"/>
                     <xsl:sequence select="ldh:chat-restore-turn(id($card-ids[$position], ixsl:page()), .)"/>
+                </xsl:for-each>
+            </xsl:when>
+            <!-- a conversation the plan service keeps for the reader who asked is theirs to read: for anyone else its
+                 document answers 403, which is no failure of the block, and is said in one line -->
+            <xsl:when test="$response?status = 403">
+                <xsl:for-each select="$container">
+                    <xsl:result-document href="?." method="ixsl:replace-content">
+                        <xsl:apply-templates select="." mode="ac:InlineAlert">
+                            <xsl:with-param name="variant" select="'va-informative'"/>
+                            <xsl:with-param name="text" as="item()*">
+                                <xsl:value-of>
+                                    <xsl:apply-templates select="key('resources', 'chat-private', ldh:translations())" mode="ac:label"/>
+                                </xsl:value-of>
+                            </xsl:with-param>
+                        </xsl:apply-templates>
+                    </xsl:result-document>
                 </xsl:for-each>
             </xsl:when>
             <xsl:otherwise>
@@ -464,17 +484,27 @@ exclude-result-prefixes="#all"
         </xsl:for-each>
     </xsl:template>
 
-    <!-- The first question makes the chat the document's: one write adds the chat, the object block that places it, and
-         the block as the document's next rdf:_N - read from the document as stored, which is also where the write's
-         validator comes from. The block is then an ordinary member of the document, and the question goes on -->
+    <!-- The first question makes the chat the document's. The plan service is asked first for a conversation of its own:
+         a chat in a document the service makes for the reader, in a store only its owner can read, so that what the
+         reader's questions return is not shown to everyone who reads the page. A service with such a store answers 201
+         with the chat and its document; then the page gets only the object block that places the chat, as its next
+         rdf:_N. A service without one answers 404 (and one that cannot be reached is taken for one without): the chat
+         is then the page's own, and one write adds the chat, the object block and the block as the next rdf:_N. Either
+         write is read from the document as stored, which is also where its validator comes from. The block is then an
+         ordinary member of the document, and the question goes on -->
     <xsl:function name="ldh:chat-create" as="item()*" ixsl:updating="yes">
         <xsl:param name="context" as="map(*)"/>
         <xsl:variable name="doc-uri" select="$context('doc-uri')" as="xs:anyURI"/>
-        <xsl:variable name="request" select="map{ 'method': 'GET', 'href': ldh:href($doc-uri, map{}), 'headers': map{ 'Accept': 'application/rdf+xml', 'Cache-Control': 'no-cache' } }" as="map(*)"/>
+        <xsl:variable name="conversation-request" select="map{ 'method': 'POST', 'href': ldh:chat-href('webalgebra/conversations'), 'media-type': 'application/json', 'body': serialize(map{ 'title': ldh:chat-title($context('question')) }, map{ 'method': 'json' }), 'headers': map{ 'Accept': 'application/xml' } }" as="map(*)"/>
+        <xsl:variable name="doc-request" select="map{ 'method': 'GET', 'href': ldh:href($doc-uri, map{}), 'headers': map{ 'Accept': 'application/rdf+xml', 'Cache-Control': 'no-cache' } }" as="map(*)"/>
+        <xsl:variable name="context" select="map:merge(($context, map{ 'conversation-request': $conversation-request, 'doc-request': $doc-request }), map{ 'duplicates': 'use-last' })" as="map(*)"/>
 
         <xsl:sequence select="
-            ixsl:http-request($request) =>
-                ixsl:then(ldh:rethread-response($context, ?, 'doc-response')) =>
+            ldh:http-request-threaded($context, 'conversation-request', 'conversation-response') =>
+                ixsl:then(ldh:handle-response(?, 'conversation-response')) =>
+                ixsl:catch(ldh:chat-no-conversation($context, ?)) =>
+                ixsl:then(ldh:chat-conversation#1) =>
+                ixsl:then(ldh:http-request-threaded(?, 'doc-request', 'doc-response')) =>
                 ixsl:then(ldh:handle-response(?, 'doc-response')) =>
                 ixsl:then(ldh:chat-create-request#1) =>
                 ixsl:then(ldh:http-request-threaded(?, 'write-request', 'write-response')) =>
@@ -482,12 +512,43 @@ exclude-result-prefixes="#all"
         "/>
     </xsl:function>
 
+    <!-- the conversations route could not be reached: the chat is the page's, as with a service that has no such route -->
+    <xsl:function name="ldh:chat-no-conversation" as="map(*)">
+        <xsl:param name="context" as="map(*)"/>
+        <xsl:param name="error" as="item()*"/>
+
+        <xsl:sequence select="$context"/>
+    </xsl:function>
+
+    <!-- the service's answer: 201 names the chat it made and the chat's document, 404 says it makes none (or has no such
+         route) and the chat is the page's; anything else is a failure, reported in the card - the chat is not put in the
+         page instead, where everyone would read what was meant to be the reader's -->
+    <xsl:function name="ldh:chat-conversation" as="map(*)">
+        <xsl:param name="context" as="map(*)"/>
+        <xsl:variable name="response" select="$context('conversation-response')" as="map(*)?"/>
+        <xsl:variable name="conversation" select="if ($response?body instance of document-node()) then $response?body/wa:conversation[@chat][@document] else ()" as="element()?"/>
+
+        <xsl:choose>
+            <xsl:when test="empty($response) or $response?status = 404">
+                <xsl:sequence select="$context"/>
+            </xsl:when>
+            <xsl:when test="$response?status = 201 and exists($conversation)">
+                <xsl:sequence select="map:put($context, 'conversation', map{ 'chat': xs:anyURI($conversation/@chat), 'document': xs:anyURI($conversation/@document) })"/>
+            </xsl:when>
+            <xsl:otherwise>
+                <xsl:sequence select="ldh:response-error($response)"/>
+            </xsl:otherwise>
+        </xsl:choose>
+    </xsl:function>
+
     <xsl:function name="ldh:chat-create-request" as="map(*)">
         <xsl:param name="context" as="map(*)"/>
         <xsl:variable name="response" select="$context('doc-response')" as="map(*)"/>
         <xsl:variable name="doc-uri" select="$context('doc-uri')" as="xs:anyURI"/>
         <xsl:variable name="chat" select="$context('chat')" as="element()"/>
-        <xsl:variable name="chat-uri" select="xs:anyURI($chat/@data-chat)" as="xs:anyURI"/>
+        <xsl:variable name="conversation" select="$context('conversation')" as="map(*)?"/>
+        <!-- the service's chat when it made one, otherwise the one minted with the block -->
+        <xsl:variable name="chat-uri" select="($conversation?chat, xs:anyURI($chat/@data-chat))[1]" as="xs:anyURI"/>
         <xsl:variable name="block-uri" select="xs:anyURI($chat/@data-block)" as="xs:anyURI"/>
 
         <xsl:if test="not($response?status = 200 and $response?media-type = 'application/rdf+xml')">
@@ -506,13 +567,17 @@ exclude-result-prefixes="#all"
                         <rdf:type rdf:resource="&ldh;Object"/>
                         <rdf:value rdf:resource="{$chat-uri}"/>
                     </rdf:Description>
-                    <rdf:Description rdf:about="{$chat-uri}">
-                        <rdf:type rdf:resource="&ldh;Chat"/>
-                        <!-- the conversation is named by what started it -->
-                        <dct:title>
-                            <xsl:value-of select="ldh:chat-title($context('question'))"/>
-                        </dct:title>
-                    </rdf:Description>
+                    <!-- a chat of the service's is described in its own document, which the service wrote; the page only
+                         places it -->
+                    <xsl:if test="empty($conversation)">
+                        <rdf:Description rdf:about="{$chat-uri}">
+                            <rdf:type rdf:resource="&ldh;Chat"/>
+                            <!-- the conversation is named by what started it -->
+                            <dct:title>
+                                <xsl:value-of select="ldh:chat-title($context('question'))"/>
+                            </dct:title>
+                        </rdf:Description>
+                    </xsl:if>
                 </rdf:RDF>
             </xsl:document>
         </xsl:variable>
@@ -532,6 +597,8 @@ exclude-result-prefixes="#all"
         <xsl:param name="context" as="map(*)"/>
         <xsl:variable name="response" select="$context('write-response')" as="map(*)"/>
         <xsl:variable name="chat" select="$context('chat')" as="element()"/>
+        <xsl:variable name="conversation" select="$context('conversation')" as="map(*)?"/>
+        <xsl:variable name="chat-uri" select="($conversation?chat, xs:anyURI($chat/@data-chat))[1]" as="xs:anyURI"/>
 
         <xsl:choose>
             <xsl:when test="$response?status = (200, 201, 204)">
@@ -543,12 +610,17 @@ exclude-result-prefixes="#all"
                         <xsl:sequence select="ixsl:call(., 'remove', [])[current-date() lt xs:date('2000-01-01')]"/>
                     </xsl:for-each>
                     <xsl:for-each select=".//div[contains-token(@class, 'block-row')][@typeof = '&ldh;Chat']">
-                        <ixsl:set-attribute name="about" select="$chat/@data-chat"/>
+                        <ixsl:set-attribute name="about" select="$chat-uri"/>
                     </xsl:for-each>
                 </xsl:for-each>
                 <xsl:for-each select="$chat">
                     <ixsl:remove-attribute name="data-ephemeral"/>
                     <ixsl:remove-attribute name="data-block"/>
+                    <!-- a chat of the service's is continued where the service keeps it: its turns go to its document -->
+                    <xsl:if test="exists($conversation)">
+                        <ixsl:set-attribute name="data-chat" select="$conversation?chat"/>
+                        <ixsl:set-attribute name="data-doc" select="$conversation?document"/>
+                    </xsl:if>
                 </xsl:for-each>
 
                 <xsl:sequence select="ldh:chat-plan($context)"/>
@@ -564,7 +636,11 @@ exclude-result-prefixes="#all"
     <!-- A turn is written when it has ended - its answer landed, or could not - as a resource of the chat's document and
          the chat's next rdf:_N: the question, the answer, the plan, what the execution reported with its result capped,
          and how it went. Then the page catches up with what the plan wrote, which renders the block again from the store,
-         so the turn has to be there first. A turn that cannot be written says so in its card and stays where it is -->
+         so the turn has to be there first. A turn that cannot be written says so in its card and stays where it is.
+         The plan service is asked to write it first: for a chat of its own (ldh:chat-create) it writes the turn itself,
+         with its own answer, the plan and the execution it holds, and who asked, and answers 201 with the turn. For a
+         chat that is not one of its conversations, or from a service without the route, it answers 404, and the page
+         writes the turn as it always has -->
     <xsl:function name="ldh:chat-store-turn" as="item()*" ixsl:updating="yes">
         <xsl:param name="card" as="element()"/>
         <xsl:variable name="chat" select="ldh:chat-of($card)" as="element()?"/>
@@ -572,16 +648,54 @@ exclude-result-prefixes="#all"
         <xsl:if test="exists($chat) and not($chat/@data-ephemeral) and not($card/@data-turn)">
             <xsl:variable name="doc-uri" select="xs:anyURI($chat/@data-doc)" as="xs:anyURI"/>
             <xsl:variable name="request" select="map{ 'method': 'GET', 'href': ldh:href($doc-uri, map{}), 'headers': map{ 'Accept': 'application/rdf+xml', 'Cache-Control': 'no-cache' } }" as="map(*)"/>
-            <xsl:variable name="context" select="map{ 'doc-request': $request, 'doc-uri': $doc-uri, 'chat': $chat, 'card': $card, 'form': ldh:chat-form($chat) }" as="map(*)"/>
+            <xsl:variable name="execution" select="if (ixsl:contains(ixsl:get(ixsl:window(), 'LinkedDataHub.chatExecutions'), string($card/@id))) then ixsl:get(ixsl:get(ixsl:window(), 'LinkedDataHub.chatExecutions'), string($card/@id)) else ()" as="element()?"/>
+            <xsl:variable name="answer" select="$card/*[contains-token(@class, 'ldh-chat-answer')][1]" as="element()?"/>
+            <!-- the execution by its id, which the service still holds; when none ran, the answer's words are the
+                 service's own (a plan declined) and go as text -->
+            <xsl:variable name="turn" as="map(*)" select="map:merge((
+              map{ 'chat': string($chat/@data-chat), 'document': string($doc-uri), 'question': string($card/@data-question) },
+              for $id in $execution/wa:id[normalize-space()] return map{ 'execution': string($id) },
+              for $outcome in $card/@data-outcome[normalize-space()] return map{ 'outcome': string($outcome) },
+              if (empty($execution) and normalize-space($answer)) then map{ 'message': normalize-space($answer) } else map{}
+            ))"/>
+            <xsl:variable name="turn-request" select="map{ 'method': 'POST', 'href': ldh:chat-href('webalgebra/turns'), 'media-type': 'application/json', 'body': serialize($turn, map{ 'method': 'json' }), 'headers': map{ 'Accept': 'application/xml' } }" as="map(*)"/>
+            <xsl:variable name="context" select="map{ 'turn-request': $turn-request, 'doc-request': $request, 'doc-uri': $doc-uri, 'chat': $chat, 'card': $card, 'form': ldh:chat-form($chat) }" as="map(*)"/>
 
             <ixsl:promise select="
-              ldh:http-request-threaded($context, 'doc-request', 'doc-response')
-                => ixsl:then(ldh:handle-response(?, 'doc-response'))
-                => ixsl:then(ldh:chat-turn-request#1)
-                => ixsl:then(ldh:http-request-threaded(?, 'write-request', 'write-response'))
-                => ixsl:then(ldh:chat-turn-stored#1)
+              ldh:http-request-threaded($context, 'turn-request', 'turn-response')
+                => ixsl:then(ldh:handle-response(?, 'turn-response'))
+                => ixsl:then(ldh:chat-turn-routed#1)
             " on-failure="ldh:chat-failure($context, 'chat-not-saved', ?)"/>
         </xsl:if>
+    </xsl:function>
+
+    <!-- 201: the service wrote the turn, which the card now is; 404: the page writes it -->
+    <xsl:function name="ldh:chat-turn-routed" as="item()*" ixsl:updating="yes">
+        <xsl:param name="context" as="map(*)"/>
+        <xsl:variable name="response" select="$context('turn-response')" as="map(*)"/>
+        <xsl:variable name="card" select="$context('card')" as="element()"/>
+        <xsl:variable name="turn-uri" select="if ($response?body instance of document-node()) then $response?body/wa:turn/@uri else ()" as="attribute()?"/>
+
+        <xsl:choose>
+            <xsl:when test="$response?status = 201 and exists($turn-uri)">
+                <xsl:for-each select="$card">
+                    <ixsl:set-attribute name="data-turn" select="string($turn-uri)"/>
+                </xsl:for-each>
+                <xsl:sequence select="ldh:chat-catch-up($card)"/>
+            </xsl:when>
+            <xsl:when test="$response?status = 404">
+                <xsl:sequence select="
+                  ldh:http-request-threaded($context, 'doc-request', 'doc-response')
+                    => ixsl:then(ldh:handle-response(?, 'doc-response'))
+                    => ixsl:then(ldh:chat-turn-request#1)
+                    => ixsl:then(ldh:http-request-threaded(?, 'write-request', 'write-response'))
+                    => ixsl:then(ldh:chat-turn-stored#1)
+                "/>
+            </xsl:when>
+            <xsl:otherwise>
+                <xsl:sequence select="ldh:response-error($response)"/>
+            </xsl:otherwise>
+        </xsl:choose>
     </xsl:function>
 
     <xsl:function name="ldh:chat-turn-request" as="map(*)">
