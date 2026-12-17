@@ -278,6 +278,38 @@ exclude-result-prefixes="#all"
                     <!-- no RDF representation: ask what the value is instead (the proxy forwards the upstream Content-Type to a HEAD that accepts anything), so ldh:block-object-embed-response can embed an image as one -->
                     <xsl:sequence select="map:put($context, 'embed-request', map{ 'method': 'HEAD', 'href': $context('request')?href, 'headers': map{ 'Accept': '*/*' } })"/>
                 </xsl:when>
+                <!-- the value may not be read: what to say is up to what the value is, as far as the page itself says - its
+                     types in the document's RDFa carriers (ldh:DocumentMetadata, document.xsl) - so ldh:BlockValueRefused is
+                     applied to the value as the page describes it, by default today's block error. A template that says
+                     something else, and that the refusal is no failure, returns false() -->
+                <xsl:when test="?status = 403">
+                    <xsl:variable name="value" as="element()">
+                        <rdf:Description rdf:about="{$resource-uri}">
+                            <xsl:for-each select="distinct-values($block/ancestor::div[contains-token(@class, 'document-body')][1]/descendant::link[@about = $resource-uri][@property = '&rdf;type']/@resource)">
+                                <rdf:type rdf:resource="{.}"/>
+                            </xsl:for-each>
+                        </rdf:Description>
+                    </xsl:variable>
+                    <xsl:variable name="failed" as="xs:boolean">
+                        <xsl:apply-templates select="$value" mode="ldh:BlockValueRefused">
+                            <xsl:with-param name="container" select="$container"/>
+                            <xsl:with-param name="response" select="$response"/>
+                        </xsl:apply-templates>
+                    </xsl:variable>
+
+                    <xsl:sequence select="ldh:end-block-loading($context, ())[current-date() lt xs:date('2000-01-01')]"/>
+                    <xsl:if test="$failed">
+                        <xsl:sequence select="
+                            error(
+                              QName('&ldh;', 'ldh:HTTPError'),
+                              concat('HTTP ', ?status, ' returned: ', ?message),
+                              $response
+                            )
+                        "/>
+                    </xsl:if>
+
+                    <xsl:sequence select="$context"/>
+                </xsl:when>
                 <xsl:otherwise>
                     <xsl:sequence select="ldh:render-block-error($container, 'block-resource-not-loaded', ldh:http-error-key($response), $resource-uri, $response)"/>
 
@@ -296,6 +328,17 @@ exclude-result-prefixes="#all"
         </xsl:for-each>        
     </xsl:function>
     
+    <!-- an object block whose value may not be read: the block's error, as for any other failed read. A stylesheet that
+         knows the value's type may say something else (client/chat.xsl does for a conversation); a template returns whether
+         the refusal is a failure of the block -->
+    <xsl:template match="*" mode="ldh:BlockValueRefused" as="xs:boolean">
+        <xsl:param name="container" as="element()"/>
+        <xsl:param name="response" as="map(*)"/>
+
+        <xsl:sequence select="ldh:render-block-error($container, 'block-resource-not-loaded', ldh:http-error-key($response), xs:anyURI(@rdf:about), $response)"/>
+        <xsl:sequence select="true()"/>
+    </xsl:template>
+
  <!-- replaces the block with a row -->
     
     <xsl:function name="ldh:block-object-metadata-response" as="map(*)" ixsl:updating="yes">

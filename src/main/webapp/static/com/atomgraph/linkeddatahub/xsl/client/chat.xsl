@@ -214,18 +214,7 @@ exclude-result-prefixes="#all"
             <!-- a conversation the plan service keeps for the reader who asked is theirs to read: for anyone else its
                  document answers 403, which is no failure of the block, and is said in one line -->
             <xsl:when test="$response?status = 403">
-                <xsl:for-each select="$container">
-                    <xsl:result-document href="?." method="ixsl:replace-content">
-                        <xsl:apply-templates select="." mode="ac:InlineAlert">
-                            <xsl:with-param name="variant" select="'va-informative'"/>
-                            <xsl:with-param name="text" as="item()*">
-                                <xsl:value-of>
-                                    <xsl:apply-templates select="key('resources', 'chat-private', ldh:translations())" mode="ac:label"/>
-                                </xsl:value-of>
-                            </xsl:with-param>
-                        </xsl:apply-templates>
-                    </xsl:result-document>
-                </xsl:for-each>
+                <xsl:sequence select="ldh:render-chat-private($container)"/>
             </xsl:when>
             <xsl:otherwise>
                 <xsl:sequence select="ldh:render-block-error($container, 'block-resource-not-loaded', ldh:http-error-key($response), $chat-uri, $response)"/>
@@ -234,6 +223,34 @@ exclude-result-prefixes="#all"
 
         <xsl:sequence select="$context"/>
     </xsl:function>
+
+    <!-- the one line a conversation the reader may not read is: the design's informative InlineAlert -->
+    <xsl:function name="ldh:render-chat-private" as="empty-sequence()" ixsl:updating="yes">
+        <xsl:param name="container" as="element()*"/>
+
+        <xsl:for-each select="$container">
+            <xsl:result-document href="?." method="ixsl:replace-content">
+                <xsl:apply-templates select="." mode="ac:InlineAlert">
+                    <xsl:with-param name="variant" select="'va-informative'"/>
+                    <xsl:with-param name="text" as="item()*">
+                        <xsl:value-of>
+                            <xsl:apply-templates select="key('resources', 'chat-private', ldh:translations())" mode="ac:label"/>
+                        </xsl:value-of>
+                    </xsl:with-param>
+                </xsl:apply-templates>
+            </xsl:result-document>
+        </xsl:for-each>
+    </xsl:function>
+
+    <!-- an object block placing a chat whose document the reader may not read - the page says it is a chat - says so in
+         that line; the refusal is no failure of the block -->
+    <xsl:template match="*[rdf:type/@rdf:resource = '&ldh;Chat']" mode="ldh:BlockValueRefused" as="xs:boolean" priority="1">
+        <xsl:param name="container" as="element()"/>
+        <xsl:param name="response" as="map(*)"/>
+
+        <xsl:sequence select="ldh:render-chat-private($container)"/>
+        <xsl:sequence select="false()"/>
+    </xsl:template>
 
     <!-- the chat's turns in order: its rdf:_N members, by N -->
     <xsl:function name="ldh:chat-turns" as="element()*">
@@ -567,17 +584,18 @@ exclude-result-prefixes="#all"
                         <rdf:type rdf:resource="&ldh;Object"/>
                         <rdf:value rdf:resource="{$chat-uri}"/>
                     </rdf:Description>
-                    <!-- a chat of the service's is described in its own document, which the service wrote; the page only
-                         places it -->
-                    <xsl:if test="empty($conversation)">
-                        <rdf:Description rdf:about="{$chat-uri}">
-                            <rdf:type rdf:resource="&ldh;Chat"/>
+                    <!-- a chat of the service's is described in its own document, which the service wrote: the page only
+                         places it, and says what it places - a chat, by its type alone - so a reader the chat's document
+                         refuses is told it is a private conversation (ldh:BlockValueRefused) -->
+                    <rdf:Description rdf:about="{$chat-uri}">
+                        <rdf:type rdf:resource="&ldh;Chat"/>
+                        <xsl:if test="empty($conversation)">
                             <!-- the conversation is named by what started it -->
                             <dct:title>
                                 <xsl:value-of select="ldh:chat-title($context('question'))"/>
                             </dct:title>
-                        </rdf:Description>
-                    </xsl:if>
+                        </xsl:if>
+                    </rdf:Description>
                 </rdf:RDF>
             </xsl:document>
         </xsl:variable>
@@ -650,10 +668,12 @@ exclude-result-prefixes="#all"
             <xsl:variable name="request" select="map{ 'method': 'GET', 'href': ldh:href($doc-uri, map{}), 'headers': map{ 'Accept': 'application/rdf+xml', 'Cache-Control': 'no-cache' } }" as="map(*)"/>
             <xsl:variable name="execution" select="if (ixsl:contains(ixsl:get(ixsl:window(), 'LinkedDataHub.chatExecutions'), string($card/@id))) then ixsl:get(ixsl:get(ixsl:window(), 'LinkedDataHub.chatExecutions'), string($card/@id)) else ()" as="element()?"/>
             <xsl:variable name="answer" select="$card/*[contains-token(@class, 'ldh-chat-answer')][1]" as="element()?"/>
-            <!-- the execution by its id, which the service still holds; when none ran, the answer's words are the
-                 service's own (a plan declined) and go as text -->
+            <xsl:variable name="plan" select="if (ixsl:contains(ixsl:get(ixsl:window(), 'LinkedDataHub.chat'), string($card/@id))) then ixsl:get(ixsl:get(ixsl:window(), 'LinkedDataHub.chat'), string($card/@id)) else ()" as="element()?"/>
+            <!-- the plan as the card holds it, its envelope included; the execution by its id, which the service still
+                 holds; when none ran, the answer's words are the service's own (a plan declined) and go as text -->
             <xsl:variable name="turn" as="map(*)" select="map:merge((
               map{ 'chat': string($chat/@data-chat), 'document': string($doc-uri), 'question': string($card/@data-question) },
+              for $p in $plan return map{ 'plan': serialize($p, map{ 'method': 'xml' }) },
               for $id in $execution/wa:id[normalize-space()] return map{ 'execution': string($id) },
               for $outcome in $card/@data-outcome[normalize-space()] return map{ 'outcome': string($outcome) },
               if (empty($execution) and normalize-space($answer)) then map{ 'message': normalize-space($answer) } else map{}
