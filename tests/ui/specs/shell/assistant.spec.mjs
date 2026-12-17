@@ -713,6 +713,28 @@ test('a replay whose result is the one stored says nothing about it', { tag: '@o
     await expect(card.locator('.ldh-chat-replay-changed')).toHaveCount(0);
 });
 
+test('a replay without a digest is compared by its row count alone', { tag: '@owner' }, async ({ page }) => {
+    // a deployment without a key states no digest: a missing one is no change, and the counts are still compared
+    const { chat } = await seedFactsTurn(scratch.container, { extra: 'ldh:resultCount "2"^^xsd:long ; ldh:resultDigest "hmac-sha256:digest-when-asked" ;' });
+    const execution = rows => `<wa:execution xmlns:wa="${WA}" rows="${rows}"><wa:id>nodigest</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="SELECT" depth="0" outcome="complete" elapsed="100"/></wa:steps><wa:result>${TWO_TITLES}</wa:result></wa:execution>`;
+    let rows = 2;
+    await page.route(/\/webalgebra\/replays$/, route => route.fulfill({ status: 202, contentType: 'application/xml', body: `<wa:execution xmlns:wa="${WA}"><wa:id>nodigest</wa:id></wa:execution>` }));
+    await page.route(/\/webalgebra\/nodigest\/result$/, route => route.fulfill({ status: 200, contentType: 'application/xml', body: execution(rows) }));
+    await goto(page, inMode(scratch.container, CONTENT_MODE));
+
+    const card = cards(chatOf(page, chat)).first();
+    await card.locator('.ldh-chat-replay').click();
+    await expect(card.locator('.ldh-chat-write-answer')).toBeVisible({ timeout: 30_000 });
+    await expect(card.locator('.ldh-chat-replay-changed')).toHaveCount(0);
+
+    // another count says so, digest or not
+    rows = 3;
+    await page.reload();
+    const again = cards(chatOf(page, chat)).first();
+    await again.locator('.ldh-chat-replay').click();
+    await expect(again.locator('.ldh-chat-replay-changed')).toContainText(/2 rows when asked; 3 now|2 filas al preguntar; 3 ahora/, { timeout: 30_000 });
+});
+
 test('a turn whose plan wrote is not offered Replay: it shows the documents it wrote', { tag: '@owner' }, async ({ page }) => {
     const written = `${scratch.container}written-by-the-plan/`;
     const plan = `<wa:plan xmlns:wa="${WA}"><wa:summary>Writes one document.</wa:summary><wa:operations><wa:operation name="PUT"/></wa:operations><PUT xmlns="${WA}"><url>${written}</url><graph/></PUT></wa:plan>`;
