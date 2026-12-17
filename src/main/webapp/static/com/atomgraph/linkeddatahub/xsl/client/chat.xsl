@@ -1803,6 +1803,13 @@ exclude-result-prefixes="#all"
         <xsl:variable name="digest" select="$execution/@digest[normalize-space()]/string()" as="xs:string?"/>
         <xsl:variable name="changed" select="(exists($asked-count) and $asked-count ne $count) or (exists($asked-digest) and exists($digest) and $asked-digest ne $digest)" as="xs:boolean"/>
 
+        <!-- a replay the service refused before any step ran (a plan it does not run again, such as one that writes)
+             has no step to fold its reason under: the reason, as the service gives it, is the line -->
+        <xsl:if test="$summary?failed and empty($execution/wa:steps/wa:step[@outcome = 'error'])">
+            <p class="ldh-chat-plan-meta ldh-chat-replay-refused">
+                <xsl:value-of select="$execution/wa:message"/>
+            </p>
+        </xsl:if>
         <xsl:if test="not($summary?failed)">
             <xsl:if test="$changed">
                 <p class="ldh-chat-plan-meta ldh-chat-replay-changed">

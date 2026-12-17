@@ -735,6 +735,20 @@ test('a replay without a digest is compared by its row count alone', { tag: '@ow
     await expect(again.locator('.ldh-chat-replay-changed')).toContainText(/2 rows when asked; 3 now|2 filas al preguntar; 3 ahora/, { timeout: 30_000 });
 });
 
+test('a replay the plan service refuses says why, in its own words', { tag: '@owner' }, async ({ page }) => {
+    // a plan the service does not run again ends failed before any step, with its reason
+    const reason = 'A plan that asks the model is not replayed';
+    const { chat } = await seedFactsTurn(scratch.container);
+    await page.route(/\/webalgebra\/replays$/, route => route.fulfill({ status: 202, contentType: 'application/xml', body: `<wa:execution xmlns:wa="${WA}"><wa:id>refused</wa:id></wa:execution>` }));
+    await page.route(/\/webalgebra\/refused\/result$/, route => route.fulfill({ status: 200, contentType: 'application/xml', body: `<wa:execution xmlns:wa="${WA}"><wa:id>refused</wa:id><wa:status>error</wa:status><wa:message>${reason}</wa:message></wa:execution>` }));
+    await goto(page, inMode(scratch.container, CONTENT_MODE));
+
+    const card = cards(chatOf(page, chat)).first();
+    await card.locator('.ldh-chat-replay').click();
+    await expect(card.locator('.ldh-chat-replay-refused')).toHaveText(reason, { timeout: 30_000 });
+    await expect(card.locator('.ldh-chat-result-block, .ldh-chat-write-answer')).toHaveCount(0);
+});
+
 test('a turn whose plan wrote is not offered Replay: it shows the documents it wrote', { tag: '@owner' }, async ({ page }) => {
     const written = `${scratch.container}written-by-the-plan/`;
     const plan = `<wa:plan xmlns:wa="${WA}"><wa:summary>Writes one document.</wa:summary><wa:operations><wa:operation name="PUT"/></wa:operations><PUT xmlns="${WA}"><url>${written}</url><graph/></PUT></wa:plan>`;
