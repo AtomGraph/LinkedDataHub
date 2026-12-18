@@ -28,6 +28,7 @@
 - `client/webalgebra.xsl`: the executor client, shared by the assistant and the actions
 - An action takes arguments declared as a SPIN template's (`spin:constraint` with `spl:Argument`); the dialog asks for them before the dry run and binds each by its predicate's local name
 - The taxonomy package offers Move concept and Merge concepts, each with a concept argument
+- `ldh:DrawerSections`, an open, collecting mode: a package's own sections of the dataspace drawer, above the document tree, drawn for the pane's dataspace (`$base`) and the document it shows (`$href`), and drawn again after every in-page navigation, so a section marks its current entry by rendering alone
 
 ### Changed
 - The `class-stats` service counts the datasets `fuseki` serves, those `config.ttl` declares and those the admin API created, where it counted every folder under `fuseki/`: a previous store kept beside the live one for a rollback is no longer counted while `fuseki` waits
