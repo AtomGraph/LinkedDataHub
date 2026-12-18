@@ -5,6 +5,10 @@ secrets:
     file: ./secrets/secretary_cert_password.txt
   client_truststore_password:
     file: ./secrets/client_truststore_password.txt
+  # the value nginx sends the Web-Algebra server in Caller-Secret; it lives in .env because nginx's config below takes it
+  # too, and reaches the server as a file rather than in its environment
+  webalgebra_caller_secret:
+    environment: WEBALGEBRA_CALLER_SECRET
   # openai_api_key:
   #   file: ./secrets/openai_api_key.txt
   # google_client_id:
@@ -240,6 +244,9 @@ services:
     expose:
       - 8080 # internal only: nginx is the sole client, and the server trusts the Client-Cert header only because nginx sets it
     environment:
+      # every request must carry this value in Caller-Secret, which only nginx sets, or it is refused 403 (GET /health
+      # aside): another container on the network cannot reach the server with a Client-Cert header of its choosing
+      - WEBALGEBRA_CALLER_SECRET_FILE=/run/secrets/webalgebra_caller_secret
       # the origin that receives an identity - this instance, with every dataspace subdomain under it. Its public name is
       # not a route to it from inside the network, so requests for it go to nginx's client-cert listener under that name
       - WEBALGEBRA_TRUSTED_ORIGIN=${PROTOCOL}://${HOST}:${HTTPS_PORT}
@@ -263,6 +270,7 @@ services:
       - JAVA_TOOL_OPTIONS=-Dhttp.proxyHost=${EGRESS_PROXY_HOST:-egress} -Dhttp.proxyPort=3128 -Dhttps.proxyHost=${EGRESS_PROXY_HOST:-egress} -Dhttps.proxyPort=3128 -Dhttp.nonProxyHosts=nginx
     secrets:
       - secretary_cert_password
+      - webalgebra_caller_secret
       # - openai_api_key
     volumes:
       - ./ssl/secretary:/var/webalgebra/ssl/secretary:ro
@@ -458,7 +466,9 @@ configs:
                   proxy_read_timeout 600s;
 
                   # repeats the server-level set, since it also clears On-Behalf-Of. Proxy-Secret is for the platform only and
-                  # is not sent to the sidecar, nor is Rate-Limit-Exempt
+                  # is not sent to the sidecar, nor is Rate-Limit-Exempt. The sidecar has a secret of its own instead,
+                  # Caller-Secret, which it requires of every request, so that it takes Client-Cert only from nginx; not a
+                  # Proxy-* name, which Java's HTTP client drops
                   proxy_set_header Host $$host;
                   proxy_set_header X-Forwarded-Host $$host;
                   proxy_set_header X-Forwarded-Proto $$scheme;
@@ -467,6 +477,7 @@ configs:
                   proxy_set_header Client-Cert $$ssl_client_escaped_cert;
                   proxy_set_header On-Behalf-Of '';
                   proxy_set_header Rate-Limit-Exempt '';
+                  proxy_set_header Caller-Secret "${WEBALGEBRA_CALLER_SECRET:?set WEBALGEBRA_CALLER_SECRET in .env - make secrets generates it}";
               }
 
               location / {
