@@ -331,6 +331,27 @@ test(`a graph the envelope names is fetched from the result by Accept and drawn 
     expect(accepted.filter(accept => accept.startsWith('application/rdf+xml'))).toHaveLength(1);
 });
 
+test('a plan the service kept from an earlier question says it was approved, and when', { tag: '@owner' }, async ({ page }) => {
+    const chatUri = await seedChat(scratch.container, 'kept');
+    // the plan service answers with a plan a person approved earlier: the operation, then its wa:kept mark
+    const plan = `<wa:plan xmlns:wa="${WA}"><wa:summary>Lists the titles</wa:summary><wa:operations><wa:operation name="SELECT"/></wa:operations><SELECT xmlns="${WA}"><endpoint>${endUserBase}sparql</endpoint><query>SELECT ?title WHERE { GRAPH ?g { ?s &lt;http://purl.org/dc/terms/title&gt; ?title } } LIMIT 2</query></SELECT><wa:kept turn="${scratch.container}#earlier-turn" accepted="2026-12-17T10:00:00Z"/></wa:plan>`;
+    const execution = `<wa:execution xmlns:wa="${WA}"><wa:id>kept</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="SELECT" depth="0" outcome="complete" elapsed="50"/></wa:steps><wa:result><sparql xmlns="http://www.w3.org/2005/sparql-results#"><head><variable name="title"/></head><results/></sparql></wa:result></wa:execution>`;
+    await page.route(/\/webalgebra\/plans$/, route => route.fulfill({ status: 200, contentType: 'application/xml', body: plan }));
+    await page.route(/\/webalgebra$/, route => route.fulfill({ status: 202, contentType: 'application/xml', body: `<wa:execution xmlns:wa="${WA}"><wa:id>kept</wa:id></wa:execution>` }));
+    await page.route(/\/webalgebra\/kept\/result$/, route => route.fulfill({ status: 200, contentType: 'application/xml', body: execution }));
+    await page.route(/\/webalgebra\/answers$/, route => route.fulfill({ status: 200, contentType: 'application/xml', body: `<wa:answer xmlns:wa="${WA}"><div xmlns="${XHTML}"><p>None.</p></div></wa:answer>` }));
+
+    await goto(page, inMode(scratch.container, CONTENT_MODE));
+    const chat = chatOf(page, chatUri);
+    await expect(chat.locator('.ldh-chat-turn')).toHaveCount(1, { timeout: 30_000 });
+    await composer(chat).fill('Which titles are there?');
+    await composer(chat).press('Enter');
+
+    const card = cards(chat).last();
+    await expect(card.locator('.ldh-chat-kept')).toContainText('A kept question, approved', { timeout: 30_000 });
+    await expect(card.locator('.ldh-chat-kept time')).toHaveAttribute('datetime', '2026-12-17T10:00:00Z');
+});
+
 test('a plan that shows a timeline draws each row as a span, the one still under way included', { tag: '@owner' }, async ({ page }) => {
     await requireAssistant();
     const AC = 'https://w3id.org/atomgraph/client#';

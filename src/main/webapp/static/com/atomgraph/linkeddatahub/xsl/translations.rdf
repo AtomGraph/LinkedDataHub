@@ -1836,6 +1836,10 @@
         <rdfs:label xml:lang="en-US">Asked</rdfs:label>
         <rdfs:label xml:lang="es-ES">Preguntado</rdfs:label>
     </rdf:Description>
+    <rdf:Description rdf:nodeID="chat-kept">
+        <rdfs:label xml:lang="en-US">A kept question, approved</rdfs:label>
+        <rdfs:label xml:lang="es-ES">Una pregunta guardada, aprobada</rdfs:label>
+    </rdf:Description>
     <rdf:Description rdf:nodeID="chat-replay">
         <rdfs:label xml:lang="en-US">Replay</rdfs:label>
         <rdfs:label xml:lang="es-ES">Repetir</rdfs:label>
