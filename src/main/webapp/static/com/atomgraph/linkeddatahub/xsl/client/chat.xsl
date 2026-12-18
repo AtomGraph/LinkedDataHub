@@ -2202,12 +2202,18 @@ exclude-result-prefixes="#all"
     <!-- FAILURE -->
 
     <!-- a chain that died (the service unreachable, a status nothing above accounts for) reports in its card, where
-         ldh:RenderFailure puts the failure first; the progress it was reporting under is over, and so is the composer's wait -->
+         ldh:RenderFailure puts the failure first; the progress it was reporting under is over, and so is the composer's wait.
+         A plan service that answered with a reason of its own (a wa:message under any status) was reached and refused:
+         its 503 by status alone would read as a service that could not be reached, so it reports as a refusal instead,
+         its status and reason the technical detail -->
     <xsl:function name="ldh:chat-failure" ixsl:updating="yes">
         <xsl:param name="context" as="map(*)"/>
         <xsl:param name="title-key" as="xs:string"/>
         <xsl:param name="error" as="map(*)"/>
         <xsl:variable name="card" select="$context('card')" as="element()"/>
+        <!-- fn:error's third argument survives into the failure map as the JS error's errorObject -->
+        <xsl:variable name="response" select="if ($error?code = 'Q{&ldh;}ResponseError') then ixsl:get($error?error, 'errorObject') else ()" as="map(*)?"/>
+        <xsl:variable name="reason" select="if ($response?body instance of document-node()) then $response?body/wa:plan/wa:message else ()" as="element()?"/>
 
         <xsl:for-each select="$card/div[contains-token(@class, 'ac-pbar')]">
             <xsl:sequence select="ixsl:call(., 'remove', [])[current-date() lt xs:date('2000-01-01')]"/>
@@ -2216,8 +2222,24 @@ exclude-result-prefixes="#all"
             <xsl:with-param name="enabled" select="true()"/>
         </xsl:apply-templates>
 
-        <xsl:sequence select="ldh:promise-failure($card, $title-key, $error)"/>
+        <xsl:choose>
+            <xsl:when test="exists($reason)">
+                <xsl:sequence select="ldh:render-failure($card, $title-key, ldh:plan-refusal-key(string($reason)), ldh:response-detail(map{ 'status': $response?status, 'message': string($reason) }))"/>
+            </xsl:when>
+            <xsl:otherwise>
+                <xsl:sequence select="ldh:promise-failure($card, $title-key, $error)"/>
+            </xsl:otherwise>
+        </xsl:choose>
         <xsl:sequence select="ldh:chat-scroll($card)"/>
+    </xsl:function>
+
+    <!-- the sentence for a plan service's refusal: one without a model key to write plans with says so, since only the
+         server's administrator can change that; any other is the service's, whose reason is in the detail. The service
+         sends no code for the missing key, only its message, which begins with these words -->
+    <xsl:function name="ldh:plan-refusal-key" as="xs:string">
+        <xsl:param name="reason" as="xs:string"/>
+
+        <xsl:sequence select="if (starts-with($reason, 'No model API key')) then 'plan-service-no-model-key' else 'plan-service-refused'"/>
     </xsl:function>
 
     <!-- HELPERS -->
