@@ -1832,6 +1832,30 @@
         <rdfs:label xml:lang="en-US">The conversation could not be saved</rdfs:label>
         <rdfs:label xml:lang="es-ES">No se pudo guardar la conversación</rdfs:label>
     </rdf:Description>
+    <rdf:Description rdf:nodeID="chat-asked">
+        <rdfs:label xml:lang="en-US">Asked</rdfs:label>
+        <rdfs:label xml:lang="es-ES">Preguntado</rdfs:label>
+    </rdf:Description>
+    <rdf:Description rdf:nodeID="chat-replay">
+        <rdfs:label xml:lang="en-US">Replay</rdfs:label>
+        <rdfs:label xml:lang="es-ES">Repetir</rdfs:label>
+    </rdf:Description>
+    <rdf:Description rdf:nodeID="chat-write-answer">
+        <rdfs:label xml:lang="en-US">Write the answer</rdfs:label>
+        <rdfs:label xml:lang="es-ES">Escribir la respuesta</rdfs:label>
+    </rdf:Description>
+    <rdf:Description rdf:nodeID="chat-result-changed">
+        <rdfs:label xml:lang="en-US">The result has changed since it was asked</rdfs:label>
+        <rdfs:label xml:lang="es-ES">El resultado ha cambiado desde que se preguntó</rdfs:label>
+    </rdf:Description>
+    <rdf:Description rdf:nodeID="chat-rows-when-asked">
+        <rdfs:label xml:lang="en-US">rows when asked</rdfs:label>
+        <rdfs:label xml:lang="es-ES">filas al preguntar</rdfs:label>
+    </rdf:Description>
+    <rdf:Description rdf:nodeID="chat-rows-now">
+        <rdfs:label xml:lang="en-US">now</rdfs:label>
+        <rdfs:label xml:lang="es-ES">ahora</rdfs:label>
+    </rdf:Description>
     <rdf:Description rdf:nodeID="thinking">
         <rdfs:label xml:lang="en-US">Thinking…</rdfs:label>
         <rdfs:label xml:lang="es-ES">Pensando…</rdfs:label>

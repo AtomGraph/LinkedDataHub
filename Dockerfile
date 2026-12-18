@@ -101,7 +101,7 @@ ENTRYPOINT [ "sh", "-c", "exec \"$JAVA_HOME/bin/java\" $JAVA_OPTIONS -Djdk.httpc
 
 # ==============================
 
-FROM atomgraph/letsencrypt-tomcat:10.1.52
+FROM atomgraph/letsencrypt-tomcat:10.1.63
 
 LABEL maintainer="martynas@atomgraph.com"
 

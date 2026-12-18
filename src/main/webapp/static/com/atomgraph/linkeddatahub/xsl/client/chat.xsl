@@ -11,6 +11,7 @@
     <!ENTITY acl    "http://www.w3.org/ns/auth/acl#">
     <!ENTITY xsd    "http://www.w3.org/2001/XMLSchema#">
     <!ENTITY dct    "http://purl.org/dc/terms/">
+    <!ENTITY prov   "http://www.w3.org/ns/prov#">
 ]>
 <xsl:stylesheet version="3.0"
 xmlns="http://www.w3.org/1999/xhtml"
@@ -29,6 +30,7 @@ xmlns:wa="&wa;"
 xmlns:waldh="&waldh;"
 xmlns:acl="&acl;"
 xmlns:dct="&dct;"
+xmlns:prov="&prov;"
 extension-element-prefixes="ixsl"
 exclude-result-prefixes="#all"
 >
@@ -44,9 +46,13 @@ exclude-result-prefixes="#all"
 
          The bar's Assistant button inserts a chat block that is not written yet (ldh:ChatEphemeral). Its first
          question writes the chat, the object block that places it and the document's rdf:_N for that block; a click
-         that asks nothing leaves nothing behind. Every turn is written to the chat's own document when it ends (the
-         answer has landed, or could not), with its plan, what the execution reported - the result capped - and how
-         it went, so a block rendered again draws every turn from the store (the ldh:Chat RowHook below).
+         that asks nothing leaves nothing behind. Every turn is written to the chat's document when it ends (the answer
+         has landed, or could not) by the plan service, on the asker's behalf: the question, the plan, who asked and
+         when, and the facts of the run - how many rows, the result's digest, how it went, the documents it wrote. Not
+         the rows and not the written answer: a turn is content of the page, read by everyone who reads the page, and
+         what the asker's question returned is the asker's. So a block rendered again draws each turn as its question
+         and plan, and runs nothing; Replay runs the plan as the reader, who gets what their own access gives (the
+         ldh:Chat RowHook below). Turns stored before this, with their rows and answer, are drawn as they were.
 
          Within a block, a conversation is a sequence of cards, one per question, each holding its plan under its own
          id in LinkedDataHub.chat so that a card's Execute runs that card's plan and no other. -->
@@ -246,9 +252,9 @@ exclude-result-prefixes="#all"
          service keeps it to paragraphs, lists, emphasis, code and links to what the plan returned, and the client keeps
          it to the same again rather than trust the service. An element outside them is unwrapped to its content, one
          whose content is not text goes whole, an element left with no text goes, and a link keeps only an http(s) href.
-         What is left serializes as canonical XML, which is how it is stored (ldh:answer is an rdf:XMLLiteral).
+         What is left serializes as canonical XML, which is how a turn stored before turns held no answer keeps it (ldh:answer is an rdf:XMLLiteral).
          A mark is the service's, not the model's: it wraps a number or a date of the answer that the service looked up
-         in the plan's result and did not find there, and it is kept and stored with the answer -->
+         in the plan's result and did not find there, and it is kept -->
     <xsl:template match="xhtml:p | xhtml:ul | xhtml:ol | xhtml:li | xhtml:strong | xhtml:em | xhtml:code | xhtml:mark" mode="ldh:ChatAnswer">
         <xsl:if test="normalize-space()">
             <xsl:element name="{local-name()}" namespace="http://www.w3.org/1999/xhtml">
@@ -277,7 +283,7 @@ exclude-result-prefixes="#all"
 
     <!-- the answer as the card shows it: its kept content, in a paragraph when none of it is a paragraph or a list.
          An answer with a marked value ends with a line that says what the marking means; the line is the card's, drawn
-         each time from the marks, and is not part of the answer that is stored -->
+         each time from the marks -->
     <xsl:function name="ldh:chat-answer-block" as="element()?">
         <xsl:param name="answer" as="element()?"/>
         <xsl:variable name="content" as="node()*">
@@ -323,8 +329,99 @@ exclude-result-prefixes="#all"
         </xsl:choose>
     </xsl:function>
 
-    <!-- a stored turn, drawn as the live card ended: the question, the answer, the plan's summary, the trace folded under
-         its count, and what it returned or wrote - the turn's outcome, not a fresh run of its plan -->
+    <!-- A stored turn holds the question, the plan, who asked and when, and the facts of the run, and no rows and no
+         answer: it is drawn as its question, the plan's summary, when it was asked and the plan's operations folded
+         under their count, as a plan is before it runs. Opening the page runs nothing. Replay runs the plan as the
+         reader (ldh:ChatExecute against the replay route), whose result is theirs and is compared with the stored
+         count and digest. A plan that writes would write again, so it is not offered Replay: its turn shows the
+         documents it wrote, or how it went when it names none -->
+    <xsl:template match="*[rdf:type/@rdf:resource = '&ldh;ChatTurn'][empty(ldh:execution)][empty(ldh:answer)]" mode="ldh:StoredTurn" priority="1">
+        <xsl:param name="card-id" as="xs:string"/>
+        <xsl:variable name="plan" select="ldh:xml-literal(ldh:plan)" as="element()?"/>
+        <xsl:variable name="operation" select="$plan/*[not(self::wa:summary | self::wa:operations | self::wa:present | self::wa:message)][1]" as="element()?"/>
+        <xsl:variable name="written" select="prov:generated/@rdf:resource" as="xs:anyURI*"/>
+        <xsl:variable name="writes" select="exists($written) or ldh:plan-writes($plan)" as="xs:boolean"/>
+        <xsl:variable name="translations" select="ldh:translations()" as="document-node()"/>
+
+        <p class="ldh-chat-turn">
+            <xsl:value-of select="ldh:question"/>
+        </p>
+        <div class="ldh-nblock ldh-chat-plan" data-depth="1" id="{$card-id}" data-question="{ldh:question}" data-attempt="0" data-outcome="{ldh:outcome}" data-turn="{@rdf:about}">
+            <!-- what the run came to when it was asked, which a replay is compared with -->
+            <xsl:for-each select="ldh:resultCount[. castable as xs:integer]">
+                <xsl:attribute name="data-result-count" select="xs:integer(.)"/>
+            </xsl:for-each>
+            <xsl:for-each select="ldh:resultDigest[normalize-space()]">
+                <xsl:attribute name="data-result-digest" select="normalize-space(.)"/>
+            </xsl:for-each>
+            <xsl:if test="normalize-space($plan/wa:summary)">
+                <p>
+                    <xsl:value-of select="$plan/wa:summary"/>
+                </p>
+            </xsl:if>
+            <xsl:for-each select="dct:created[. castable as xs:dateTime][1]">
+                <span class="ldh-chat-plan-meta ldh-chat-asked">
+                    <xsl:apply-templates select="key('resources', 'chat-asked', $translations)" mode="ac:label"/>
+                    <xsl:text> · </xsl:text>
+                    <time datetime="{.}">
+                        <xsl:value-of select="format-dateTime(adjust-dateTime-to-timezone(xs:dateTime(.)), '[Y0001]-[M01]-[D01] [H01]:[m01]')"/>
+                    </time>
+                </span>
+            </xsl:for-each>
+            <xsl:if test="exists($operation)">
+                <details class="ldh-chat-trace">
+                    <summary>
+                        <span class="msi sm chev" aria-hidden="true">chevron_right</span>
+                        <xsl:value-of select="count(ldh:plan-operations($operation))"/>
+                        <xsl:text> </xsl:text>
+                        <xsl:apply-templates select="key('resources', 'chat-steps', $translations)" mode="ac:label"/>
+                    </summary>
+                    <ul class="ldh-chat-steps">
+                        <xsl:apply-templates select="$operation" mode="ldh:OperationTree"/>
+                    </ul>
+                </details>
+            </xsl:if>
+            <xsl:choose>
+                <xsl:when test="$writes">
+                    <xsl:choose>
+                        <xsl:when test="exists($written)">
+                            <xsl:call-template name="ldh:ChatWritten">
+                                <xsl:with-param name="written" select="$written"/>
+                            </xsl:call-template>
+                        </xsl:when>
+                        <xsl:when test="normalize-space(ldh:outcome)">
+                            <span class="ldh-chat-plan-meta">
+                                <xsl:value-of select="ldh:outcome"/>
+                            </span>
+                        </xsl:when>
+                    </xsl:choose>
+                </xsl:when>
+                <xsl:when test="exists($operation)">
+                    <div class="ldh-chat-plan-actions">
+                        <button type="button" class="ac-btn in-primary ap-solid sz-md ldh-chat-replay">
+                            <span class="msi sm" aria-hidden="true">replay</span>
+                            <span>
+                                <xsl:apply-templates select="key('resources', 'chat-replay', $translations)" mode="ac:label"/>
+                            </span>
+                        </button>
+                    </div>
+                </xsl:when>
+            </xsl:choose>
+        </div>
+    </xsl:template>
+
+    <!-- whether a plan writes: one of its operations, as the service lists them or as the plan nests them, does more
+         than read -->
+    <xsl:function name="ldh:plan-writes" as="xs:boolean">
+        <xsl:param name="plan" as="element()?"/>
+        <xsl:variable name="operation" select="$plan/*[not(self::wa:summary | self::wa:operations | self::wa:present | self::wa:message)][1]" as="element()?"/>
+
+        <xsl:sequence select="(some $name in $plan/wa:operations/wa:operation/@name satisfies ldh:operation-kind($name) ne 'read') or (some $op in (if (exists($operation)) then ldh:plan-operations($operation) else ()) satisfies ldh:operation-kind(ldh:operation-name($op)) ne 'read')"/>
+    </xsl:function>
+
+    <!-- a stored turn from before turns held no data: drawn as the live card ended, the question, the answer, the plan's
+         summary, the trace folded under its count, and what it returned or wrote - the turn's outcome, not a fresh run of
+         its plan -->
     <xsl:template match="*[rdf:type/@rdf:resource = '&ldh;ChatTurn']" mode="ldh:StoredTurn">
         <xsl:param name="card-id" as="xs:string"/>
         <xsl:variable name="plan" select="ldh:xml-literal(ldh:plan)" as="element()?"/>
@@ -562,9 +659,12 @@ exclude-result-prefixes="#all"
     <!-- STORING A TURN -->
 
     <!-- A turn is written when it has ended - its answer landed, or could not - as a resource of the chat's document and
-         the chat's next rdf:_N: the question, the answer, the plan, what the execution reported with its result capped,
-         and how it went. Then the page catches up with what the plan wrote, which renders the block again from the store,
-         so the turn has to be there first. A turn that cannot be written says so in its card and stays where it is -->
+         the chat's next rdf:_N. The plan service writes it, on the asker's behalf, from the execution it still holds: the
+         page sends the chat, its document, the question, the plan as the card holds it, the execution's id and how it
+         went, and the service answers 201 with the turn. A service without the route answers 404, and the page writes
+         the turn itself, holding as little: no rows, no answer (ldh:chat-turn-request). Then the page catches up with what
+         the plan wrote, which renders the block again from the store, so the turn has to be there first. A turn that
+         cannot be written says so in its card and stays where it is -->
     <xsl:function name="ldh:chat-store-turn" as="item()*" ixsl:updating="yes">
         <xsl:param name="card" as="element()"/>
         <xsl:variable name="chat" select="ldh:chat-of($card)" as="element()?"/>
@@ -572,16 +672,68 @@ exclude-result-prefixes="#all"
         <xsl:if test="exists($chat) and not($chat/@data-ephemeral) and not($card/@data-turn)">
             <xsl:variable name="doc-uri" select="xs:anyURI($chat/@data-doc)" as="xs:anyURI"/>
             <xsl:variable name="request" select="map{ 'method': 'GET', 'href': ldh:href($doc-uri, map{}), 'headers': map{ 'Accept': 'application/rdf+xml', 'Cache-Control': 'no-cache' } }" as="map(*)"/>
-            <xsl:variable name="context" select="map{ 'doc-request': $request, 'doc-uri': $doc-uri, 'chat': $chat, 'card': $card, 'form': ldh:chat-form($chat) }" as="map(*)"/>
+            <xsl:variable name="plan" select="if (ixsl:contains(ixsl:get(ixsl:window(), 'LinkedDataHub.chat'), string($card/@id))) then ixsl:get(ixsl:get(ixsl:window(), 'LinkedDataHub.chat'), string($card/@id)) else ()" as="element()?"/>
+            <xsl:variable name="execution" select="if (ixsl:contains(ixsl:get(ixsl:window(), 'LinkedDataHub.chatExecutions'), string($card/@id))) then ixsl:get(ixsl:get(ixsl:window(), 'LinkedDataHub.chatExecutions'), string($card/@id)) else ()" as="element()?"/>
+            <xsl:variable name="turn" as="map(*)" select="map:merge((
+              map{ 'chat': string($chat/@data-chat), 'document': string($doc-uri), 'question': string($card/@data-question) },
+              for $p in $plan return map{ 'plan': serialize($p, map{ 'method': 'xml' }) },
+              for $id in $execution/wa:id[normalize-space()] return map{ 'execution': string($id) },
+              for $outcome in $card/@data-outcome[normalize-space()] return map{ 'outcome': string($outcome) }
+            ))"/>
+            <xsl:variable name="turn-request" select="map{ 'method': 'POST', 'href': ldh:chat-href('webalgebra/turns'), 'media-type': 'application/json', 'body': serialize($turn, map{ 'method': 'json' }), 'headers': map{ 'Accept': 'application/xml' } }" as="map(*)"/>
+            <xsl:variable name="context" select="map{ 'turn-request': $turn-request, 'doc-request': $request, 'doc-uri': $doc-uri, 'chat': $chat, 'card': $card, 'form': ldh:chat-form($chat) }" as="map(*)"/>
 
             <ixsl:promise select="
-              ldh:http-request-threaded($context, 'doc-request', 'doc-response')
-                => ixsl:then(ldh:handle-response(?, 'doc-response'))
-                => ixsl:then(ldh:chat-turn-request#1)
-                => ixsl:then(ldh:http-request-threaded(?, 'write-request', 'write-response'))
-                => ixsl:then(ldh:chat-turn-stored#1)
+              ldh:http-request-threaded($context, 'turn-request', 'turn-response')
+                => ixsl:then(ldh:handle-response(?, 'turn-response'))
+                => ixsl:then(ldh:chat-turn-routed#1)
             " on-failure="ldh:chat-failure($context, 'chat-not-saved', ?)"/>
         </xsl:if>
+    </xsl:function>
+
+    <!-- 201: the service wrote the turn, which the card now is, and the page it wrote to has a new version, whose tag the
+         page reads before it writes there again; 404: a service without the route, and the page writes the turn -->
+    <xsl:function name="ldh:chat-turn-routed" as="item()*" ixsl:updating="yes">
+        <xsl:param name="context" as="map(*)"/>
+        <xsl:variable name="response" select="$context('turn-response')" as="map(*)"/>
+        <xsl:variable name="card" select="$context('card')" as="element()"/>
+        <xsl:variable name="turn-uri" select="if ($response?body instance of document-node()) then $response?body/wa:turn/@uri else ()" as="attribute()?"/>
+
+        <xsl:choose>
+            <xsl:when test="$response?status = 201 and exists($turn-uri)">
+                <xsl:for-each select="$card">
+                    <ixsl:set-attribute name="data-turn" select="string($turn-uri)"/>
+                </xsl:for-each>
+                <xsl:sequence select="
+                  ldh:http-request-threaded($context, 'doc-request', 'doc-response')
+                    => ixsl:then(ldh:handle-response(?, 'doc-response'))
+                    => ixsl:then(ldh:chat-turn-written#1)
+                "/>
+            </xsl:when>
+            <xsl:when test="$response?status = 404">
+                <xsl:sequence select="
+                  ldh:http-request-threaded($context, 'doc-request', 'doc-response')
+                    => ixsl:then(ldh:handle-response(?, 'doc-response'))
+                    => ixsl:then(ldh:chat-turn-request#1)
+                    => ixsl:then(ldh:http-request-threaded(?, 'write-request', 'write-response'))
+                    => ixsl:then(ldh:chat-turn-stored#1)
+                "/>
+            </xsl:when>
+            <xsl:otherwise>
+                <xsl:sequence select="ldh:response-error($response)"/>
+            </xsl:otherwise>
+        </xsl:choose>
+    </xsl:function>
+
+    <!-- the page as the service left it: its tag kept for the page's next write, and the page catches up with the plan's -->
+    <xsl:function name="ldh:chat-turn-written" as="item()*" ixsl:updating="yes">
+        <xsl:param name="context" as="map(*)"/>
+        <xsl:variable name="response" select="$context('doc-response')" as="map(*)"/>
+
+        <xsl:if test="$response?status = 200">
+            <xsl:sequence select="ldh:set-document-etag($context('doc-uri'), $response?headers?etag)"/>
+        </xsl:if>
+        <xsl:sequence select="ldh:chat-catch-up($context('card'))"/>
     </xsl:function>
 
     <xsl:function name="ldh:chat-turn-request" as="map(*)">
@@ -593,7 +745,6 @@ exclude-result-prefixes="#all"
         <xsl:variable name="turn-uri" select="xs:anyURI($doc-uri || '#turn-' || ac:uuid())" as="xs:anyURI"/>
         <xsl:variable name="plan" select="if (ixsl:contains(ixsl:get(ixsl:window(), 'LinkedDataHub.chat'), string($card/@id))) then ixsl:get(ixsl:get(ixsl:window(), 'LinkedDataHub.chat'), string($card/@id)) else ()" as="element()?"/>
         <xsl:variable name="execution" select="if (ixsl:contains(ixsl:get(ixsl:window(), 'LinkedDataHub.chatExecutions'), string($card/@id))) then ixsl:get(ixsl:get(ixsl:window(), 'LinkedDataHub.chatExecutions'), string($card/@id)) else ()" as="element()?"/>
-        <xsl:variable name="answer" select="$card/*[contains-token(@class, 'ldh-chat-answer')][1]" as="element()?"/>
 
         <xsl:if test="not($response?status = 200 and $response?media-type = 'application/rdf+xml')">
             <xsl:sequence select="ldh:response-error($response)"/>
@@ -612,40 +763,37 @@ exclude-result-prefixes="#all"
                         <ldh:question>
                             <xsl:value-of select="$card/@data-question"/>
                         </ldh:question>
-                        <!-- the answer as the card shows it, kept to the answer's elements again and without the card's
-                             class: a div in the XHTML namespace, which serializes as canonical XML -->
-                        <xsl:for-each select="$answer">
-                            <xsl:variable name="literal" as="element()">
-                                <xsl:element name="div" namespace="http://www.w3.org/1999/xhtml">
-                                    <xsl:apply-templates select="node()[not(self::*[contains-token(@class, 'ldh-chat-answer-note')])]" mode="ldh:ChatAnswer"/>
-                                </xsl:element>
-                            </xsl:variable>
-                            <ldh:answer rdf:datatype="&rdf;XMLLiteral">
-                                <xsl:value-of select="serialize($literal, map{ 'method': 'xml' })"/>
-                            </ldh:answer>
-                        </xsl:for-each>
-                        <!-- the literals travel escaped, as text typed rdf:XMLLiteral, never as rdf:parseType="Literal" markup: a
-                             result that is a graph is an rdf:RDF element, and Jena's RDF/XML parser refuses an rdf:RDF inside a
-                             literal ("Inconsistent parserMode:TOP") - the whole write answered 400 for a turn whose plan had read
-                             one. ldh:xml-literal reads either form back -->
+                        <!-- the plan travels escaped, as text typed rdf:XMLLiteral, never as rdf:parseType="Literal" markup:
+                             Jena's RDF/XML parser refuses an rdf:RDF inside a literal ("Inconsistent parserMode:TOP"), which a
+                             plan can carry as inline data. ldh:xml-literal reads either form back -->
                         <xsl:for-each select="$plan">
                             <ldh:plan rdf:datatype="&rdf;XMLLiteral">
                                 <xsl:value-of select="serialize(., map{ 'method': 'xml' })"/>
                             </ldh:plan>
-                        </xsl:for-each>
-                        <xsl:for-each select="$execution">
-                            <xsl:variable name="capped" as="element()">
-                                <xsl:apply-templates select="." mode="ldh:CapExecution"/>
-                            </xsl:variable>
-                            <ldh:execution rdf:datatype="&rdf;XMLLiteral">
-                                <xsl:value-of select="serialize($capped, map{ 'method': 'xml' })"/>
-                            </ldh:execution>
                         </xsl:for-each>
                         <xsl:for-each select="$card/@data-outcome[normalize-space()]">
                             <ldh:outcome>
                                 <xsl:value-of select="."/>
                             </ldh:outcome>
                         </xsl:for-each>
+                        <!-- the facts of the run as the service stated them with the result, and the documents it wrote;
+                             never the rows, never the answer -->
+                        <xsl:for-each select="$execution/@rows[. castable as xs:long]">
+                            <ldh:resultCount rdf:datatype="&xsd;long">
+                                <xsl:value-of select="."/>
+                            </ldh:resultCount>
+                        </xsl:for-each>
+                        <xsl:for-each select="$execution/@digest[normalize-space()]">
+                            <ldh:resultDigest>
+                                <xsl:value-of select="."/>
+                            </ldh:resultDigest>
+                        </xsl:for-each>
+                        <xsl:for-each select="distinct-values($execution/wa:written/wa:document/@uri)">
+                            <prov:generated rdf:resource="{.}"/>
+                        </xsl:for-each>
+                        <xsl:if test="exists($acl:agent)">
+                            <dct:creator rdf:resource="{$acl:agent}"/>
+                        </xsl:if>
                         <dct:created rdf:datatype="&xsd;dateTime">
                             <xsl:value-of select="adjust-dateTime-to-timezone(current-dateTime(), xs:dayTimeDuration('PT0H'))"/>
                         </dct:created>
@@ -656,18 +804,6 @@ exclude-result-prefixes="#all"
 
         <xsl:sequence select="map:merge(($context, map{ 'turn-uri': $turn-uri, 'write-request': map{ 'method': 'POST', 'href': ldh:href($doc-uri, map{}), 'media-type': 'application/rdf+xml', 'body': $body, 'headers': ldh:conditional-headers(map{}, $response?headers?etag) } }), map{ 'duplicates': 'use-last' })"/>
     </xsl:function>
-
-    <!-- a stored result is a snapshot, capped: the first hundred rows of a result set, the first hundred resources of a
-         graph. Enough to show the turn again, and to tell the next question what "them" were -->
-    <xsl:template match="@* | node()" mode="ldh:CapExecution">
-        <xsl:copy>
-            <xsl:apply-templates select="@* | node()" mode="#current"/>
-        </xsl:copy>
-    </xsl:template>
-
-    <xsl:template match="srx:results/srx:result[position() gt 100]" mode="ldh:CapExecution"/>
-
-    <xsl:template match="wa:result/rdf:RDF/*[position() gt 100]" mode="ldh:CapExecution"/>
 
     <xsl:function name="ldh:chat-turn-stored" as="item()*" ixsl:updating="yes">
         <xsl:param name="context" as="map(*)"/>
@@ -971,7 +1107,7 @@ exclude-result-prefixes="#all"
                     </xsl:call-template>
                 </xsl:if>
             </xsl:when>
-            <!-- the service declining, in words: that is the turn's answer, and the turn is stored with it -->
+            <!-- the service declining, in words: that is the turn's answer, for the asker; the turn is stored without it -->
             <xsl:when test="$response?status = 200 and exists($plan/wa:message)">
                 <xsl:for-each select="$card">
                     <ixsl:set-attribute name="data-outcome" select="'declined'"/>
@@ -1143,8 +1279,36 @@ exclude-result-prefixes="#all"
         </xsl:call-template>
     </xsl:template>
 
+    <!-- Replay: a stored turn's plan, run as the reader. The card is marked a replay for good, so its Retry replays too -->
+    <xsl:template match="*[ancestor-or-self::button[contains-token(@class, 'ldh-chat-replay')]]" mode="ixsl:onclick">
+        <xsl:variable name="card" select="ancestor::div[contains-token(@class, 'ldh-chat-plan')][1]" as="element()"/>
+
+        <xsl:for-each select="$card">
+            <ixsl:set-attribute name="data-replay" select="'true'"/>
+        </xsl:for-each>
+        <xsl:call-template name="ldh:ChatExecute">
+            <xsl:with-param name="card" select="$card"/>
+            <xsl:with-param name="replay" select="true()"/>
+        </xsl:call-template>
+    </xsl:template>
+
+    <!-- the answer to a replay, when the reader asks for it: written from their own result, as a live turn's is -->
+    <xsl:template match="*[ancestor-or-self::button[contains-token(@class, 'ldh-chat-write-answer')]]" mode="ixsl:onclick">
+        <xsl:variable name="card" select="ancestor::div[contains-token(@class, 'ldh-chat-plan')][1]" as="element()"/>
+        <xsl:variable name="execution" select="if (ixsl:contains(ixsl:get(ixsl:window(), 'LinkedDataHub.chatExecutions'), string($card/@id))) then ixsl:get(ixsl:get(ixsl:window(), 'LinkedDataHub.chatExecutions'), string($card/@id)) else ()" as="element()?"/>
+
+        <xsl:for-each select="ancestor::div[contains-token(@class, 'ldh-chat-plan-actions')][1]">
+            <xsl:sequence select="ixsl:call(., 'remove', [])[current-date() lt xs:date('2000-01-01')]"/>
+        </xsl:for-each>
+        <xsl:if test="exists($execution)">
+            <xsl:sequence select="ldh:chat-answer($card, $execution, ())"/>
+        </xsl:if>
+    </xsl:template>
+
     <xsl:template name="ldh:ChatExecute">
         <xsl:param name="card" as="element()"/>
+        <!-- set by Replay, whose mark on the card may not be in the page yet -->
+        <xsl:param name="replay" select="exists($card/@data-replay)" as="xs:boolean"/>
         <xsl:variable name="form" select="ldh:chat-form(ldh:chat-of($card))" as="element()?"/>
         <xsl:variable name="plan" select="ixsl:get(ixsl:get(ixsl:window(), 'LinkedDataHub.chat'), string($card/@id))" as="element()"/>
         <xsl:variable name="operation" select="$plan/*[not(self::wa:summary | self::wa:operations | self::wa:present | self::wa:message)][1]" as="element()"/>
@@ -1179,7 +1343,18 @@ exclude-result-prefixes="#all"
                 <xsl:copy-of select="$operation"/>
             </xsl:document>
         </xsl:variable>
-        <xsl:variable name="request" select="map{ 'method': 'POST', 'href': ldh:chat-href('webalgebra'), 'media-type': 'application/xml', 'body': $body, 'headers': map{ 'Accept': 'application/xml' } }" as="map(*)"/>
+        <!-- a stored turn's plan goes to the replay route, which runs it as the reader as Execute does and refuses a plan
+             that writes; it answers as the execution route does -->
+        <xsl:variable name="request" as="map(*)">
+            <xsl:choose>
+                <xsl:when test="$replay">
+                    <xsl:sequence select="map{ 'method': 'POST', 'href': ldh:chat-href('webalgebra/replays'), 'media-type': 'application/xml', 'body': $body, 'headers': map{ 'Accept': 'application/xml' } }"/>
+                </xsl:when>
+                <xsl:otherwise>
+                    <xsl:sequence select="map{ 'method': 'POST', 'href': ldh:chat-href('webalgebra'), 'media-type': 'application/xml', 'body': $body, 'headers': map{ 'Accept': 'application/xml' } }"/>
+                </xsl:otherwise>
+            </xsl:choose>
+        </xsl:variable>
         <xsl:variable name="context" select="map{ 'request': $request, 'card': $card, 'form': $form }" as="map(*)"/>
         <ixsl:promise select="
           ixsl:http-request($context('request'))
@@ -1241,6 +1416,19 @@ exclude-result-prefixes="#all"
                 <xsl:sequence select="ldh:chat-steps($context('card'), $execution)"/>
                 <xsl:sequence select="ldh:poll-execution($context)"/>
             </xsl:when>
+            <!-- a graph the envelope names rather than inlines (<wa:graph media-type="..."/>) is fetched from the same
+                 result as RDF/XML, and takes the place of the name; an envelope that inlines its graph is read as it is -->
+            <xsl:when test="$response?status = 200 and $execution/wa:status = 'complete' and exists($execution/wa:result/wa:graph)">
+                <xsl:variable name="graph-request" select="map{ 'method': 'GET', 'href': $context('result-request')?href, 'headers': map{ 'Accept': 'application/rdf+xml' } }" as="map(*)"/>
+                <xsl:variable name="context" select="map:merge(($context, map{ 'graph-request': $graph-request, 'execution': $execution }), map{ 'duplicates': 'use-last' })" as="map(*)"/>
+                <xsl:sequence select="
+                  ixsl:http-request($graph-request)
+                    => ixsl:catch(ldh:result-graph-unreached#1)
+                    => ixsl:then(ldh:rethread-response($context, ?, 'graph-response'))
+                    => ixsl:then(ldh:handle-response(?, 'graph-response'))
+                    => ixsl:then(ldh:result-graph-response#1)
+                "/>
+            </xsl:when>
             <xsl:when test="$response?status = 200 and $execution/wa:status = 'complete'">
                 <xsl:sequence select="ldh:execution-ended($context, $execution)"/>
             </xsl:when>
@@ -1253,6 +1441,53 @@ exclude-result-prefixes="#all"
             </xsl:otherwise>
         </xsl:choose>
     </xsl:function>
+
+    <!-- the named graph as RDF/XML: the execution goes on with it in the place of its name, so whatever reads the
+         execution from here on reads it as it reads an inlined one. A server that names a graph it
+         does not give as RDF/XML (406), or a request that never got an answer, leaves the name, and the execution ends
+         without the graph's rows -->
+    <xsl:function name="ldh:result-graph-response" as="item()*" ixsl:updating="yes">
+        <xsl:param name="context" as="map(*)"/>
+        <xsl:variable name="response" select="$context('graph-response')" as="map(*)"/>
+        <xsl:variable name="graph" select="if ($response?status = 200) then $response?body/rdf:RDF else ()" as="element()?"/>
+        <xsl:variable name="execution" as="element()">
+            <xsl:choose>
+                <xsl:when test="exists($graph)">
+                    <xsl:apply-templates select="$context('execution')" mode="ldh:ResultGraph">
+                        <xsl:with-param name="graph" select="$graph" tunnel="yes"/>
+                    </xsl:apply-templates>
+                </xsl:when>
+                <xsl:otherwise>
+                    <xsl:sequence select="$context('execution')"/>
+                </xsl:otherwise>
+            </xsl:choose>
+        </xsl:variable>
+
+        <xsl:sequence select="ldh:execution-ended($context, $execution)"/>
+    </xsl:function>
+
+    <!-- a graph request that got no answer at all, as a response without a status: the execution then ends as the
+         envelope reported it -->
+    <xsl:function name="ldh:result-graph-unreached" as="map(*)">
+        <xsl:param name="error" as="item()*"/>
+
+        <xsl:sequence select="map{ 'status': 0, 'headers': map{} }"/>
+    </xsl:function>
+
+    <xsl:template match="@* | node()" mode="ldh:ResultGraph">
+        <xsl:copy>
+            <xsl:apply-templates select="@* | node()" mode="#current"/>
+        </xsl:copy>
+    </xsl:template>
+
+    <!-- the result's graphs are given as one: it takes the place of the first name, and the others go -->
+    <xsl:template match="wa:result/wa:graph" mode="ldh:ResultGraph">
+        <xsl:param name="graph" as="element()" tunnel="yes"/>
+
+        <xsl:if test="empty(preceding-sibling::wa:graph)">
+            <xsl:sequence select="$graph"/>
+        </xsl:if>
+    </xsl:template>
 
     <!-- the rows as the executor reports them: one per operation entered, in execution order, so a ForEach shows its
          iterations; they replace the planned rows, which for a plan without iteration are the same rows in a new
@@ -1436,7 +1671,7 @@ exclude-result-prefixes="#all"
     <!-- Complete or failed, the card reports the same things: the final rows, green or red, with a failure's message
          folded under the step that failed; the documents the plan wrote; and for a plan that only read, what it read
          (ldh:ChatOutcome, which draws a stored turn the same way). The answer follows, and once it has landed the turn is
-         stored and the page catches up with the writes (ldh:chat-store-turn) -->
+         stored - without its rows and its answer - and the page catches up with the writes (ldh:chat-store-turn) -->
     <xsl:function name="ldh:execution-ended" as="item()*" ixsl:updating="yes">
         <xsl:param name="context" as="map(*)"/>
         <xsl:param name="execution" as="element()"/>
@@ -1444,11 +1679,13 @@ exclude-result-prefixes="#all"
         <xsl:variable name="summary" select="ldh:execution-summary($execution)" as="map(*)"/>
         <!-- the plan the card holds, and how it said its result is best shown, when it said -->
         <xsl:variable name="plan-held" select="if (ixsl:contains(ixsl:get(ixsl:window(), 'LinkedDataHub.chat'), string($card/@id))) then ixsl:get(ixsl:get(ixsl:window(), 'LinkedDataHub.chat'), string($card/@id)) else ()" as="element()?"/>
+        <!-- a stored turn's plan run again by its reader: nothing of it is stored, and the answer waits to be asked for -->
+        <xsl:variable name="replay" select="exists($card/@data-replay)" as="xs:boolean"/>
 
         <xsl:for-each select="$card">
             <ixsl:set-attribute name="data-outcome" select="$summary?outcome"/>
         </xsl:for-each>
-        <!-- what the execution reported is what the turn stores; what the plan returned is what a follow-up's "them"
+        <!-- what the execution reported is what the turn's facts are read from; what the plan returned is what a follow-up's "them"
              means, kept by the card and sent with the next question -->
         <ixsl:set-property name="{$card/@id}" select="$execution" object="ixsl:get(ixsl:window(), 'LinkedDataHub.chatExecutions')"/>
         <xsl:if test="not($summary?failed) and exists($summary?result)">
@@ -1467,14 +1704,21 @@ exclude-result-prefixes="#all"
                     <xsl:with-param name="present" select="$plan-held/wa:present"/>
                     <xsl:with-param name="card-id" select="string($card/@id)"/>
                 </xsl:call-template>
+                <xsl:if test="$replay">
+                    <xsl:call-template name="ldh:ChatReplayed">
+                        <xsl:with-param name="card" select="$card"/>
+                        <xsl:with-param name="execution" select="$execution"/>
+                    </xsl:call-template>
+                </xsl:if>
             </xsl:result-document>
         </xsl:for-each>
 
         <xsl:sequence select="ldh:chat-draw-canvases($card, $summary?result, $plan-held/wa:present, ())"/>
 
         <!-- the answer is read off the rows as the reader will see them: with their labels, so it waits for them when
-             there are any to wait for, and goes straight away otherwise - a failure and a write included -->
-        <xsl:sequence select="ldh:chat-label-rows($card, $execution, true())"/>
+             there are any to wait for, and goes straight away otherwise - a failure and a write included. A replay's
+             answer waits for the reader to ask (ldh:ChatReplayed) -->
+        <xsl:sequence select="ldh:chat-label-rows($card, $execution, not($replay))"/>
 
         <!-- the plan stays with its card: it is what Retry runs again and what the next question is told was tried -->
 
@@ -1486,7 +1730,7 @@ exclude-result-prefixes="#all"
         <!-- with the checkbox on, nothing (or a failure) is asked again by the assistant itself, a few times at most;
              the reader sees every attempt as its own card and can stop it with the checkbox -->
         <xsl:variable name="form" select="$context('form')" as="element()?"/>
-        <xsl:if test="exists($form) and ($summary?failed or $summary?empty) and ixsl:get(($form//input[@name = 'auto'])[1], 'checked') and xs:integer($card/@data-attempt) lt 3">
+        <xsl:if test="not($replay) and exists($form) and ($summary?failed or $summary?empty) and ixsl:get(($form//input[@name = 'auto'])[1], 'checked') and xs:integer($card/@data-attempt) lt 3">
             <xsl:call-template name="ldh:ChatAsk">
                 <xsl:with-param name="form" select="$form"/>
                 <xsl:with-param name="question" select="string($card/@data-question)"/>
@@ -1534,31 +1778,9 @@ exclude-result-prefixes="#all"
         <xsl:variable name="summary" select="ldh:execution-summary($execution)" as="map(*)"/>
 
         <xsl:if test="exists($summary?written)">
-            <span class="ldh-chat-plan-meta">
-                <xsl:apply-templates select="key('resources', 'changed-documents', ldh:translations())" mode="ac:label"/>
-                <xsl:text> · </xsl:text>
-                <xsl:value-of select="count($summary?written)"/>
-            </span>
-            <table class="ac-table ap-plain dn-tight is-hoverable ldh-chat-docs">
-                <colgroup>
-                    <col style="width: 28px"/>
-                    <col/>
-                </colgroup>
-                <tbody>
-                    <xsl:for-each select="$summary?written">
-                        <tr>
-                            <td>
-                                <span class="msi sm" aria-hidden="true">description</span>
-                            </td>
-                            <td class="op">
-                                <a class="iri" href="{.}">
-                                    <xsl:value-of select="."/>
-                                </a>
-                            </td>
-                        </tr>
-                    </xsl:for-each>
-                </tbody>
-            </table>
+            <xsl:call-template name="ldh:ChatWritten">
+                <xsl:with-param name="written" select="$summary?written"/>
+            </xsl:call-template>
         </xsl:if>
 
         <xsl:choose>
@@ -1591,6 +1813,86 @@ exclude-result-prefixes="#all"
                         </span>
                     </button>
                 </xsl:if>
+            </div>
+        </xsl:if>
+    </xsl:template>
+
+    <!-- the documents a plan wrote, counted, each a link -->
+    <xsl:template name="ldh:ChatWritten">
+        <xsl:param name="written" as="xs:anyURI*"/>
+
+        <span class="ldh-chat-plan-meta">
+            <xsl:apply-templates select="key('resources', 'changed-documents', ldh:translations())" mode="ac:label"/>
+            <xsl:text> · </xsl:text>
+            <xsl:value-of select="count($written)"/>
+        </span>
+        <table class="ac-table ap-plain dn-tight is-hoverable ldh-chat-docs">
+            <colgroup>
+                <col style="width: 28px"/>
+                <col/>
+            </colgroup>
+            <tbody>
+                <xsl:for-each select="$written">
+                    <tr>
+                        <td>
+                            <span class="msi sm" aria-hidden="true">description</span>
+                        </td>
+                        <td class="op">
+                            <a class="iri" href="{.}">
+                                <xsl:value-of select="."/>
+                            </a>
+                        </td>
+                    </tr>
+                </xsl:for-each>
+            </tbody>
+        </table>
+    </xsl:template>
+
+    <!-- What a replay adds to its outcome: a line when its result is not the one the turn stored - its row count or its
+         digest differs - with both counts, and the button that has the answer written from the reader's result. The
+         answer is never written unasked, and never stored -->
+    <xsl:template name="ldh:ChatReplayed">
+        <xsl:param name="card" as="element()"/>
+        <xsl:param name="execution" as="element()"/>
+        <xsl:variable name="summary" select="ldh:execution-summary($execution)" as="map(*)"/>
+        <xsl:variable name="translations" select="ldh:translations()" as="document-node()"/>
+        <xsl:variable name="asked-count" select="for $count in $card/@data-result-count[. castable as xs:integer] return xs:integer($count)" as="xs:integer?"/>
+        <xsl:variable name="asked-digest" select="$card/@data-result-digest[normalize-space()]/string()" as="xs:string?"/>
+        <!-- the service's count of the whole result when it states one, otherwise the rows (or resources) it sent -->
+        <xsl:variable name="count" select="(for $rows in $execution/@rows[. castable as xs:integer] return xs:integer($rows), count($summary?result/self::srx:sparql/srx:results/srx:result) + count($summary?result/self::rdf:RDF/rdf:Description))[1]" as="xs:integer"/>
+        <xsl:variable name="digest" select="$execution/@digest[normalize-space()]/string()" as="xs:string?"/>
+        <xsl:variable name="changed" select="(exists($asked-count) and $asked-count ne $count) or (exists($asked-digest) and exists($digest) and $asked-digest ne $digest)" as="xs:boolean"/>
+
+        <!-- a replay the service refused before any step ran (a plan it does not run again, such as one that writes)
+             has no step to fold its reason under: the reason, as the service gives it, is the line -->
+        <xsl:if test="$summary?failed and empty($execution/wa:steps/wa:step[@outcome = 'error'])">
+            <p class="ldh-chat-plan-meta ldh-chat-replay-refused">
+                <xsl:value-of select="$execution/wa:message"/>
+            </p>
+        </xsl:if>
+        <xsl:if test="not($summary?failed)">
+            <xsl:if test="$changed">
+                <p class="ldh-chat-plan-meta ldh-chat-replay-changed">
+                    <xsl:apply-templates select="key('resources', 'chat-result-changed', $translations)" mode="ac:label"/>
+                    <xsl:if test="exists($asked-count)">
+                        <xsl:text>: </xsl:text>
+                        <xsl:value-of select="$asked-count"/>
+                        <xsl:text> </xsl:text>
+                        <xsl:apply-templates select="key('resources', 'chat-rows-when-asked', $translations)" mode="ac:label"/>
+                        <xsl:text>; </xsl:text>
+                        <xsl:value-of select="$count"/>
+                        <xsl:text> </xsl:text>
+                        <xsl:apply-templates select="key('resources', 'chat-rows-now', $translations)" mode="ac:label"/>
+                    </xsl:if>
+                </p>
+            </xsl:if>
+            <div class="ldh-chat-plan-actions">
+                <button type="button" class="ac-btn in-neutral ap-outline sz-md ldh-chat-write-answer">
+                    <span class="msi sm" aria-hidden="true">notes</span>
+                    <span>
+                        <xsl:apply-templates select="key('resources', 'chat-write-answer', $translations)" mode="ac:label"/>
+                    </span>
+                </button>
             </div>
         </xsl:if>
     </xsl:template>
@@ -1765,11 +2067,11 @@ exclude-result-prefixes="#all"
             <xsl:sequence select="ldh:chat-scroll($card)"/>
         </xsl:if>
 
-        <!-- the turn has ended: it is stored, answer and all -->
+        <!-- the turn has ended: it is stored, without the answer; a replay's is not stored at all (it has its turn already) -->
         <xsl:sequence select="ldh:chat-store-turn($card)"/>
     </xsl:function>
 
-    <!-- the answer is a courtesy too: without it the card says what it said before, and is stored as it is -->
+    <!-- the answer is a courtesy too: without it the card says what it said before, and the turn is stored all the same -->
     <xsl:function name="ldh:chat-answer-missed" as="item()*" ixsl:updating="yes">
         <xsl:param name="context" as="map(*)"/>
         <xsl:param name="error" as="item()*"/>

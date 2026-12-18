@@ -80,6 +80,12 @@ public final class LDH
     public static final Property execution = ResourceFactory.createProperty(NS + "execution");
     /** ldh:outcome property: how the turn went, in one line */
     public static final Property outcome = ResourceFactory.createProperty(NS + "outcome");
+    /** ldh:resultCount property: rows in the execution's whole result */
+    public static final Property resultCount = ResourceFactory.createProperty(NS + "resultCount");
+    /** ldh:resultDigest property: the plan service's fingerprint of the execution's whole result */
+    public static final Property resultDigest = ResourceFactory.createProperty(NS + "resultDigest");
+    /** ldh:unmatchedValues property: values in the answer that the result does not hold */
+    public static final Property unmatchedValues = ResourceFactory.createProperty(NS + "unmatchedValues");
     /** ldh:categoryVarName property */
     public static final Property categoryVarName = ResourceFactory.createProperty(NS + "categoryVarName");
     /** ldh:seriesVarName property */
