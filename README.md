@@ -62,7 +62,7 @@ The [`ldh` command line interface](#command-line-interface) is attached to every
      ```
      The sample's values work as they are for a local install on `https://localhost:4443/`.
   3. `make up` creates the rest on its first run, and keeps what already exists:
-     - `PROXY_SECRET` and `FUSEKI_ADMIN_PASSWORD` in `.env`, two random values Docker Compose refuses to start without: the secret nginx sends to the platform with every request, and the password of Fuseki's admin API (`make secrets`)
+     - `PROXY_SECRET`, `WEBALGEBRA_CALLER_SECRET` and `FUSEKI_ADMIN_PASSWORD` in `.env`, three random values Docker Compose refuses to start without: the secret nginx sends to the platform with every request, the one it sends the [assistant](#assistant)'s plan service, and the password of Fuseki's admin API (`make secrets`)
      - the certificate and truststore passwords in `secrets/`: `client_truststore_password.txt`, `owner_cert_password.txt` and `secretary_cert_password.txt` (`make secrets`). The one you will need to remember in order to authenticate with LinkedDataHub using WebID client certificate is `owner_cert_password`
      - the server's SSL certificate in `ssl/server/`, made by `./bin/server-cert-gen.sh .env nginx ssl` (`make cert`)
 
@@ -252,6 +252,8 @@ _:warning: Do not use blank nodes to identify applications or services. We recom
     <dd>Tag of the <code>ghcr.io/atomgraph/webalgebra-server-ldh</code> image the <a href="#assistant">assistant</a> runs; <code>local</code> for an image built from a REST-VKG checkout. <code>latest</code> by default</dd>
     <dt><code>OPENAI_MODEL</code></dt>
     <dd>OpenAI model the <a href="#assistant">assistant</a> writes plans and queries with. <code>gpt-4o</code> by default</dd>
+    <dt><code>WEBALGEBRA_CALLER_SECRET</code></dt>
+    <dd>Secret nginx sends the <a href="#assistant">assistant</a>'s plan service in a <code>Caller-Secret</code> header; the service refuses a request without it, so that only nginx can reach it. Required, whether the assistant runs or not; <code>make secrets</code> generates one</dd>
     <dt><code>FUSEKI_ADMIN_PASSWORD</code></dt>
     <dd>Password of Fuseki's <code>admin</code> user, for the admin API that creates and removes a dataset per dataspace. Required; <code>make secrets</code> generates one</dd>
     <dt><code>MAIL_SMTP_HOST</code></dt>

@@ -88,11 +88,13 @@ SECRET_FILES := secrets/owner_cert_password.txt \
                 secrets/secretary_cert_password.txt \
                 secrets/client_truststore_password.txt
 
-# PROXY_SECRET in .env is the secret nginx sends to the platform with every request; FUSEKI_ADMIN_PASSWORD is the
-# administrator's password for Fuseki's admin API, which creates datasets. Each generated once, and appended rather
+# PROXY_SECRET in .env is the secret nginx sends to the platform with every request; WEBALGEBRA_CALLER_SECRET the
+# one it sends the Web-Algebra server, a value of its own so that server never holds the platform's; FUSEKI_ADMIN_PASSWORD
+# is the administrator's password for Fuseki's admin API, which creates datasets. Each generated once, and appended rather
 # than written, so the rest of .env and an existing value are kept.
 secrets: $(SECRET_FILES)
 	@touch .env; grep -q '^PROXY_SECRET=.' .env || { [ -z "$$(tail -c1 .env)" ] || echo >> .env; echo "PROXY_SECRET=$$(openssl rand -hex 32)" >> .env; echo "Wrote PROXY_SECRET to .env"; }
+	@grep -q '^WEBALGEBRA_CALLER_SECRET=.' .env || { [ -z "$$(tail -c1 .env)" ] || echo >> .env; echo "WEBALGEBRA_CALLER_SECRET=$$(openssl rand -hex 32)" >> .env; echo "Wrote WEBALGEBRA_CALLER_SECRET to .env"; }
 	@grep -q '^FUSEKI_ADMIN_PASSWORD=.' .env || { [ -z "$$(tail -c1 .env)" ] || echo >> .env; echo "FUSEKI_ADMIN_PASSWORD=$$(openssl rand -hex 32)" >> .env; echo "Wrote FUSEKI_ADMIN_PASSWORD to .env"; }
 
 secrets/%.txt:
