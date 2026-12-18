@@ -71,13 +71,12 @@ exclude-result-prefixes="#all"
         <xsl:variable name="block" select="child::div[contains-token(@class, 'row-main')]/div[contains-token(@class, 'block')][@typeof]" as="element()"/>
         <xsl:variable name="typeof-uris" select="tokenize($block/@typeof, ' ') ! xs:anyURI(.)" as="xs:anyURI*"/>
         <xsl:variable name="values-clause" select="' VALUES ?type { ' || string-join(for $t in $typeof-uris return '&lt;' || $t || '&gt;', ' ') || ' }'" as="xs:string"/>
-        <!-- the query travels in the address of a GET, and for a document of another dataspace in the address of the
-             proxy's GET, encoded a second time: every space of its layout is then five characters (%2520). Laid out as
-             it is written, it made a request line of over 6,000 characters, which with a browser's own headers is more
-             than the 8 KB a server accepts by default, and the lookup was refused with 400. Its whitespace says
-             nothing (no string literal, no comment), so it is collapsed -->
-        <xsl:variable name="request-uri" select="ldh:href(ac:build-uri(resolve-uri('ns', lds:base()), map{ 'query': normalize-space($ldh:ontology-view-query) || $values-clause }), map{})" as="xs:anyURI"/>
-        <xsl:variable name="request" select="map{ 'method': 'GET', 'href': $request-uri, 'headers': map{ 'Accept': 'application/sparql-results+xml' } }" as="map(*)"/>
+        <!-- POSTed, the query in the body: in the address of a GET it is encoded, and for a document of another
+             dataspace encoded a second time inside the proxy's address, which made a request line of over 6,000
+             characters. With a browser's own headers that is more than the 8 KB a server accepts for a request's line
+             and headers by default, and the lookup was refused with 400. A body has no such limit, however many types
+             the resource has -->
+        <xsl:variable name="request" select="map{ 'method': 'POST', 'href': ldh:href(resolve-uri('ns', lds:base())), 'media-type': 'application/sparql-query', 'body': $ldh:ontology-view-query || $values-clause, 'headers': map{ 'Accept': 'application/sparql-results+xml' } }" as="map(*)"/>
         <xsl:variable name="context" as="map(*)" select="
             map{
                 'request': $request,
