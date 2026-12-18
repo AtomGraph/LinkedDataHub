@@ -9,7 +9,7 @@ export CATALINA_OPTS="$CATALINA_OPTS -XX:+ExitOnOutOfMemoryError"
 # set timezone
 
 if [ -n "$TZ" ]; then
-    export CATALINA_OPTS="$CATALINA_OPTS -Duser.timezone=$TZ -Dorg.apache.tomcat.util.buf.UDecoder.ALLOW_ENCODED_SLASH=true"
+    export CATALINA_OPTS="$CATALINA_OPTS -Duser.timezone=$TZ"
 fi
 
 # ln -snf /usr/share/zoneinfo/$TZ /etc/localtime
@@ -50,6 +50,10 @@ if [ -n "$HTTP_COMPRESSION" ]; then
     HTTP_COMPRESSION_PARAM="--stringparam Connector.compression.http $HTTP_COMPRESSION "
 fi
 
+if [ -n "$HTTP_ENCODED_SOLIDUS_HANDLING" ]; then
+    HTTP_ENCODED_SOLIDUS_HANDLING_PARAM="--stringparam Connector.encodedSolidusHandling.http $HTTP_ENCODED_SOLIDUS_HANDLING "
+fi
+
 if [ -n "$HTTPS" ]; then
     HTTPS_PARAM="--stringparam Connector.https $HTTPS "
 fi
@@ -86,6 +90,7 @@ transform="xsltproc \
   $HTTP_REDIRECT_PORT_PARAM \
   $HTTP_CONNECTION_TIMEOUT_PARAM \
   $HTTP_COMPRESSION_PARAM \
+  $HTTP_ENCODED_SOLIDUS_HANDLING_PARAM \
   $HTTPS_PARAM \
   $REMOTE_IP_VALVE_PARAM \
   $REMOTE_IP_VALVE_PROTOCOL_HEADER_PARAM \
