@@ -179,11 +179,6 @@ ENV HTTP_REDIRECT_PORT=443
 
 ENV HTTP_COMPRESSION=on
 
-# an encoded slash (%2F) in a request path is kept as it is, part of the one path segment it is in: a document's URI
-# may hold one, where Tomcat's default answers 400. Decoding it would make it a path delimiter, and the request would
-# reach another document
-ENV HTTP_ENCODED_SOLIDUS_HANDLING=passthrough
-
 ENV HTTPS=false
 
 ENV SERVER_CERT=/var/linkeddatahub/ssl/server/server.crt

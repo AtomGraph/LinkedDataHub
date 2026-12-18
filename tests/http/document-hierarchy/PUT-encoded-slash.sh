@@ -17,9 +17,9 @@ ldh admin add agent \
   --agent "$AGENT_URI" \
   "${ADMIN_BASE_URL}acl/groups/writers/"
 
-# A document whose URI holds an encoded slash (%2F) in a segment, such as one named after "owner/name", is created
-# and read at that URI. Tomcat answered such a path 400 before it reached the platform. The %2F stays part of its
-# segment: the document is not the one at owner/name/. --path-as-is keeps curl from normalising the path
+# A path holding an encoded slash (%2F) is one of the URIs the Servlet 6 specification calls suspicious, and the
+# connectors refuse those with 400 (rejectSuspiciousURIs): a document is not created at such a URI, nor read at it.
+# --path-as-is keeps curl from normalising the path
 
 item="${END_USER_BASE_URL}owner%2Fname/"
 
@@ -33,24 +33,13 @@ status=$(curl -k -s --path-as-is -o /dev/null -w "%{http_code}" \
   -F "ol=Encoded slash" \
   "$item")
 
-echo "DEBUG: PUT owner%2Fname/ Expected: $STATUS_CREATED  Got: $status"
-[ "$status" = "$STATUS_CREATED" ]
-
-item_ntriples=$(curl -k -f -s --path-as-is \
-  -E "$AGENT_CERT_FILE":"$AGENT_CERT_PWD" \
-  -H "Accept: application/n-triples" \
-  "$item")
-echo "DEBUG: Created document:"
-echo "$item_ntriples"
-
-grep -qF "<${item}> <http://purl.org/dc/terms/title> \"Encoded slash\"" <<< "$item_ntriples"
-
-# the path with a decoded slash is another document, which does not exist
+echo "DEBUG: PUT owner%2Fname/ Expected: $STATUS_BAD_REQUEST  Got: $status"
+[ "$status" = "$STATUS_BAD_REQUEST" ]
 
 status=$(curl -k -s --path-as-is -o /dev/null -w "%{http_code}" \
   -E "$AGENT_CERT_FILE":"$AGENT_CERT_PWD" \
   -H "Accept: application/n-triples" \
-  "${END_USER_BASE_URL}owner/name/")
+  "$item")
 
-echo "DEBUG: GET owner/name/ Expected: not $STATUS_OK  Got: $status"
-[ "$status" != "$STATUS_OK" ]
+echo "DEBUG: GET owner%2Fname/ Expected: $STATUS_BAD_REQUEST  Got: $status"
+[ "$status" = "$STATUS_BAD_REQUEST" ]
