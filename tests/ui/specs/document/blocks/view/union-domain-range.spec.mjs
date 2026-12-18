@@ -103,4 +103,26 @@ test.describe('a view of a property with a union domain or range', { tag: '@owne
         await expect(viewBlock(page, FORWARD_PROPERTY)).toHaveCount(1);
         await expect(viewBlock(page, INVERSE_PROPERTY)).toHaveCount(0);
     });
+
+    // The lookup is a GET with the query in its address, and for a document of another dataspace it goes through the
+    // proxy, its address encoded once more inside the proxy's. As the query is laid out in the stylesheet that came
+    // to over 6,000 characters, which with a browser's own headers is more than the 8 KB a server accepts for a
+    // request's headers by default: the lookup was refused with 400 and every resource of the page got an error
+    // where its views go. Half of that limit is left to the headers.
+    test('the lookup of a page\'s views fits the address of a proxied request', async ({ page }) => {
+        const lookups = [];
+        page.on('request', request => {
+            const query = new URL(request.url()).searchParams.get('query');
+            if (request.method() === 'GET' && query?.includes('ldh:inverseView')) lookups.push(request.url());
+        });
+
+        await goto(page, conceptPage('coffee'));
+        await settled(page);
+
+        expect(lookups.length, 'the page never looked its views up').toBeGreaterThan(0);
+        for (const url of lookups) {
+            const proxied = `${new URL(url).origin}/?uri=${encodeURIComponent(url)}`;
+            expect(proxied.length, 'the lookup is too long to be sent through the proxy').toBeLessThan(4096);
+        }
+    });
 });
