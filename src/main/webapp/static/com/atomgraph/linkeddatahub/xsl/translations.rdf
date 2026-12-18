@@ -1876,6 +1876,14 @@
         <rdfs:label xml:lang="en-US">The plan could not be written</rdfs:label>
         <rdfs:label xml:lang="es-ES">No se pudo escribir el plan</rdfs:label>
     </rdf:Description>
+    <rdf:Description rdf:nodeID="plan-service-no-model-key">
+        <rdfs:label xml:lang="en-US">The assistant cannot write plans: no model key is configured on the server.</rdfs:label>
+        <rdfs:label xml:lang="es-ES">El asistente no puede escribir planes: no hay ninguna clave de modelo configurada en el servidor.</rdfs:label>
+    </rdf:Description>
+    <rdf:Description rdf:nodeID="plan-service-refused">
+        <rdfs:label xml:lang="en-US">The assistant's service refused the request.</rdfs:label>
+        <rdfs:label xml:lang="es-ES">El servicio del asistente rechazó la solicitud.</rdfs:label>
+    </rdf:Description>
     <rdf:Description rdf:nodeID="execution-not-started">
         <rdfs:label xml:lang="en-US">The plan could not be started</rdfs:label>
         <rdfs:label xml:lang="es-ES">No se pudo iniciar el plan</rdfs:label>
