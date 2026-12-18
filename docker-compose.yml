@@ -9,8 +9,12 @@ secrets:
   # too, and reaches the server as a file rather than in its environment
   webalgebra_caller_secret:
     environment: WEBALGEBRA_CALLER_SECRET
-  # openai_api_key:
-  #   file: ./secrets/openai_api_key.txt
+  # the assistant's model keys (see web-algebra below): created empty by `make secrets`, so the assistant profile starts
+  # without them; write a key to one of the two files for the assistant to write plans
+  anthropic_api_key:
+    file: ./secrets/anthropic_api_key.txt
+  openai_api_key:
+    file: ./secrets/openai_api_key.txt
   # google_client_id:
   #   file: ./secrets/google/client_id.txt
   # google_client_secret:
@@ -261,9 +265,12 @@ services:
       - WEBALGEBRA_KEYSTORE=/var/webalgebra/ssl/secretary/keystore.p12
       - WEBALGEBRA_KEYSTORE_PASSWORD_FILE=/run/secrets/secretary_cert_password
       - WEBALGEBRA_TRUSTSTORE=/var/webalgebra/ssl/server/server.crt # the self-signed server certificate, as PEM
-      # the model key is optional, like the OAuth secrets: a deployment that writes plans declares the openai_api_key
-      # secret and this variable in its override; without them the service runs plans and declines to write any
-      # - OPENAI_API_KEY_FILE=/run/secrets/openai_api_key
+      # the model the service writes plans with: an Anthropic or an OpenAI key, written to secrets/anthropic_api_key.txt or
+      # secrets/openai_api_key.txt; Anthropic's is used when both hold one. An empty file is no key: the service then runs
+      # plans and declines to write any. ANTHROPIC_MODEL and OPENAI_MODEL choose the model of each
+      - ANTHROPIC_API_KEY_FILE=/run/secrets/anthropic_api_key
+      - OPENAI_API_KEY_FILE=/run/secrets/openai_api_key
+      - ANTHROPIC_MODEL=${ANTHROPIC_MODEL:-claude-haiku-5-5}
       - OPENAI_MODEL=${OPENAI_MODEL:-gpt-4o}
       # public destinations (SPARQL endpoints a plan names, the model's API) go through egress like the platform's own; nginx
       # is reached directly, since egress refuses internal addresses
@@ -271,7 +278,8 @@ services:
     secrets:
       - secretary_cert_password
       - webalgebra_caller_secret
-      # - openai_api_key
+      - anthropic_api_key
+      - openai_api_key
     volumes:
       - ./ssl/secretary:/var/webalgebra/ssl/secretary:ro
       - ./ssl/server:/var/webalgebra/ssl/server:ro
