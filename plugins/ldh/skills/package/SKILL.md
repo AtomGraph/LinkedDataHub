@@ -30,11 +30,10 @@ References, read before writing a stylesheet:
 - Every document is a named graph and the default graph is empty, so queries in views use `GRAPH ?g { … }`.
 - A document is not the thing it describes. The topic is `<doc#this>` via `foaf:primaryTopic`.
 - Setup: start every Bash command that runs `ldh` with
-  `export LDH_BASE='${user_config.ldh_base}' LDH_CERT_FILE='${user_config.cert_file}';`, the plugin's
-  settings (`/plugin` → ldh → configure); a variable set in one Bash command is gone by the next. The
-  certificate's password is the plugin's password setting, which `ldh` already has. If a setting is missing
-  or `ldh` reports a missing password, ask the user to set it in the plugin's settings: never read `secrets/`,
-  search the disk for a certificate or a password, or guess one.
+  `export LDH_BASE='${user_config.ldh_base}';`, the plugin's setting (`/plugin` → ldh → configure); a
+  variable set in one Bash command is gone by the next. `ldh` identifies itself to the instance on its
+  own, from the configuration the user gave it with `ldh config`. If `ldh` reports that it is not
+  configured, ask the user to run `ldh config` in a terminal: never configure it for them.
   `LDH_PROXY` comes from the environment.
 - **Use an `ldh` that matches the instance.** Build it from the same LinkedDataHub checkout or release
   as the running image (`ldh --version`). An instance whose end-user responses carry no
