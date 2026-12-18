@@ -61,6 +61,8 @@ public class GitHubClient
     public static final String AUTHOR_EMAIL = "noreply@linkeddatahub.invalid";
     /** Maximum retries on rate-limited requests */
     public static final int MAX_RETRIES = 2;
+    /** Longest wait for a spent quota to be reset (<code>x-ratelimit-reset</code>) before retrying; a reset further off fails the request at once */
+    public static final long MAX_RATE_LIMIT_RESET_WAIT_SECONDS = 5;
     /** Maximum retries on requests GitHub fails to serve (a <code>5xx</code> response) */
     public static final int MAX_SERVER_ERROR_RETRIES = 3;
     /** Delay before the first retry of a request GitHub failed to serve, multiplied by the attempt number on subsequent ones */
@@ -402,8 +404,8 @@ public class GitHubClient
     }
 
     /**
-     * Invokes a request, retrying a bounded number of times when GitHub rate-limits it (429, or 403 with <code>Retry-After</code>)
-     * and when GitHub fails to serve it (a <code>5xx</code> response, which is the server's fault and usually passes).
+     * Invokes a request, retrying a bounded number of times when GitHub rate-limits it (429, or 403 with <code>Retry-After</code>),
+     * unless the quota is spent until a reset too far off to wait for (see {@link #retryAfter(Response)}), and when GitHub fails to serve it (a <code>5xx</code> response, which is the server's fault and usually passes).
      * A write that GitHub applied before failing to answer is sent again with the SHA it has replaced, which GitHub
      * answers with a conflict: the caller's conflict handling then re-reads the SHA.
      */
@@ -416,7 +418,13 @@ public class GitHubClient
             long delayMillis;
             if (isRateLimited(response) && rateLimited < MAX_RETRIES)
             {
-                delayMillis = retryAfter(response) * 1000;
+                Optional<Long> retryAfter = retryAfter(response);
+                if (retryAfter.isEmpty())
+                {
+                    if (log.isWarnEnabled()) log.warn("GitHub rate limit of {}/{} spent until {}, not retrying", owner, repo, response.getHeaderString("x-ratelimit-reset"));
+                    return response;
+                }
+                delayMillis = retryAfter.get() * 1000;
                 rateLimited++;
                 if (log.isWarnEnabled()) log.warn("GitHub rate limit hit on {}/{}, retrying after {}s", owner, repo, delayMillis / 1000);
             }
@@ -476,17 +484,38 @@ public class GitHubClient
         }
     }
 
-    private long retryAfter(Response response)
+    /**
+     * Returns how long to wait before retrying a rate-limited request: the <code>Retry-After</code> GitHub sent (a
+     * secondary rate limit), or, when the quota is spent (<code>x-ratelimit-remaining: 0</code>), the time until
+     * <code>x-ratelimit-reset</code>, as GitHub asks not to retry before then. A reset further off than
+     * {@link #MAX_RATE_LIMIT_RESET_WAIT_SECONDS} is not waited for: the primary quota resets hourly, so a retry
+     * seconds later is refused again, and the wait would hold up the request it serves - a document's GET waits for
+     * its Memento link, and a WebID document read for authentication would time out.
+     *
+     * @param response rate-limited response
+     * @return seconds to wait, or empty if the request is not to be retried
+     */
+    private Optional<Long> retryAfter(Response response)
     {
         String retryAfter = response.getHeaderString("Retry-After");
         if (retryAfter != null)
             try
             {
-                return Math.min(Long.parseLong(retryAfter), 60);
+                return Optional.of(Math.min(Long.parseLong(retryAfter), 60));
             }
             catch (NumberFormatException ex) { }
 
-        return 5;
+        String reset = response.getHeaderString("x-ratelimit-reset");
+        if ("0".equals(response.getHeaderString("x-ratelimit-remaining")) && reset != null)
+            try
+            {
+                long seconds = Math.max(Long.parseLong(reset) - Instant.now().getEpochSecond(), 0) + 1; // the reset second itself may still be refused
+                if (seconds > MAX_RATE_LIMIT_RESET_WAIT_SECONDS) return Optional.empty();
+                return Optional.of(seconds);
+            }
+            catch (NumberFormatException ex) { }
+
+        return Optional.of(5L);
     }
 
 }
