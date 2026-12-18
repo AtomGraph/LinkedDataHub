@@ -760,6 +760,14 @@ configs:
       }
 
       sub vcl_backend_response {
+          # the request's URL and host kept on the cached object, so a ban can name them (obj.http.*) and Varnish's ban
+          # lurker can test it against the cache in the background and then drop it. A ban that names req.* can only be
+          # tested when a request looks the object up, so it stays on the ban list until every object older than it has
+          # expired (the TTL is a day): under a steady stream of writes the list grows by several bans per write, and each
+          # new ban walks it. Removed again on delivery (vcl_deliver)
+          set beresp.http.X-Url = bereq.url;
+          set beresp.http.X-Host = bereq.http.host;
+
           if (bereq.http.X-SPARQL-Query == "cache") {
               # an error is not kept; a result is kept for an hour at most, and dropped by any write (below)
               if (beresp.status != 200) {
@@ -784,7 +792,7 @@ configs:
           /* purge URLs after updates */
           if ((beresp.status == 200 || beresp.status == 201 || beresp.status == 204) && bereq.method ~ "POST|PUT|DELETE|PATCH") {
               set beresp.http.X-LinkedDataHub = "Banned";
-              ban("req.url == " + bereq.url + " && req.http.host == " + bereq.http.host);
+              ban("obj.http.X-Url == " + bereq.url + " && obj.http.X-Host == " + bereq.http.host);
               # a write can change any query's result
               ban("obj.http.X-SPARQL-Query == cached");
           }
@@ -808,6 +816,8 @@ configs:
       }
 
       sub vcl_deliver {
+          unset resp.http.X-Url; # the cache's own copies of the request (vcl_backend_response), not part of the representation
+          unset resp.http.X-Host;
           unset resp.http.X-SPARQL-Query;
           unset resp.http.xkey; # the cache's index, not part of the representation
       }
@@ -844,8 +854,8 @@ configs:
 
               set req.http.X-Escaped-Request-URI-1 = regsub(req.http.X-Escaped-Request-URI, ",.*$", ""); # remove header value after comma
               set req.http.X-Escaped-Request-URI-2 = regsub(req.http.X-Escaped-Request-URI, "^.*,", ""); # remove header value before comma
-              ban("req.url ~ " + req.http.X-Escaped-Request-URI-1);
-              ban("req.url ~ " + req.http.X-Escaped-Request-URI-2);
+              ban("obj.http.X-Url ~ " + req.http.X-Escaped-Request-URI-1);
+              ban("obj.http.X-Url ~ " + req.http.X-Escaped-Request-URI-2);
               return (synth(200, "Banned"));
           }
 
@@ -882,14 +892,22 @@ configs:
       }
 
       sub vcl_backend_response {
+          # the request's URL and host kept on the cached object, so a ban can name them (obj.http.*) and Varnish's ban
+          # lurker can test it against the cache in the background and then drop it. A ban that names req.* can only be
+          # tested when a request looks the object up, so it stays on the ban list until every object older than it has
+          # expired (the TTL is a day): under a steady stream of writes the list grows by several bans per write, and each
+          # new ban walks it. Removed again on delivery (vcl_deliver)
+          set beresp.http.X-Url = bereq.url;
+          set beresp.http.X-Host = bereq.http.host;
+
           /* purge URLs after updates */
           if ((beresp.status == 200 || beresp.status == 201 || beresp.status == 204) && bereq.method ~ "POST|PUT|DELETE|PATCH") {
               set beresp.http.X-LinkedDataHub = "Banned";
-              ban("req.url == " + bereq.url + " && req.http.host == " + bereq.http.host);
+              ban("obj.http.X-Url == " + bereq.url + " && obj.http.X-Host == " + bereq.http.host);
               /* SPARQL query results depend on dataset state — any write invalidates every cached query. xkey below
                  covers only the responses LDH stamps (ontology CONSTRUCTs); a client SELECT carries no key, so
                  without this it keeps its pre-write answer for the whole 24h TTL. */
-              ban("req.url ~ \?(query|default-graph-uri|named-graph-uri)=");
+              ban("obj.http.X-Url ~ \?(query|default-graph-uri|named-graph-uri)=");
           }
 
           /* promote outbound surrogate-key hint from LDH into the indexed xkey header on the cached response */
@@ -909,6 +927,11 @@ configs:
           }
 
           return (deliver);
+      }
+
+      sub vcl_deliver {
+          unset resp.http.X-Url; # the cache's own copies of the request (vcl_backend_response), not part of the representation
+          unset resp.http.X-Host;
       }
   varnish-end-user_vcl:
     content: |
@@ -942,8 +965,8 @@ configs:
 
               set req.http.X-Escaped-Request-URI-1 = regsub(req.http.X-Escaped-Request-URI, ",.*$", ""); # remove header value after comma
               set req.http.X-Escaped-Request-URI-2 = regsub(req.http.X-Escaped-Request-URI, "^.*,", ""); # remove header value before comma
-              ban("req.url ~ " + req.http.X-Escaped-Request-URI-1);
-              ban("req.url ~ " + req.http.X-Escaped-Request-URI-2);
+              ban("obj.http.X-Url ~ " + req.http.X-Escaped-Request-URI-1);
+              ban("obj.http.X-Url ~ " + req.http.X-Escaped-Request-URI-2);
               return (synth(200, "Banned"));
           }
 
@@ -968,12 +991,20 @@ configs:
       }
 
       sub vcl_backend_response {
+          # the request's URL and host kept on the cached object, so a ban can name them (obj.http.*) and Varnish's ban
+          # lurker can test it against the cache in the background and then drop it. A ban that names req.* can only be
+          # tested when a request looks the object up, so it stays on the ban list until every object older than it has
+          # expired (the TTL is a day): under a steady stream of writes the list grows by several bans per write, and each
+          # new ban walks it. Removed again on delivery (vcl_deliver)
+          set beresp.http.X-Url = bereq.url;
+          set beresp.http.X-Host = bereq.http.host;
+
           /* purge URLs after updates */
           if ((beresp.status == 200 || beresp.status == 201 || beresp.status == 204) && bereq.method ~ "POST|PUT|DELETE|PATCH") {
               set beresp.http.X-LinkedDataHub = "Banned";
-              ban("req.url == " + bereq.url + " && req.http.host == " + bereq.http.host);
+              ban("obj.http.X-Url == " + bereq.url + " && obj.http.X-Host == " + bereq.http.host);
               /* SPARQL query results depend on dataset state — any write invalidates every cached query. */
-              ban("req.url ~ \?(query|default-graph-uri|named-graph-uri)=");
+              ban("obj.http.X-Url ~ \?(query|default-graph-uri|named-graph-uri)=");
           }
 
           /* SPARQL results get a store of their own, so a result too large for it ends the fetch there: a cached fetch runs
@@ -988,6 +1019,11 @@ configs:
           }
 
           return (deliver);
+      }
+
+      sub vcl_deliver {
+          unset resp.http.X-Url; # the cache's own copies of the request (vcl_backend_response), not part of the representation
+          unset resp.http.X-Host;
       }
   egress_squid_conf:
     content: |
