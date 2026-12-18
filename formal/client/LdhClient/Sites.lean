@@ -38,6 +38,7 @@ structure Site where
 
 def sites : List Site := [
   ⟨"client/block/object.xsl", "$context('request')?href", .again⟩,
+  ⟨"client/chat.xsl", "$context('result-request')?href", .again⟩,
   ⟨"client/chat.xsl", "ldh:chat-href('webalgebra')", .shell "webalgebra".toList⟩,
   ⟨"client/chat.xsl", "ldh:chat-href('webalgebra/' || $id || '/result')", .shell "webalgebra/{id}/result".toList⟩,
   ⟨"client/chat.xsl", "ldh:chat-href('webalgebra/answers')", .shell "webalgebra/answers".toList⟩,
@@ -90,7 +91,7 @@ theorem sites_confined (page : Str) (active : Option Pane) :
     ∀ s ∈ sites, ∀ r, s.target.uri page active = some r → SameOrigin page r := by
   intro s hs r hr
   simp only [sites, List.mem_cons, List.mem_nil_iff, or_false] at hs
-  rcases hs with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+  rcases hs with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
     first | exact shell_confined page _ active r hr | cases hr
 
 private def page : Str := "https://localhost:4443/?uri=https%3A%2F%2Fevil.example%2F".toList

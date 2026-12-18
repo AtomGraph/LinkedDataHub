@@ -283,6 +283,54 @@ test('a plan that shows a grid draws its graph as cards with their images, also 
     await assertCards(cards(chatOf(page, chatUri)).last());
 });
 
+// A Web-Algebra server that names a graph in the envelope (<wa:graph media-type="..."/>) instead of inlining it gives
+// it from the same result URL by Accept: the card asks for it as RDF/XML once and draws it as it draws an inlined one.
+// A server that names a graph it does not give as RDF/XML (406) leaves the card ended, without the graph's rows
+for (const given of ['as RDF/XML', 'not at all'])
+test(`a graph the envelope names is fetched from the result by Accept and drawn as an inlined one (given ${given})`, { tag: '@owner' }, async ({ page, allowNoise }) => {
+    await requireAssistant();
+    allowNoise.push({ pattern: /^HTTP 406: .*\/webalgebra\/named\/result$/, reason: 'a server that names a graph it does not give as RDF/XML answers 406' });
+    const AC = 'https://w3id.org/atomgraph/client#';
+    const plan = `<wa:plan xmlns:wa="${WA}"><wa:summary>Shows two presidents with their portraits.</wa:summary><wa:present xmlns:ac="${AC}" ac:mode="${AC}GridMode"/><wa:operations><wa:operation name="CONSTRUCT"/></wa:operations><CONSTRUCT xmlns="${WA}"><endpoint>https://query.wikidata.org/sparql</endpoint><query>CONSTRUCT { ?p &lt;http://xmlns.com/foaf/0.1/depiction&gt; ?image } WHERE { ?p &lt;http://www.wikidata.org/prop/direct/P18&gt; ?image } LIMIT 2</query></CONSTRUCT></wa:plan>`;
+    const people = [['Q76', 'Barack Obama'], ['Q207', 'George W. Bush']];
+    const graph = `<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#" xmlns:foaf="http://xmlns.com/foaf/0.1/">${people.map(([q, name]) =>
+        `<rdf:Description rdf:about="http://www.wikidata.org/entity/${q}"><rdfs:label>${name}</rdfs:label><foaf:depiction rdf:resource="https://images.example/${q}.svg"/></rdf:Description>`).join('')}</rdf:RDF>`;
+    const execution = `<wa:execution xmlns:wa="${WA}"><wa:id>named</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="CONSTRUCT" depth="0" outcome="complete" elapsed="300"/></wa:steps><wa:result><wa:graph triples="${people.length * 2}" media-type="application/rdf+xml"/></wa:result></wa:execution>`;
+    const accepted = [];
+    await page.route(/\/webalgebra\/plans$/, route => route.fulfill({ status: 200, contentType: 'application/xml', body: plan }));
+    await page.route(/\/webalgebra$/, route => route.fulfill({ status: 202, contentType: 'application/xml', body: `<wa:execution xmlns:wa="${WA}"><wa:id>named</wa:id></wa:execution>` }));
+    await page.route(/\/webalgebra\/named\/result$/, route => {
+        const accept = route.request().headers()['accept'] ?? '';
+        accepted.push(accept);
+        if (!accept.startsWith('application/rdf+xml')) return route.fulfill({ status: 200, contentType: 'application/xml', body: execution });
+        return given === 'as RDF/XML'
+            ? route.fulfill({ status: 200, contentType: 'application/rdf+xml', body: graph })
+            : route.fulfill({ status: 406, contentType: 'application/xml', body: `<wa:execution xmlns:wa="${WA}"><wa:status>error</wa:status><wa:message>Not acceptable</wa:message></wa:execution>` });
+    });
+    await page.route(/\/webalgebra\/answers$/, route => route.fulfill({ status: 200, contentType: 'application/xml', body: `<wa:answer xmlns:wa="${WA}"><div xmlns="${XHTML}"><p>Two presidents, with their portraits.</p></div></wa:answer>` }));
+    await page.route(/^https:\/\/images\.example\//, route => route.fulfill({ status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>' }));
+    await page.route(/query\.wikidata\.org/, route => route.fulfill({ status: 200, contentType: 'application/rdf+xml', body: '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"/>' }));
+
+    await goto(page, inMode(scratch.container, CONTENT_MODE));
+    await button(page).click();
+    const chatUri = await ephemeral(page).locator('.ldh-chat').getAttribute('data-chat');
+    await composer(chatOf(page, chatUri)).fill('Show the latest presidents with images');
+    await composer(chatOf(page, chatUri)).press('Enter');
+
+    const card = cards(chatOf(page, chatUri)).last();
+    // the card ends either way: its outcome is set once the execution has ended
+    await expect(card).toHaveAttribute('data-outcome', /\S/, { timeout: 30_000 });
+    const grid = card.locator(`.ldh-chat-result-block[data-mode="${AC}GridMode"] ul.ldh-grid-block a.card`);
+    if (given === 'as RDF/XML') {
+        await expect(grid).toHaveCount(2, { timeout: 30_000 });
+        for (const [q] of people)
+            await expect(card.locator(`.ldh-chat-result-block a.card[title="http://www.wikidata.org/entity/${q}"] .img img`)).toHaveAttribute('src', `https://images.example/${q}.svg`);
+    }
+    else await expect(grid).toHaveCount(0);
+    // asked for as RDF/XML once, after the envelope named it
+    expect(accepted.filter(accept => accept.startsWith('application/rdf+xml'))).toHaveLength(1);
+});
+
 test('a plan that shows a timeline draws each row as a span, the one still under way included', { tag: '@owner' }, async ({ page }) => {
     await requireAssistant();
     const AC = 'https://w3id.org/atomgraph/client#';
