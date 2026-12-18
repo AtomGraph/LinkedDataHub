@@ -621,4 +621,62 @@ public class GraphVersioningServiceTest
         assertTrue(service.getRepository(app).isEmpty(), "its repository taken away: no longer versioned");
     }
 
+    private static Resource describeRepository(Model context, String app)
+    {
+        Resource repo = context.createResource("urn:linkeddatahub:versioning/test").
+            addProperty(RDF.type, context.createResource(org.apache.jena.sparql.vocabulary.DOAP.NS + "GitRepository")).
+            addProperty(org.apache.jena.sparql.vocabulary.DOAP.location, context.createResource("https://github.com/example/versions"));
+        context.createResource(app).addProperty(com.atomgraph.linkeddatahub.vocabulary.LDS.versioningRepository, repo);
+        return repo;
+    }
+
+    @Test
+    public void testRepositoryWithoutApiBaseIsOnGitHub()
+    {
+        Model context = ModelFactory.createDefaultModel();
+        String app = "urn:linkeddatahub:apps/test";
+        describeRepository(context, app).addProperty(GraphVersioningService.authToken, "token");
+
+        GraphVersioningService service = new GraphVersioningService(context, mock(jakarta.ws.rs.client.Client.class));
+        assertEquals(GitHubClient.API_BASE, service.getRepository(app).orElseThrow().client().getApiBase());
+    }
+
+    @Test
+    public void testRepositoryWithoutApiBaseOrTokenIsNotVersioned()
+    {
+        // github.com takes no write without a token
+        Model context = ModelFactory.createDefaultModel();
+        String app = "urn:linkeddatahub:apps/test";
+        describeRepository(context, app);
+
+        GraphVersioningService service = new GraphVersioningService(context, mock(jakarta.ws.rs.client.Client.class));
+        assertTrue(service.getRepository(app).isEmpty());
+    }
+
+    @Test
+    public void testRepositoryAtApiBase()
+    {
+        // a GitHub-compatible API served elsewhere, which may not ask for a token
+        Model context = ModelFactory.createDefaultModel();
+        String app = "urn:linkeddatahub:apps/test";
+        describeRepository(context, app).addProperty(com.atomgraph.linkeddatahub.vocabulary.GitHub.apiBase, context.createResource("http://github-api:8080/"));
+
+        GraphVersioningService service = new GraphVersioningService(context, mock(jakarta.ws.rs.client.Client.class));
+        GitHubClient client = service.getRepository(app).orElseThrow().client();
+        assertEquals(URI.create("http://github-api:8080/"), client.getApiBase());
+        assertEquals("example", client.getOwner());
+        assertEquals("versions", client.getRepo());
+    }
+
+    @Test
+    public void testLiteralApiBaseIsNotVersioned()
+    {
+        Model context = ModelFactory.createDefaultModel();
+        String app = "urn:linkeddatahub:apps/test";
+        describeRepository(context, app).addProperty(com.atomgraph.linkeddatahub.vocabulary.GitHub.apiBase, "http://github-api:8080/");
+
+        GraphVersioningService service = new GraphVersioningService(context, mock(jakarta.ws.rs.client.Client.class));
+        assertTrue(service.getRepository(app).isEmpty());
+    }
+
 }

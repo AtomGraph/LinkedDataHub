@@ -205,6 +205,8 @@ _:warning: Do not use blank nodes to identify applications or services. We recom
 
   Multiple dataspaces can be versioned into different repositories with different tokens. The token never appears in the environment or the process table — it is merged into the internal context dataset from the Docker secret, the same mechanism used for SPARQL service credentials.
 
+  A repository on a GitHub Enterprise Server, or on any server of the GitHub REST API, is reached at the address given by `github:apiBase` (an IRI; `https://api.github.com` when absent), for example `github:apiBase <https://github.example.com/api/v3>`. A repository with its own `github:apiBase` may have no token, and its requests then carry no `Authorization` header. The HTTP test suite versions its writes this way, to the GitHub API test server in `tests/github-api`.
+
   ### Secrets
 
   Secrets used in `docker-compose.yml`:

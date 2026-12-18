@@ -51,6 +51,9 @@
 #         doap:location <https://github.com/OWNER/REPO> ;
 #         github:branch "main" ;
 #         github:pathPrefix "graphs" .
+#     # a GitHub Enterprise Server, or another server of the GitHub REST API, is named by its API address:
+#     #   github:apiBase <https://github.example.com/api/v3> ;
+#     # a server at its own github:apiBase may take no token, in which case none goes into secrets/credentials.trig
 # }
 
 # root end-user - service description

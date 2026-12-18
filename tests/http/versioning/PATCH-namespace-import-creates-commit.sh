@@ -2,10 +2,10 @@
 set -euo pipefail
 
 # requires the admin dataspace configured with lds:versioningRepository pointing at $VERSIONING_TEST_REPO ("owner/repo")
-# under the path prefix $ADMIN_VERSIONING_PATH_PREFIX, with the token in secrets/credentials.trig
+# under the path prefix $ADMIN_VERSIONING_PATH_PREFIX, served by the GitHub API at $VERSIONING_API_BASE (github_api in run.sh)
 
-if [ -z "${VERSIONING_TEST_REPO:-}" ] || [ -z "${GITHUB_TOKEN:-}" ] || [ -z "${ADMIN_VERSIONING_PATH_PREFIX:-}" ] || ! command -v gh > /dev/null; then
-    echo "SKIPPED: VERSIONING_TEST_REPO/GITHUB_TOKEN/ADMIN_VERSIONING_PATH_PREFIX not set or gh CLI not available"
+if [ -z "${VERSIONING_TEST_REPO:-}" ] || [ -z "${ADMIN_VERSIONING_PATH_PREFIX:-}" ] || ! command -v jq > /dev/null; then
+    echo "SKIPPED: VERSIONING_TEST_REPO/ADMIN_VERSIONING_PATH_PREFIX not set or jq not available"
     exit 0
 fi
 
@@ -25,7 +25,7 @@ marker=$(uuidgen | tr '[:upper:]' '[:lower:]')
 
 head_sha()
 {
-    gh api "repos/${VERSIONING_TEST_REPO}/commits?path=${path}&sha=${VERSIONING_TEST_BRANCH:-main}&per_page=1" --jq '.[0].sha' 2> /dev/null || true
+    github_api "commits?path=${path}&sha=${VERSIONING_TEST_BRANCH:-main}&per_page=1" 2> /dev/null | jq -r '.[0].sha // empty' 2> /dev/null || true
 }
 
 wait_for_commit_after()

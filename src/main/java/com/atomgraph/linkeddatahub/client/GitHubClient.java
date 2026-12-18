@@ -75,6 +75,7 @@ public class GitHubClient
     public static final int MAX_COMMIT_PAGES = 10;
 
     private final WebTarget endpoint;
+    private final URI apiBase;
     private final String authorization;
     private final String owner, repo, branch;
 
@@ -105,8 +106,8 @@ public class GitHubClient
      * Constructs a client for one repository branch.
      *
      * @param client HTTP client (must perform standard TLS server verification)
-     * @param apiBase API base URI (<code>https://api.github.com</code> in production, overridable for tests)
-     * @param token access token
+     * @param apiBase API base URI (<code>https://api.github.com</code> for github.com, another for a GitHub Enterprise Server or a test server)
+     * @param token access token, or null to send requests without an <code>Authorization</code> header
      * @param owner repository owner
      * @param repo repository name
      * @param branch branch name
@@ -114,7 +115,8 @@ public class GitHubClient
     public GitHubClient(Client client, URI apiBase, String token, String owner, String repo, String branch)
     {
         this.endpoint = client.target(apiBase);
-        this.authorization = "Bearer " + token;
+        this.apiBase = apiBase;
+        this.authorization = token != null ? "Bearer " + token : null; // a null header value is no header at all (Invocation.Builder.header())
         this.owner = owner;
         this.repo = repo;
         this.branch = branch;
@@ -356,6 +358,16 @@ public class GitHubClient
 
             return Optional.empty();
         }
+    }
+
+    /**
+     * Returns the API base URI the requests are sent to.
+     *
+     * @return API base URI
+     */
+    public URI getApiBase()
+    {
+        return apiBase;
     }
 
     /**

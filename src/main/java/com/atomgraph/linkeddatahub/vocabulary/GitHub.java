@@ -46,4 +46,11 @@ public class GitHub
     /** Path prefix property for graph files in a versioning repository */
     public static final Property pathPrefix = m_model.createDataProperty( NS + "pathPrefix" );
 
+    /**
+     * API base property of a versioning repository: the address its GitHub REST API is served at.
+     * Absent, the repository is on github.com and the API is <code>https://api.github.com</code>; a GitHub Enterprise
+     * Server serves it at <code>https://HOST/api/v3</code>, and a test server at its own address.
+     */
+    public static final Property apiBase = m_model.createObjectProperty( NS + "apiBase" );
+
 }

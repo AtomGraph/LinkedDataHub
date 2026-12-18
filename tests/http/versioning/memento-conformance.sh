@@ -8,9 +8,9 @@ set -euo pipefail
 # two (where both are as close), and before and after the history.
 
 # requires a dataspace configured with lds:versioningRepository (branch "main", path prefix "graphs")
-# pointing at $VERSIONING_TEST_REPO ("owner/repo"), with the token in secrets/credentials.trig
-if [ -z "${VERSIONING_TEST_REPO:-}" ] || [ -z "${GITHUB_TOKEN:-}" ] || ! command -v gh > /dev/null; then
-    echo "SKIPPED: VERSIONING_TEST_REPO/GITHUB_TOKEN not set or gh CLI not available"
+# pointing at $VERSIONING_TEST_REPO ("owner/repo"), served by the GitHub API at $VERSIONING_API_BASE (github_api in run.sh)
+if [ -z "${VERSIONING_TEST_REPO:-}" ] || ! command -v jq > /dev/null; then
+    echo "SKIPPED: VERSIONING_TEST_REPO not set or jq not available"
     exit 0
 fi
 
@@ -57,8 +57,8 @@ put_document()
 # the file's history as GitHub lists it, most recent first: SHA and author datetime in seconds, as the server reads it
 history()
 {
-    gh api "repos/${VERSIONING_TEST_REPO}/commits?path=${path}&sha=${VERSIONING_TEST_BRANCH:-main}&per_page=100" \
-        --jq '.[] | "\(.sha)\t\(.commit.author.date | fromdateiso8601)"' 2> /dev/null || true
+    github_api "commits?path=${path}&sha=${VERSIONING_TEST_BRANCH:-main}&per_page=100" 2> /dev/null \
+        | jq -r '.[] | "\(.sha)\t\(.commit.author.date | fromdateiso8601)"' 2> /dev/null || true
 }
 
 iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2> /dev/null || date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ; }

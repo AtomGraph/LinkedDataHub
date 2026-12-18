@@ -1,0 +1,83 @@
+name: GitHub-API-contract
+
+# Graph versioning's contract with the GitHub REST API, run by GitHubClientContractTest against the two servers it
+# is kept to: the GitHub API test server (tests/github-api) that the HTTP suite versions its writes to, whenever the
+# client or the server changes, and GitHub itself once a night. The same test passing against both is what keeps the
+# HTTP suite's versioning honest without spending GitHub's rate limit on every run.
+
+on:
+  push:
+    paths:
+      - 'src/main/java/com/atomgraph/linkeddatahub/client/GitHubClient.java'
+      - 'src/test/java/com/atomgraph/linkeddatahub/client/GitHubClientContractTest.java'
+      - 'tests/github-api/**'
+      - '.github/workflows/github-api-contract.yml'
+  schedule:
+    - cron: '37 3 * * *'
+  workflow_dispatch:
+
+jobs:
+  test-server:
+    name: Against the GitHub API test server
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up Java 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - name: Checkout code
+        uses: actions/checkout@v7
+      - name: Build the test server and run its own tests
+        run: mvn -B package
+        working-directory: tests/github-api
+      - name: Start the test server
+        run: |
+          PORT=8089 nohup java -jar tests/github-api/target/github-api.jar > github-api.log 2>&1 &
+          for i in $(seq 1 30); do curl -s -o /dev/null http://localhost:8089/repos/ci/contract/commits && break; sleep 1; done
+      - name: Run the contract test
+        run: mvn -B -Pstandalone test -Dtest=GitHubClientContractTest -Dsurefire.failIfNoSpecifiedTests=false
+        env:
+          GITHUB_API_CONTRACT_REPO: ci/contract
+          GITHUB_API_CONTRACT_BASE: http://localhost:8089
+
+  github:
+    name: Against GitHub
+    # once a night or by hand: it spends the token's rate limit (some 50 requests)
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    env:
+      VERSIONING_TEST_TOKEN: ${{ secrets.VERSIONING_TEST_TOKEN }} # absent on forks - the job then skips its steps
+      VERSIONING_TEST_REPO: ${{ vars.VERSIONING_TEST_REPO }}
+    steps:
+      - name: Set up Java 21
+        if: env.VERSIONING_TEST_TOKEN != ''
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - name: Checkout code
+        if: env.VERSIONING_TEST_TOKEN != ''
+        uses: actions/checkout@v7
+      # its own branch, so that a concurrent writer to the repository does not take the head from under it
+      - name: Create the contract branch
+        if: env.VERSIONING_TEST_TOKEN != ''
+        env:
+          GH_TOKEN: ${{ secrets.VERSIONING_TEST_TOKEN }}
+        run: |
+          branch="contract-${{ github.run_id }}"
+          base_sha=$(gh api "repos/$VERSIONING_TEST_REPO/git/ref/heads/main" --jq '.object.sha')
+          gh api "repos/$VERSIONING_TEST_REPO/git/refs" -f ref="refs/heads/$branch" -f sha="$base_sha" > /dev/null
+          echo "CONTRACT_BRANCH=$branch" >> "$GITHUB_ENV"
+      - name: Run the contract test
+        if: env.VERSIONING_TEST_TOKEN != ''
+        run: mvn -B -Pstandalone test -Dtest=GitHubClientContractTest -Dsurefire.failIfNoSpecifiedTests=false
+        env:
+          GITHUB_API_CONTRACT_REPO: ${{ vars.VERSIONING_TEST_REPO }}
+          GITHUB_API_CONTRACT_TOKEN: ${{ secrets.VERSIONING_TEST_TOKEN }}
+          GITHUB_API_CONTRACT_BRANCH: ${{ env.CONTRACT_BRANCH }}
+      - name: Delete the contract branch
+        if: always() && env.CONTRACT_BRANCH != ''
+        env:
+          GH_TOKEN: ${{ secrets.VERSIONING_TEST_TOKEN }}
+        run: gh api -X DELETE "repos/$VERSIONING_TEST_REPO/git/refs/heads/$CONTRACT_BRANCH" || true

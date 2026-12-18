@@ -31,3 +31,4 @@
 /rdf/target/
 /src/main/js/graph3d/node_modules
 /src/main/js/sparql/node_modules
+/tests/github-api/target

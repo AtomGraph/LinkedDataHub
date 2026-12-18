@@ -180,9 +180,16 @@ public class GraphVersioningService
 
     private Repository repository(Resource app, Resource repo, Client client)
     {
-        if (!repo.hasProperty(DOAP.location) || !repo.hasProperty(authToken))
+        // github.com takes no write without a token; a server at its own github:apiBase may not ask for one
+        Resource apiBase = repo.getPropertyResourceValue(GitHub.apiBase);
+        if (!repo.hasProperty(DOAP.location) || (apiBase == null && !repo.hasProperty(authToken)))
         {
             if (log.isWarnEnabled()) log.warn("Versioning repository of application <{}> is missing doap:location or a:authToken, versioning disabled for it", app.getURI());
+            return null;
+        }
+        if (apiBase != null && !apiBase.isURIResource())
+        {
+            if (log.isWarnEnabled()) log.warn("github:apiBase of the versioning repository of application <{}> is not a URI, versioning disabled for it", app.getURI());
             return null;
         }
 
@@ -194,12 +201,13 @@ public class GraphVersioningService
             return null;
         }
 
-        String token = repo.getProperty(authToken).getString();
+        String token = repo.hasProperty(authToken) ? repo.getProperty(authToken).getString() : null;
         String branch = repo.hasProperty(GitHub.branch) ? repo.getProperty(GitHub.branch).getString() : "main";
         String pathPrefix = repo.hasProperty(GitHub.pathPrefix) ? repo.getProperty(GitHub.pathPrefix).getString() : "graphs";
+        URI api = apiBase != null ? URI.create(apiBase.getURI()) : GitHubClient.API_BASE;
 
-        if (log.isInfoEnabled()) log.info("Graph versioning enabled for application <{}> into {} (branch '{}', path prefix '{}')", app.getURI(), location, branch, pathPrefix);
-        return new Repository(new GitHubClient(client, GitHubClient.API_BASE, token, segments[0], segments[1], branch), pathPrefix);
+        if (log.isInfoEnabled()) log.info("Graph versioning enabled for application <{}> into {} through {} (branch '{}', path prefix '{}')", app.getURI(), location, api, branch, pathPrefix);
+        return new Repository(new GitHubClient(client, api, token, segments[0], segments[1], branch), pathPrefix);
     }
 
     /**
