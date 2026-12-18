@@ -1,9 +1,17 @@
-# enables the credentials secret for the graph versioning tests; added by CI only when the test token is configured
+# graph versioning for the HTTP suite: the GitHub API test server (tests/github-api) that system.trig's versioning
+# repositories name as their github:apiBase, and the credentials secret that holds their a:authToken. The server takes
+# any token and none; the suite gives one anyway, so GET-html-no-credentials.sh has a secret to look for.
 # NB: relative paths resolve against the project directory (the first compose file's folder), not this file's
 secrets:
   credentials:
     file: ./secrets/credentials.trig
 services:
+  github-api:
+    build: ./tests/github-api
+    ports:
+      - 127.0.0.1:8089:8080 # the suite reads the commits back through it (github_api in run.sh)
   linkeddatahub:
     secrets:
       - credentials
+    depends_on:
+      - github-api

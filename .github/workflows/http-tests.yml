@@ -10,8 +10,11 @@ jobs:
       MAVEN_CENTRAL: https://repo1.maven.org/maven2/ # the Jena distribution, as the Dockerfile fetches it
       JENA_VERSION: 6.3.0
       BASE_URI: https://localhost:4443/
-      VERSIONING_TEST_TOKEN: ${{ secrets.VERSIONING_TEST_TOKEN }} # absent on forks - the versioning suite then skips
-      VERSIONING_TEST_REPO: ${{ vars.VERSIONING_TEST_REPO }}
+      # the versioning suite commits to the GitHub API test server, and reads the commits back through it (github_api in run.sh)
+      VERSIONING_TEST_REPO: ci/versioning
+      VERSIONING_API_BASE: http://localhost:8089
+      VERSIONING_PATH_PREFIX: graphs
+      ADMIN_VERSIONING_PATH_PREFIX: graphs-admin
     steps:
       - name: Install Linux packages
         run: sudo apt-get update && sudo apt-get install -qq raptor2-utils libxml2-utils && sudo apt-get install curl
@@ -101,25 +104,22 @@ jobs:
           echo "FUSEKI_ADMIN_PASSWORD=$fuseki_admin_password" >> "$GITHUB_ENV"
         shell: bash
       - name: Enable graph versioning
-        if: env.VERSIONING_TEST_TOKEN != ''
-        env:
-          GH_TOKEN: ${{ secrets.VERSIONING_TEST_TOKEN }}
         run: |
-          # Each run commits to its own branch. The Contents API takes an optimistic lock on the branch
-          # head rather than the file, so concurrent runs sharing one branch lose the race against each
-          # other; versioning is best-effort and async, so the lost commits surface as unrelated test
-          # timeouts. A per-run path prefix isolates the files but not the head, which is the contended part.
-          branch="ci-${{ github.run_id }}"
-          base_sha=$(gh api "repos/$VERSIONING_TEST_REPO/git/ref/heads/main" --jq '.object.sha')
-          gh api "repos/$VERSIONING_TEST_REPO/git/refs" -f ref="refs/heads/$branch" -f sha="$base_sha" > /dev/null
-          echo "Created versioning test branch '$branch' at ${base_sha:0:9}"
+          # Versioning commits to the GitHub API test server (tests/github-api, run by docker-compose.versioning.yml): a git
+          # repository behind the part of GitHub's REST API that versioning calls, made afresh for this run: no GitHub
+          # token, no rate limit and no branch shared with other runs. GitHubClientContractTest holds it to GitHub's contract
+          # (github-api-contract.yml). The token below is random and the server ignores it: the credentials path stays the
+          # deployment's, and GET-html-no-credentials.sh has a secret to look for
+          token=$(openssl rand -hex 20)
+          echo "::add-mask::$token"
+          echo "VERSIONING_TOKEN=$token" >> "$GITHUB_ENV"
 
           # the root admin is versioned beside the end-user dataspace, on the same branch under its own path prefix, so that
           # the same slug in the two lands in two files
-          printf '@prefix a:\t<https://w3id.org/atomgraph/core#> .\n\n<urn:linkeddatahub:versioning/end-user>\n{\n    <urn:linkeddatahub:versioning/end-user> a:authToken "%s" .\n}\n\n<urn:linkeddatahub:versioning/admin>\n{\n    <urn:linkeddatahub:versioning/admin> a:authToken "%s" .\n}\n' "$VERSIONING_TEST_TOKEN" "$VERSIONING_TEST_TOKEN" > ./secrets/credentials.trig
+          printf '@prefix a:\t<https://w3id.org/atomgraph/core#> .\n\n<urn:linkeddatahub:versioning/end-user>\n{\n    <urn:linkeddatahub:versioning/end-user> a:authToken "%s" .\n}\n\n<urn:linkeddatahub:versioning/admin>\n{\n    <urn:linkeddatahub:versioning/admin> a:authToken "%s" .\n}\n' "$token" "$token" > ./secrets/credentials.trig
           cat >> ./tests/http/config/system.trig <<EOF
 
-          # GitHub-backed graph versioning (appended by CI; per-run branch isolates concurrent runs)
+          # graph versioning (appended by CI) to the GitHub API test server
 
           @prefix doap:	<http://usefulinc.com/ns/doap#> .
           @prefix github:	<https://w3id.org/atomgraph/linkeddatahub/services/github#> .
@@ -132,9 +132,10 @@ jobs:
           <urn:linkeddatahub:versioning/end-user>
           {
               <urn:linkeddatahub:versioning/end-user> a doap:GitRepository ;
-                  doap:location <https://github.com/$VERSIONING_TEST_REPO> ;
-                  github:branch "$branch" ;
-                  github:pathPrefix "graphs-${{ github.run_id }}" .
+                  doap:location <http://github-api:8080/$VERSIONING_TEST_REPO> ;
+                  github:apiBase <http://github-api:8080/> ;
+                  github:branch "main" ;
+                  github:pathPrefix "graphs" .
           }
 
           <urn:linkeddatahub:apps/admin>
@@ -145,15 +146,13 @@ jobs:
           <urn:linkeddatahub:versioning/admin>
           {
               <urn:linkeddatahub:versioning/admin> a doap:GitRepository ;
-                  doap:location <https://github.com/$VERSIONING_TEST_REPO> ;
-                  github:branch "$branch" ;
-                  github:pathPrefix "graphs-admin-${{ github.run_id }}" .
+                  doap:location <http://github-api:8080/$VERSIONING_TEST_REPO> ;
+                  github:apiBase <http://github-api:8080/> ;
+                  github:branch "main" ;
+                  github:pathPrefix "graphs-admin" .
           }
           EOF
           echo "COMPOSE_VERSIONING=-f ./tests/http/docker-compose.versioning.yml" >> "$GITHUB_ENV"
-          echo "VERSIONING_PATH_PREFIX=graphs-${{ github.run_id }}" >> "$GITHUB_ENV"
-          echo "ADMIN_VERSIONING_PATH_PREFIX=graphs-admin-${{ github.run_id }}" >> "$GITHUB_ENV"
-          echo "VERSIONING_TEST_BRANCH=$branch" >> "$GITHUB_ENV"
         shell: bash
       - name: Build Docker image & Run Docker containers
         run: docker compose -f docker-compose.yml -f ./tests/http/docker-compose.http-tests.yml ${COMPOSE_VERSIONING:-} --env-file ./tests/http/.env up --build -d
@@ -169,8 +168,7 @@ jobs:
         shell: bash
         working-directory: tests/http
         env:
-          GITHUB_TOKEN: ${{ secrets.VERSIONING_TEST_TOKEN }} # the versioning suite (and its gh api calls) authenticate with this; empty = suite skips
-          VERSIONING_TEST_BRANCH: ${{ env.VERSIONING_TEST_BRANCH }} # the per-run branch the suite polls; unset = main
+          GITHUB_TOKEN: ${{ env.VERSIONING_TOKEN }} # the versioning repositories' token, which GET-html-no-credentials.sh looks for in pages
       - name: Generate test summary
         if: always()
         run: python3 scripts/generate_test_summary.py tests/http/out tests/http/out/report.md
@@ -184,7 +182,7 @@ jobs:
         if: failure()
         run: |
           mkdir -p tests/http/out/containers
-          timeout 300 docker compose -f docker-compose.yml -f ./tests/http/docker-compose.http-tests.yml --env-file ./tests/http/.env logs --no-color > tests/http/out/containers/compose.log 2>&1 || true
+          timeout 300 docker compose -f docker-compose.yml -f ./tests/http/docker-compose.http-tests.yml ${COMPOSE_VERSIONING:-} --env-file ./tests/http/.env logs --no-color > tests/http/out/containers/compose.log 2>&1 || true
           timeout 300 docker compose --env-file ./tests/http/.env exec -T linkeddatahub sh -c 'for f in /usr/local/tomcat/logs/*; do echo "=== $f ==="; cat "$f"; done' > tests/http/out/containers/tomcat.log 2>&1 || true
           timeout 300 docker compose -f docker-compose.yml -f ./tests/http/docker-compose.http-tests.yml --env-file ./tests/http/.env exec -T linkeddatahub-remote sh -c 'for f in /usr/local/tomcat/logs/*; do echo "=== $f ==="; cat "$f"; done' > tests/http/out/containers/tomcat-remote.log 2>&1 || true
       - name: Upload test results and container logs

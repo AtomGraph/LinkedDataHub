@@ -308,6 +308,20 @@ function purge_cache()
     fi
 }
 
+# GET from the versioning repository through the GitHub REST API that graph versioning commits to: github_api PATH [ACCEPT].
+# PATH is relative to the repository (commits?path=..., contents/...?ref=...), the API is $VERSIONING_API_BASE (GitHub's own
+# when unset) and the token $GITHUB_TOKEN, if any. Fails on an error status, so a missing file is a non-zero exit
+function github_api()
+{
+    local accept="${2:-application/vnd.github+json}"
+    local args=(-s -f -H "Accept: $accept" -H "X-GitHub-Api-Version: 2022-11-28")
+    if [ -n "${GITHUB_TOKEN:-}" ]; then
+        args+=(-H "Authorization: Bearer $GITHUB_TOKEN")
+    fi
+
+    curl "${args[@]}" "${VERSIONING_API_BASE:-https://api.github.com}/repos/${VERSIONING_TEST_REPO}/$1"
+}
+
 export OWNER_URI="$(webid-uri.sh "$OWNER_CERT_FILE")"
 if [ -z "$OWNER_URI" ]; then
     echo "Failed to extract the owner's WebID URI from the cert file: $OWNER_CERT_FILE"
@@ -330,6 +344,7 @@ export -f initialize_dataset
 export -f purge_cache
 export -f reset_packages
 export -f clear_ontology
+export -f github_api
 
 export HTTP_TEST_ROOT="$PWD"
 

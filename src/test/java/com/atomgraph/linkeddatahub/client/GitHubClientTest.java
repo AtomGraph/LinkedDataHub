@@ -57,8 +57,8 @@ public class GitHubClientTest
     private Client httpClient;
     private GitHubClient gitHubClient;
 
-    /** Requests received by the fake server: method, path+query, Accept header, body */
-    private record Received(String method, String uri, String accept, String body) { }
+    /** Requests received by the fake server: method, path+query, Accept header, Authorization header, body */
+    private record Received(String method, String uri, String accept, String authorization, String body) { }
     private final List<Received> received = new ArrayList<>();
 
     private String fileSha = null; // null = file does not exist on the fake server
@@ -106,7 +106,7 @@ public class GitHubClientTest
             body = new String(in.readAllBytes(), StandardCharsets.UTF_8);
         }
         received.add(new Received(exchange.getRequestMethod(), exchange.getRequestURI().toString(),
-            exchange.getRequestHeaders().getFirst("Accept"), body));
+            exchange.getRequestHeaders().getFirst("Accept"), exchange.getRequestHeaders().getFirst("Authorization"), body));
 
         if (rateLimitResponses > 0)
         {
@@ -243,6 +243,28 @@ public class GitHubClientTest
         assertEquals("https://localhost/agent#this", put.getJsonObject("author").getString("name"));
         assertEquals("<a> <b> <c> .\n", new String(Base64.getDecoder().decode(put.getString("content")), StandardCharsets.UTF_8));
         assertEquals("commit-2", commit.commitSha());
+    }
+
+    @Test
+    public void testRequestsCarryTheToken()
+    {
+        gitHubClient.putFile("graphs/doc.nt", "v1".getBytes(StandardCharsets.UTF_8), "PUT", "agent");
+
+        assertEquals(2, received.size());
+        received.forEach(r -> assertEquals("Bearer test-token", r.authorization()));
+    }
+
+    @Test
+    public void testRequestsWithoutATokenCarryNoAuthorization()
+    {
+        // a server at its own API base, such as a test server, may take requests without a token
+        GitHubClient anonymous = new GitHubClient(httpClient, URI.create("http://localhost:" + server.getAddress().getPort()), null, "acme", "graphs", "main");
+        anonymous.putFile("graphs/doc.nt", "v1".getBytes(StandardCharsets.UTF_8), "PUT", "agent");
+        anonymous.getFileAtCommit("graphs/doc.nt", "main");
+        anonymous.listCommits("graphs/doc.nt");
+
+        assertEquals(4, received.size());
+        received.forEach(r -> assertNull(r.authorization(), r.method() + " " + r.uri() + " carries no Authorization"));
     }
 
     @Test
