@@ -1416,6 +1416,19 @@ exclude-result-prefixes="#all"
                 <xsl:sequence select="ldh:chat-steps($context('card'), $execution)"/>
                 <xsl:sequence select="ldh:poll-execution($context)"/>
             </xsl:when>
+            <!-- a graph the envelope names rather than inlines (<wa:graph media-type="..."/>) is fetched from the same
+                 result as RDF/XML, and takes the place of the name; an envelope that inlines its graph is read as it is -->
+            <xsl:when test="$response?status = 200 and $execution/wa:status = 'complete' and exists($execution/wa:result/wa:graph)">
+                <xsl:variable name="graph-request" select="map{ 'method': 'GET', 'href': $context('result-request')?href, 'headers': map{ 'Accept': 'application/rdf+xml' } }" as="map(*)"/>
+                <xsl:variable name="context" select="map:merge(($context, map{ 'graph-request': $graph-request, 'execution': $execution }), map{ 'duplicates': 'use-last' })" as="map(*)"/>
+                <xsl:sequence select="
+                  ixsl:http-request($graph-request)
+                    => ixsl:catch(ldh:result-graph-unreached#1)
+                    => ixsl:then(ldh:rethread-response($context, ?, 'graph-response'))
+                    => ixsl:then(ldh:handle-response(?, 'graph-response'))
+                    => ixsl:then(ldh:result-graph-response#1)
+                "/>
+            </xsl:when>
             <xsl:when test="$response?status = 200 and $execution/wa:status = 'complete'">
                 <xsl:sequence select="ldh:execution-ended($context, $execution)"/>
             </xsl:when>
@@ -1428,6 +1441,53 @@ exclude-result-prefixes="#all"
             </xsl:otherwise>
         </xsl:choose>
     </xsl:function>
+
+    <!-- the named graph as RDF/XML: the execution goes on with it in the place of its name, so whatever reads the
+         execution from here on reads it as it reads an inlined one. A server that names a graph it
+         does not give as RDF/XML (406), or a request that never got an answer, leaves the name, and the execution ends
+         without the graph's rows -->
+    <xsl:function name="ldh:result-graph-response" as="item()*" ixsl:updating="yes">
+        <xsl:param name="context" as="map(*)"/>
+        <xsl:variable name="response" select="$context('graph-response')" as="map(*)"/>
+        <xsl:variable name="graph" select="if ($response?status = 200) then $response?body/rdf:RDF else ()" as="element()?"/>
+        <xsl:variable name="execution" as="element()">
+            <xsl:choose>
+                <xsl:when test="exists($graph)">
+                    <xsl:apply-templates select="$context('execution')" mode="ldh:ResultGraph">
+                        <xsl:with-param name="graph" select="$graph" tunnel="yes"/>
+                    </xsl:apply-templates>
+                </xsl:when>
+                <xsl:otherwise>
+                    <xsl:sequence select="$context('execution')"/>
+                </xsl:otherwise>
+            </xsl:choose>
+        </xsl:variable>
+
+        <xsl:sequence select="ldh:execution-ended($context, $execution)"/>
+    </xsl:function>
+
+    <!-- a graph request that got no answer at all, as a response without a status: the execution then ends as the
+         envelope reported it -->
+    <xsl:function name="ldh:result-graph-unreached" as="map(*)">
+        <xsl:param name="error" as="item()*"/>
+
+        <xsl:sequence select="map{ 'status': 0, 'headers': map{} }"/>
+    </xsl:function>
+
+    <xsl:template match="@* | node()" mode="ldh:ResultGraph">
+        <xsl:copy>
+            <xsl:apply-templates select="@* | node()" mode="#current"/>
+        </xsl:copy>
+    </xsl:template>
+
+    <!-- the result's graphs are given as one: it takes the place of the first name, and the others go -->
+    <xsl:template match="wa:result/wa:graph" mode="ldh:ResultGraph">
+        <xsl:param name="graph" as="element()" tunnel="yes"/>
+
+        <xsl:if test="empty(preceding-sibling::wa:graph)">
+            <xsl:sequence select="$graph"/>
+        </xsl:if>
+    </xsl:template>
 
     <!-- the rows as the executor reports them: one per operation entered, in execution order, so a ForEach shows its
          iterations; they replace the planned rows, which for a plan without iteration are the same rows in a new
