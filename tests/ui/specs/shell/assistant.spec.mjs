@@ -804,7 +804,53 @@ test('a replay without a digest is compared by its row count alone', { tag: '@ow
     await expect(again.locator('.ldh-chat-replay-changed')).toContainText(/2 rows when asked; 3 now|2 filas al preguntar; 3 ahora/, { timeout: 30_000 });
 });
 
-test('a replay the plan service refuses says why, in its own words', { tag: '@owner' }, async ({ page }) => {
+// A plan service that answers with a reason of its own was reached, whatever the status: a 503 without a model key
+// says the key is missing, any other reason says the service refused, and only an answer without a reason - a 502
+// from the proxy in front of a service that is not running - says the service could not be reached. Answered by the
+// spec, so it needs neither the assistant profile nor a model key
+test('a plan the service refuses says it refused, the missing model key by name, and only a service not there is unreachable', { tag: '@owner' }, async ({ page, allowNoise }) => {
+    const noKey = 'No model API key is configured: set OPENAI_API_KEY or ANTHROPIC_API_KEY, or OPENAI_API_KEY_FILE or ANTHROPIC_API_KEY_FILE to a file holding one';
+    const other = 'The plan service is shutting down';
+    const answers = [
+        { status: 503, contentType: 'application/xml', body: `<wa:plan xmlns:wa="${WA}"><wa:message>${noKey}</wa:message></wa:plan>` },
+        { status: 500, contentType: 'application/xml', body: `<wa:plan xmlns:wa="${WA}"><wa:message>${other}</wa:message></wa:plan>` },
+        { status: 502, contentType: 'text/html', body: '<html><body>Bad Gateway</body></html>' }
+    ];
+    await page.route(/\/webalgebra\/plans$/, route => route.fulfill(answers.shift()));
+    allowNoise.push({ pattern: /^HTTP 50[023]: .*\/webalgebra\/plans$/, reason: 'the spec answers the plan service with its failures' });
+    allowNoise.push({ pattern: /^console\.error: Failed to load resource: the server responded with a status of 50[023] /, reason: 'the browser logs them too' });
+    const chatUri = await seedChat(scratch.container);
+    await goto(page, inMode(scratch.container, CONTENT_MODE));
+    const chat = chatOf(page, chatUri);
+    await expect(composer(chat)).toBeEnabled({ timeout: 30_000 });
+
+    const ask = async question => {
+        await composer(chat).fill(question);
+        await composer(chat).press('Enter');
+        const failure = cards(chat).last().locator('.ldh-failure');
+        await expect(failure).toHaveCount(1, { timeout: 30_000 });
+        await expect(composer(chat)).toBeEnabled();
+        return failure;
+    };
+
+    const missing = await ask('Which titles are there?');
+    await expect(missing).toContainText('The plan could not be written');
+    await expect(missing).toContainText('no model key is configured on the server');
+    await expect(missing).not.toContainText('could not be reached');
+    await expect(missing.locator('details pre')).toContainText('HTTP 503');
+    await expect(missing.locator('details pre')).toContainText(noKey);
+
+    const refused = await ask('And how many?');
+    await expect(refused).toContainText('refused the request');
+    await expect(refused).not.toContainText('could not be reached');
+    await expect(refused.locator('details pre')).toContainText('HTTP 500');
+    await expect(refused.locator('details pre')).toContainText(other);
+
+    const unreachable = await ask('And now?');
+    await expect(unreachable).toContainText('could not be reached');
+});
+
+test('a replay the plan service refuses says why, in its own words',{ tag: '@owner' }, async ({ page }) => {
     // a plan the service does not run again ends failed before any step, with its reason
     const reason = 'A plan that asks the model is not replayed';
     const { chat } = await seedFactsTurn(scratch.container);

@@ -43,6 +43,10 @@ jobs:
           echo "::add-mask::$proxy_secret"
           printf '\nPROXY_SECRET=%s\n' "$proxy_secret" >> ./tests/http/.env
           echo "PROXY_SECRET=$proxy_secret" >> "$GITHUB_ENV" # for later compose commands without --env-file
+          caller_secret=$(openssl rand -hex 32)
+          echo "::add-mask::$caller_secret"
+          printf 'WEBALGEBRA_CALLER_SECRET=%s\n' "$caller_secret" >> ./tests/http/.env
+          echo "WEBALGEBRA_CALLER_SECRET=$caller_secret" >> "$GITHUB_ENV"
           fuseki_admin_password=$(openssl rand -hex 32)
           echo "::add-mask::$fuseki_admin_password"
           printf 'FUSEKI_ADMIN_PASSWORD=%s\n' "$fuseki_admin_password" >> ./tests/http/.env
