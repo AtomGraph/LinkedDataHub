@@ -18,7 +18,7 @@ package com.atomgraph.linkeddatahub.server.model.impl;
 
 import com.atomgraph.core.MediaTypes;
 import com.atomgraph.linkeddatahub.Application;
-import com.atomgraph.linkeddatahub.client.GitHubClient;
+import com.atomgraph.linkeddatahub.client.GitRepositoryClient;
 import com.atomgraph.linkeddatahub.client.GraphStoreClient;
 import com.atomgraph.linkeddatahub.dataspaces.model.Dataspace;
 import com.atomgraph.linkeddatahub.model.Service;
@@ -127,7 +127,7 @@ public class DocumentHierarchyGraphStoreImplTimeGateTest
     @Test
     public void testRedirectsToTheMostRecentMemento()
     {
-        when(versioning.getMemento(APP, BASE, DOC, null)).thenReturn(Optional.of(new GitHubClient.CommitInfo("abc123", Instant.parse("2026-12-10T10:00:00Z"), "agent")));
+        when(versioning.getMemento(APP, BASE, DOC, null)).thenReturn(Optional.of(new GitRepositoryClient.CommitInfo("abc123", Instant.parse("2026-12-10T10:00:00Z"), "agent")));
 
         Response response = gs.get();
 

@@ -30,7 +30,7 @@ import com.atomgraph.linkeddatahub.model.auth.Agent;
 import com.atomgraph.linkeddatahub.server.model.impl.Dispatcher;
 import com.atomgraph.linkeddatahub.server.model.impl.DocumentHierarchyGraphStoreImpl;
 import com.atomgraph.linkeddatahub.server.security.AuthorizationContext;
-import com.atomgraph.linkeddatahub.client.GitHubClient;
+import com.atomgraph.linkeddatahub.client.GitRepositoryClient;
 import com.atomgraph.linkeddatahub.server.util.GraphVersioningService;
 import com.atomgraph.linkeddatahub.server.util.Link;
 import com.atomgraph.linkeddatahub.vocabulary.ACL;
@@ -292,7 +292,7 @@ public class ResponseHeadersFilter implements ContainerResponseFilter
      * @param qualifier the relation type qualifying <code>memento</code>, such as <code>last</code> or <code>prev</code>
      * @return the link
      */
-    public static Link getMementoLink(URI originalURI, GitHubClient.CommitInfo commit, String qualifier)
+    public static Link getMementoLink(URI originalURI, GitRepositoryClient.CommitInfo commit, String qualifier)
     {
         return Link.fromUri(URI.create(originalURI + "?" + DocumentHierarchyGraphStoreImpl.VERSION_PARAM_NAME + "=" + commit.sha())).
             rel(qualifier).

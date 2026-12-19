@@ -37,11 +37,11 @@
     <urn:linkeddatahub:apps/end-user> a lds:EndUserDataspace ;
         lds:service <urn:linkeddatahub:services/end-user> .
 
-    # uncomment to enable GitHub-backed graph versioning for this dataspace:
+    # uncomment to enable graph versioning for this dataspace:
     # <urn:linkeddatahub:apps/end-user> lds:versioningRepository <urn:linkeddatahub:versioning/end-user> .
 }
 
-# root end-user - versioning repository (GitHub-backed graph versioning)
+# root end-user - versioning repository (graph versioning into GitHub)
 # the access token goes into secrets/credentials.trig as:
 #     <urn:linkeddatahub:versioning/end-user> { <urn:linkeddatahub:versioning/end-user> a:authToken "github_pat_..." . }
 
@@ -52,6 +52,9 @@
 #         github:branch "main" ;
 #         github:pathPrefix "graphs" .
 # }
+
+# or into a bare git repository on the platform's own file system, which needs no token (mount a volume there to keep it):
+#         doap:location <file:///var/linkeddatahub/versions/graphs.git> ;
 
 # root end-user - service description
 

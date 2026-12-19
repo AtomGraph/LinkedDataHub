@@ -1,0 +1,8 @@
+# versions the stack's graphs into a bare git repository on the host, under tests/http/versions/, which the versioning
+# tests read with git (VERSIONING_BACKEND=git). Added by CI with config/versioning-git.trig appended to config/system.trig,
+# so that the suite versions every document it writes without a call to GitHub
+# NB: relative paths resolve against the project directory (the first compose file's folder), not this file's
+services:
+  linkeddatahub:
+    volumes:
+      - ./tests/http/versions:/var/linkeddatahub/versions

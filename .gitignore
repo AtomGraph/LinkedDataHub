@@ -18,6 +18,7 @@
 /tests/http/uploads
 /tests/http/remote
 /tests/http/out
+/tests/http/versions
 /tests/load/out
 /tests/load/settings/*
 !/tests/load/settings/.gitkeep

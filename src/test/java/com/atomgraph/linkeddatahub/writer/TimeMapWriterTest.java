@@ -16,7 +16,7 @@
  */
 package com.atomgraph.linkeddatahub.writer;
 
-import com.atomgraph.linkeddatahub.client.GitHubClient;
+import com.atomgraph.linkeddatahub.client.GitRepositoryClient;
 import com.atomgraph.linkeddatahub.server.util.GraphVersioningService;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -52,9 +52,9 @@ public class TimeMapWriterTest
     {
         // commit history is most recent first
         Model timeMap = GraphVersioningService.toTimeMap(GRAPH, List.of(
-            new GitHubClient.CommitInfo("sha-3", Instant.parse("2026-08-17T12:00:00Z"), "https://localhost/agent#this"),
-            new GitHubClient.CommitInfo("sha-2", Instant.parse("2026-08-17T11:00:00Z"), "https://localhost/agent#this"),
-            new GitHubClient.CommitInfo("sha-1", Instant.parse("2026-08-17T10:00:00Z"), "https://localhost/agent#this")));
+            new GitRepositoryClient.CommitInfo("sha-3", Instant.parse("2026-08-17T12:00:00Z"), "https://localhost/agent#this"),
+            new GitRepositoryClient.CommitInfo("sha-2", Instant.parse("2026-08-17T11:00:00Z"), "https://localhost/agent#this"),
+            new GitRepositoryClient.CommitInfo("sha-1", Instant.parse("2026-08-17T10:00:00Z"), "https://localhost/agent#this")));
 
         assertEquals("""
             <https://localhost:4443/doc/>;rel="original",
@@ -69,7 +69,7 @@ public class TimeMapWriterTest
     public void testSingleMementoIsBothFirstAndLast() throws IOException
     {
         Model timeMap = GraphVersioningService.toTimeMap(GRAPH, List.of(
-            new GitHubClient.CommitInfo("sha-1", Instant.parse("2026-08-17T10:00:00Z"), "https://localhost/agent#this")));
+            new GitRepositoryClient.CommitInfo("sha-1", Instant.parse("2026-08-17T10:00:00Z"), "https://localhost/agent#this")));
 
         assertEquals("""
             <https://localhost:4443/doc/>;rel="original",
@@ -82,7 +82,7 @@ public class TimeMapWriterTest
     public void testTimeGateIsListed() throws IOException
     {
         Model timeMap = GraphVersioningService.toTimeMap(GRAPH, List.of(
-            new GitHubClient.CommitInfo("sha-1", Instant.parse("2026-08-17T10:00:00Z"), "https://localhost/agent#this")));
+            new GitRepositoryClient.CommitInfo("sha-1", Instant.parse("2026-08-17T10:00:00Z"), "https://localhost/agent#this")));
 
         // the TimeGate comes from the request rather than the model, since PROV has no term for it
         TimeMapWriter writer = new TimeMapWriter()
@@ -105,7 +105,7 @@ public class TimeMapWriterTest
     {
         // RFC 7089 specifies date1 = 2DIGIT SP month SP 4DIGIT, unlike DateTimeFormatter.RFC_1123_DATE_TIME
         Model timeMap = GraphVersioningService.toTimeMap(GRAPH, List.of(
-            new GitHubClient.CommitInfo("sha-1", Instant.parse("2026-08-03T10:00:00Z"), "https://localhost/agent#this")));
+            new GitRepositoryClient.CommitInfo("sha-1", Instant.parse("2026-08-03T10:00:00Z"), "https://localhost/agent#this")));
 
         assertEquals(true, write(timeMap).contains("datetime=\"Mon, 03 Aug 2026 10:00:00 GMT\""));
     }
