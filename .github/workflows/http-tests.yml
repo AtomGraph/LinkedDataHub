@@ -134,7 +134,7 @@ jobs:
           # head rather than the file, so concurrent runs sharing one branch lose the race against each
           # other; versioning is best-effort and async, so the lost commits surface as unrelated test
           # timeouts. A per-run path prefix isolates the files but not the head, which is the contended part.
-          branch="ci-${{ github.run_id }}"
+          branch="ci-${{ github.run_id }}-${{ github.run_attempt }}" # a re-run of the run gets its own branch: an earlier attempt that stopped before its clean-up step leaves its branch behind
           base_sha=$(gh api "repos/$VERSIONING_TEST_REPO/git/ref/heads/main" --jq '.object.sha')
           gh api "repos/$VERSIONING_TEST_REPO/git/refs" -f ref="refs/heads/$branch" -f sha="$base_sha" > /dev/null
           echo "Created versioning test branch '$branch' at ${base_sha:0:9}"
