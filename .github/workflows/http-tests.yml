@@ -241,7 +241,9 @@ jobs:
           fi
       - name: Report the commits made into the local versioning repository
         if: always() && matrix.versioning == 'git'
-        run: echo "Commits made into the local versioning repository: $(git -c safe.directory='*' --git-dir="$VERSIONING_GIT_DIR" rev-list --count main 2> /dev/null || echo 0)"
+        run: |
+          commits=$(git -c safe.directory='*' --git-dir="$VERSIONING_GIT_DIR" rev-list --count main 2> /dev/null || echo 0)
+          echo "Commits made into the local versioning repository: $commits"
       - name: Generate test summary
         if: always()
         run: python3 scripts/generate_test_summary.py tests/http/out tests/http/out/report.md
