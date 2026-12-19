@@ -64,6 +64,8 @@ public class GitHubClientTest
     private String fileSha = null; // null = file does not exist on the fake server
     private byte[] fileContent = null;
     private int rateLimitResponses = 0; // number of upcoming requests to answer with 429
+    private int spentQuotaResponses = 0; // number of upcoming requests to answer with 403 for a spent quota
+    private long quotaReset = 0; // x-ratelimit-reset of those, in epoch seconds
     private int serverErrorResponses = 0; // number of upcoming requests to answer with 500
     private int conflictResponses = 0; // number of upcoming writes to answer with 409
     private int commitCount = 2; // number of commits in the fake file history
@@ -113,6 +115,17 @@ public class GitHubClientTest
             rateLimitResponses--;
             exchange.getResponseHeaders().set("Retry-After", "0");
             exchange.sendResponseHeaders(429, -1);
+            exchange.close();
+            return;
+        }
+
+        if (spentQuotaResponses > 0)
+        {
+            spentQuotaResponses--;
+            exchange.getResponseHeaders().set("x-ratelimit-limit", "5000");
+            exchange.getResponseHeaders().set("x-ratelimit-remaining", "0");
+            exchange.getResponseHeaders().set("x-ratelimit-reset", Long.toString(quotaReset));
+            exchange.sendResponseHeaders(403, -1);
             exchange.close();
             return;
         }
@@ -383,6 +396,44 @@ public class GitHubClientTest
 
         assertTrue(content.isPresent());
         assertEquals(2, received.size()); // 429 response, then the retry
+    }
+
+    /**
+     * A spent quota (403, <code>x-ratelimit-remaining: 0</code>, no <code>Retry-After</code>) that resets in minutes
+     * fails the request at once: a retry seconds later is refused again, and waiting for it held up a document's GET
+     * (its Memento link) long enough for a WebID read during authentication to time out.
+     */
+    @Test
+    public void testSpentQuotaIsNotRetriedBeforeItsReset()
+    {
+        gitHubClient.putFile("graphs/doc.nt", "v1".getBytes(StandardCharsets.UTF_8), "PUT", "agent");
+        received.clear();
+        spentQuotaResponses = 100;
+        quotaReset = Instant.now().getEpochSecond() + 3600;
+
+        long start = System.nanoTime();
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> gitHubClient.getLatestCommit("graphs/doc.nt"));
+        long elapsedMillis = (System.nanoTime() - start) / 1_000_000;
+
+        assertTrue(ex.getMessage().contains("failed with status 403"), ex.getMessage());
+        assertEquals(1, received.size(), "the request is not sent again before the quota is reset");
+        assertTrue(elapsedMillis < 1000, "no wait for a reset an hour off, took " + elapsedMillis + "ms");
+    }
+
+    /**
+     * A spent quota that resets within {@link GitHubClient#MAX_RATE_LIMIT_RESET_WAIT_SECONDS} is waited for and the
+     * request retried.
+     */
+    @Test
+    public void testSpentQuotaResettingNowIsRetried()
+    {
+        gitHubClient.putFile("graphs/doc.nt", "v1".getBytes(StandardCharsets.UTF_8), "PUT", "agent");
+        received.clear();
+        spentQuotaResponses = 1;
+        quotaReset = Instant.now().getEpochSecond() - 1; // already reset
+
+        assertTrue(gitHubClient.getLatestCommit("graphs/doc.nt").isPresent());
+        assertEquals(2, received.size()); // 403 response, then the retry
     }
 
     @Test

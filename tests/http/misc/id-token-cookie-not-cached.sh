@@ -39,10 +39,17 @@ function varnish_ids()
     | grep -i '^x-varnish:' | tr -d '\r' | sed 's/^[^:]*: *//' | wc -w | tr -d ' '
 }
 
-# control: an anonymous GET is cached, so the second one is a hit - otherwise the assertions below prove nothing
+# control: an anonymous GET is cached, so the second one is a hit - otherwise the assertions below prove nothing. Where
+# the dataspace is versioned, the container's commit is still on its way when it is first read, and when the commit
+# ends the platform purges the container from the frontend cache: a purge between the two GETs makes the second a miss.
+# The pair is tried again until the commit has ended (it ends once, failed or not)
 
-varnish_ids > /dev/null
-ids=$(varnish_ids)
+for i in $(seq 1 30); do
+    varnish_ids > /dev/null
+    ids=$(varnish_ids)
+    if [ "$ids" = "2" ]; then break; fi
+    sleep 1
+done
 
 echo "DEBUG: anonymous GET, second time. Expected X-Varnish ids: 2 (hit)  Got: $ids"
 if [ "$ids" != "2" ]; then

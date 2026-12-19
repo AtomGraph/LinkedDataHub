@@ -278,7 +278,9 @@ The TimeGate is replayed twice:
 - **Versioning's failures and limits:** why a reconcile fails (the model has that it can, and what the TimeGate then
   answers), a write whose response fails after the store has changed (no reconcile is queued for it), and a history longer than `listCommits` pages through. The history's order
   is GitHub's. How often a request is asked again before a reconcile counts as failed (`GitHubClient.invoke`: a rate limit, and a
-  `5xx` response, each a bounded number of times) is within "why a reconcile fails": the model has only that it can.
+  `5xx` response, each a bounded number of times; a spent quota whose reset is more than a few seconds off, not at all)
+  is within "why a reconcile fails": the model has only that it can. A read of the history that fails leaves the
+  Memento link out of a document's response, which the model does not describe either.
 - **The store's failures:** the model's store always answers. When it answers with an error instead, the child lookup
   (`childQuery`), like the platform's other reads, answers `502`, or `504` on a read timeout, and the request changes
   nothing.
