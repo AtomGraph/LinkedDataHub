@@ -103,4 +103,27 @@ test.describe('a view of a property with a union domain or range', { tag: '@owne
         await expect(viewBlock(page, FORWARD_PROPERTY)).toHaveCount(1);
         await expect(viewBlock(page, INVERSE_PROPERTY)).toHaveCount(0);
     });
+
+    // The lookup was a GET with the query in its address, and for a document of another dataspace it goes through
+    // the proxy, its address encoded once more inside the proxy's. That came to over 6,000 characters, which with a
+    // browser's own headers is more than the 8 KB a server accepts for a request's line and headers by default: the
+    // lookup was refused with 400 and every resource of the page got an error where its views go. The query is in
+    // the body of a POST, where its length is no one's limit.
+    test('the lookup of a page\'s views carries its query in the body', async ({ page }) => {
+        const lookups = [];
+        page.on('request', request => {
+            const inAddress = decodeURIComponent(decodeURIComponent(request.url())).includes('ldh:inverseView');
+            const inBody = (request.postData() ?? '').includes('ldh:inverseView');
+            if (inAddress || inBody) lookups.push({ method: request.method(), url: request.url(), inAddress });
+        });
+
+        await goto(page, conceptPage('coffee'));
+        await settled(page);
+
+        expect(lookups.length, 'the page never looked its views up').toBeGreaterThan(0);
+        for (const { method, url, inAddress } of lookups) {
+            expect(method).toBe('POST');
+            expect(inAddress, `the query is in the address: ${url.length} characters`).toBe(false);
+        }
+    });
 });

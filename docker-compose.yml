@@ -5,8 +5,16 @@ secrets:
     file: ./secrets/secretary_cert_password.txt
   client_truststore_password:
     file: ./secrets/client_truststore_password.txt
-  # openai_api_key:
-  #   file: ./secrets/openai_api_key.txt
+  # the value nginx sends the Web-Algebra server in Caller-Secret; it lives in .env because nginx's config below takes it
+  # too, and reaches the server as a file rather than in its environment
+  webalgebra_caller_secret:
+    environment: WEBALGEBRA_CALLER_SECRET
+  # the assistant's model keys (see web-algebra below): created empty by `make secrets`, so the assistant profile starts
+  # without them; write a key to one of the two files for the assistant to write plans
+  anthropic_api_key:
+    file: ./secrets/anthropic_api_key.txt
+  openai_api_key:
+    file: ./secrets/openai_api_key.txt
   # google_client_id:
   #   file: ./secrets/google/client_id.txt
   # google_client_secret:
@@ -240,6 +248,9 @@ services:
     expose:
       - 8080 # internal only: nginx is the sole client, and the server trusts the Client-Cert header only because nginx sets it
     environment:
+      # every request must carry this value in Caller-Secret, which only nginx sets, or it is refused 403 (GET /health
+      # aside): another container on the network cannot reach the server with a Client-Cert header of its choosing
+      - WEBALGEBRA_CALLER_SECRET_FILE=/run/secrets/webalgebra_caller_secret
       # the origin that receives an identity - this instance, with every dataspace subdomain under it. Its public name is
       # not a route to it from inside the network, so requests for it go to nginx's client-cert listener under that name
       - WEBALGEBRA_TRUSTED_ORIGIN=${PROTOCOL}://${HOST}:${HTTPS_PORT}
@@ -254,16 +265,21 @@ services:
       - WEBALGEBRA_KEYSTORE=/var/webalgebra/ssl/secretary/keystore.p12
       - WEBALGEBRA_KEYSTORE_PASSWORD_FILE=/run/secrets/secretary_cert_password
       - WEBALGEBRA_TRUSTSTORE=/var/webalgebra/ssl/server/server.crt # the self-signed server certificate, as PEM
-      # the model key is optional, like the OAuth secrets: a deployment that writes plans declares the openai_api_key
-      # secret and this variable in its override; without them the service runs plans and declines to write any
-      # - OPENAI_API_KEY_FILE=/run/secrets/openai_api_key
+      # the model the service writes plans with: an Anthropic or an OpenAI key, written to secrets/anthropic_api_key.txt or
+      # secrets/openai_api_key.txt; Anthropic's is used when both hold one. An empty file is no key: the service then runs
+      # plans and declines to write any. ANTHROPIC_MODEL and OPENAI_MODEL choose the model of each
+      - ANTHROPIC_API_KEY_FILE=/run/secrets/anthropic_api_key
+      - OPENAI_API_KEY_FILE=/run/secrets/openai_api_key
+      - ANTHROPIC_MODEL=${ANTHROPIC_MODEL:-claude-haiku-5-5}
       - OPENAI_MODEL=${OPENAI_MODEL:-gpt-4o}
       # public destinations (SPARQL endpoints a plan names, the model's API) go through egress like the platform's own; nginx
       # is reached directly, since egress refuses internal addresses
       - JAVA_TOOL_OPTIONS=-Dhttp.proxyHost=${EGRESS_PROXY_HOST:-egress} -Dhttp.proxyPort=3128 -Dhttps.proxyHost=${EGRESS_PROXY_HOST:-egress} -Dhttps.proxyPort=3128 -Dhttp.nonProxyHosts=nginx
     secrets:
       - secretary_cert_password
-      # - openai_api_key
+      - webalgebra_caller_secret
+      - anthropic_api_key
+      - openai_api_key
     volumes:
       - ./ssl/secretary:/var/webalgebra/ssl/secretary:ro
       - ./ssl/server:/var/webalgebra/ssl/server:ro
@@ -458,7 +474,9 @@ configs:
                   proxy_read_timeout 600s;
 
                   # repeats the server-level set, since it also clears On-Behalf-Of. Proxy-Secret is for the platform only and
-                  # is not sent to the sidecar, nor is Rate-Limit-Exempt
+                  # is not sent to the sidecar, nor is Rate-Limit-Exempt. The sidecar has a secret of its own instead,
+                  # Caller-Secret, which it requires of every request, so that it takes Client-Cert only from nginx; not a
+                  # Proxy-* name, which Java's HTTP client drops
                   proxy_set_header Host $$host;
                   proxy_set_header X-Forwarded-Host $$host;
                   proxy_set_header X-Forwarded-Proto $$scheme;
@@ -467,6 +485,7 @@ configs:
                   proxy_set_header Client-Cert $$ssl_client_escaped_cert;
                   proxy_set_header On-Behalf-Of '';
                   proxy_set_header Rate-Limit-Exempt '';
+                  proxy_set_header Caller-Secret "${WEBALGEBRA_CALLER_SECRET:?set WEBALGEBRA_CALLER_SECRET in .env - make secrets generates it}";
               }
 
               location / {
@@ -749,6 +768,14 @@ configs:
       }
 
       sub vcl_backend_response {
+          # the request's URL and host kept on the cached object, so a ban can name them (obj.http.*) and Varnish's ban
+          # lurker can test it against the cache in the background and then drop it. A ban that names req.* can only be
+          # tested when a request looks the object up, so it stays on the ban list until every object older than it has
+          # expired (the TTL is a day): under a steady stream of writes the list grows by several bans per write, and each
+          # new ban walks it. Removed again on delivery (vcl_deliver)
+          set beresp.http.X-Url = bereq.url;
+          set beresp.http.X-Host = bereq.http.host;
+
           if (bereq.http.X-SPARQL-Query == "cache") {
               # an error is not kept; a result is kept for an hour at most, and dropped by any write (below)
               if (beresp.status != 200) {
@@ -773,7 +800,7 @@ configs:
           /* purge URLs after updates */
           if ((beresp.status == 200 || beresp.status == 201 || beresp.status == 204) && bereq.method ~ "POST|PUT|DELETE|PATCH") {
               set beresp.http.X-LinkedDataHub = "Banned";
-              ban("req.url == " + bereq.url + " && req.http.host == " + bereq.http.host);
+              ban("obj.http.X-Url == " + bereq.url + " && obj.http.X-Host == " + bereq.http.host);
               # a write can change any query's result
               ban("obj.http.X-SPARQL-Query == cached");
           }
@@ -797,6 +824,8 @@ configs:
       }
 
       sub vcl_deliver {
+          unset resp.http.X-Url; # the cache's own copies of the request (vcl_backend_response), not part of the representation
+          unset resp.http.X-Host;
           unset resp.http.X-SPARQL-Query;
           unset resp.http.xkey; # the cache's index, not part of the representation
       }
@@ -833,8 +862,8 @@ configs:
 
               set req.http.X-Escaped-Request-URI-1 = regsub(req.http.X-Escaped-Request-URI, ",.*$", ""); # remove header value after comma
               set req.http.X-Escaped-Request-URI-2 = regsub(req.http.X-Escaped-Request-URI, "^.*,", ""); # remove header value before comma
-              ban("req.url ~ " + req.http.X-Escaped-Request-URI-1);
-              ban("req.url ~ " + req.http.X-Escaped-Request-URI-2);
+              ban("obj.http.X-Url ~ " + req.http.X-Escaped-Request-URI-1);
+              ban("obj.http.X-Url ~ " + req.http.X-Escaped-Request-URI-2);
               return (synth(200, "Banned"));
           }
 
@@ -871,14 +900,22 @@ configs:
       }
 
       sub vcl_backend_response {
+          # the request's URL and host kept on the cached object, so a ban can name them (obj.http.*) and Varnish's ban
+          # lurker can test it against the cache in the background and then drop it. A ban that names req.* can only be
+          # tested when a request looks the object up, so it stays on the ban list until every object older than it has
+          # expired (the TTL is a day): under a steady stream of writes the list grows by several bans per write, and each
+          # new ban walks it. Removed again on delivery (vcl_deliver)
+          set beresp.http.X-Url = bereq.url;
+          set beresp.http.X-Host = bereq.http.host;
+
           /* purge URLs after updates */
           if ((beresp.status == 200 || beresp.status == 201 || beresp.status == 204) && bereq.method ~ "POST|PUT|DELETE|PATCH") {
               set beresp.http.X-LinkedDataHub = "Banned";
-              ban("req.url == " + bereq.url + " && req.http.host == " + bereq.http.host);
+              ban("obj.http.X-Url == " + bereq.url + " && obj.http.X-Host == " + bereq.http.host);
               /* SPARQL query results depend on dataset state — any write invalidates every cached query. xkey below
                  covers only the responses LDH stamps (ontology CONSTRUCTs); a client SELECT carries no key, so
                  without this it keeps its pre-write answer for the whole 24h TTL. */
-              ban("req.url ~ \?(query|default-graph-uri|named-graph-uri)=");
+              ban("obj.http.X-Url ~ \?(query|default-graph-uri|named-graph-uri)=");
           }
 
           /* promote outbound surrogate-key hint from LDH into the indexed xkey header on the cached response */
@@ -898,6 +935,11 @@ configs:
           }
 
           return (deliver);
+      }
+
+      sub vcl_deliver {
+          unset resp.http.X-Url; # the cache's own copies of the request (vcl_backend_response), not part of the representation
+          unset resp.http.X-Host;
       }
   varnish-end-user_vcl:
     content: |
@@ -931,8 +973,8 @@ configs:
 
               set req.http.X-Escaped-Request-URI-1 = regsub(req.http.X-Escaped-Request-URI, ",.*$", ""); # remove header value after comma
               set req.http.X-Escaped-Request-URI-2 = regsub(req.http.X-Escaped-Request-URI, "^.*,", ""); # remove header value before comma
-              ban("req.url ~ " + req.http.X-Escaped-Request-URI-1);
-              ban("req.url ~ " + req.http.X-Escaped-Request-URI-2);
+              ban("obj.http.X-Url ~ " + req.http.X-Escaped-Request-URI-1);
+              ban("obj.http.X-Url ~ " + req.http.X-Escaped-Request-URI-2);
               return (synth(200, "Banned"));
           }
 
@@ -957,12 +999,20 @@ configs:
       }
 
       sub vcl_backend_response {
+          # the request's URL and host kept on the cached object, so a ban can name them (obj.http.*) and Varnish's ban
+          # lurker can test it against the cache in the background and then drop it. A ban that names req.* can only be
+          # tested when a request looks the object up, so it stays on the ban list until every object older than it has
+          # expired (the TTL is a day): under a steady stream of writes the list grows by several bans per write, and each
+          # new ban walks it. Removed again on delivery (vcl_deliver)
+          set beresp.http.X-Url = bereq.url;
+          set beresp.http.X-Host = bereq.http.host;
+
           /* purge URLs after updates */
           if ((beresp.status == 200 || beresp.status == 201 || beresp.status == 204) && bereq.method ~ "POST|PUT|DELETE|PATCH") {
               set beresp.http.X-LinkedDataHub = "Banned";
-              ban("req.url == " + bereq.url + " && req.http.host == " + bereq.http.host);
+              ban("obj.http.X-Url == " + bereq.url + " && obj.http.X-Host == " + bereq.http.host);
               /* SPARQL query results depend on dataset state — any write invalidates every cached query. */
-              ban("req.url ~ \?(query|default-graph-uri|named-graph-uri)=");
+              ban("obj.http.X-Url ~ \?(query|default-graph-uri|named-graph-uri)=");
           }
 
           /* SPARQL results get a store of their own, so a result too large for it ends the fetch there: a cached fetch runs
@@ -977,6 +1027,11 @@ configs:
           }
 
           return (deliver);
+      }
+
+      sub vcl_deliver {
+          unset resp.http.X-Url; # the cache's own copies of the request (vcl_backend_response), not part of the representation
+          unset resp.http.X-Host;
       }
   egress_squid_conf:
     content: |
