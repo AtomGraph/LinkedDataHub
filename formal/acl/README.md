@@ -112,6 +112,10 @@ triples (`FILTER NOT EXISTS { GRAPH $this { ?s ?p ?o } }`). The guard tests a gr
 from, so that branch cannot hold there. `context` has no such branch: it is the context of a present document, and the
 upload's is `formal/uploads`' `upload_context`.
 
+Of `platform/namespace-ontology.trig.template` the model takes the owner's authorization alone. The template's other
+statements, such as the namespace ontology's own description (it no longer carries an `owl:versionInfo`), grant
+nothing, and a change to them leaves the model as it stands.
+
 ## Results
 
 Proven with no `sorry`, using only the axioms `propext`, `Quot.sound` and, through case splits on presence,

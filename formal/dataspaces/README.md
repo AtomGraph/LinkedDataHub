@@ -20,8 +20,9 @@ Lean `v4.15.0` (pinned in `lean-toolchain`), core library only, with no Mathlib.
 
 The `Formal` workflow builds it on every push, fails on a `sorry`, and on a pull request runs `tracks-code.sh`, which
 fails when a source listed under "Mapping to the code" changes without a change in this directory. `Application.java`
-counts only through the methods named there, and `DocumentHierarchyGraphStoreImpl.java` only through its refusal of a
-document under a mount point:
+counts only through the methods named there and the lines that build the mount's client, and
+`DocumentHierarchyGraphStoreImpl.java` only through its refusal of a document under a mount point and its redirect to a
+trailing slash:
 
 ```bash
 formal/dataspaces/tracks-code.sh origin/develop
@@ -34,7 +35,9 @@ formal/dataspaces/tracks-code.sh origin/develop
 | `LdhDataspaces/Mount.lean` | URIs as strings; a mount point, what it maps (`mounted`), what lies under it (`isUnder`), forwarding, and `matchMount` with its proofs |
 | `LdhDataspaces/Deployment.lean` | Dataspaces by origin, the platform's own paths, `route`; what keeps a deployment `Sound` |
 | `LdhDataspaces/Step.lean` | A request: routed, decided by the dataspace it is routed to, answered; a mount added |
-| `LdhDataspaces/Theorems.lean` | The guarantees below |
+| `LdhDataspaces/Theorems.lean` | The guarantees below, except what a mount sends |
+| `LdhDataspaces/Reserved.lean` | The platform's own paths: `Dispatcher`'s templates as JAX-RS matches them, replayed against Jersey; why no document is on one or beneath one |
+| `LdhDataspaces/Outbound.lean` | What a mounted request sends to the mount's target, and what comes back to the reader |
 
 ## What is proved
 
@@ -66,6 +69,33 @@ does is its own server's.
 - `forwarded_allowed`: a request is forwarded only to the target of the mount that maps it, and only when the dataspace
   whose origin it is on allows it.
 
+**The platform's own paths** (`Reserved.lean`). `Dispatcher`'s literal templates are sub-resource locators, which JAX-RS
+matches followed by any suffix and prefers to the documents' `{path: .*}`.
+- `dispatcher_conforms`: the outcome of every path in a table Jersey 3.1.11 gave a replica of `Dispatcher`'s annotations
+  (`sparql` and `sparql/` the endpoint, `sparql/foo/` `404`, `sparqlx/` the documents, `ns/foo` and `ns/foo/` the
+  sub-ontology, `uploads/` the documents).
+- `reserved_subtree`: whatever lies beneath a platform path, across a segment boundary, is the platform's too.
+- `slash_not_separator`: the trailing slash does not tell the two apart. `sparql/` and `ns/foo/` end in one, as every
+  document does, and are the platform's.
+- `step_clear`, `stored_not_platform`: what does is the order of routing. A request on a platform path never reaches the
+  graph store, so every request keeps every stored document off the platform's paths (`Clear`).
+- `stored_not_beneath`: with `Dispatcher`'s templates (`Dispatches`), no stored document has a platform path as an
+  ancestor.
+- `step_slashed`: every request keeps every stored document ending in a slash (`Slashed`): a `PUT` without one is
+  redirected (`308`) before any other check.
+
+**What a mount sends, and what comes back** (`Outbound.lean`).
+- `mount_forwards_anonymous`: a mounted request reaches its target with no certificate and no header that carries a
+  credential (`Authorization`, `Cookie`, `On-Behalf-Of`, the client certificate, `Proxy-Secret`), whatever the reader
+  sent. `outbound_caller_free`: who the reader was authenticated as, and whether with a certificate, never reaches the
+  target. `step_forwards_anonymous` puts this together with `forwarded_allowed`: a request the deployment forwards was
+  allowed by its own dataspace, and the target gets it from no one.
+- `mount_no_follow`, `location_returned`: the target's status is the reader's, a `3xx` included, with its `Location`;
+  the platform follows no redirect for the reader. Unlike the Linked Data proxy (`../auth/`, `Proxy.lean`), a mount
+  makes one request, so there are no further hops to carry anything.
+- `reply_no_cookie`, `reply_sandboxed`: the target sets no cookie on this origin, and its bytes are served with the
+  sandbox policy and no other.
+
 ## What the proofs assume
 
 - **The decision is the ACL model's.** `Decide` is a parameter: whether a dataspace's authorizations let an agent make a
@@ -79,13 +109,22 @@ does is its own server's.
 - **URIs are compared as `MountImpl` compares them**, without the query string and with the scheme and authority
   lower-cased (`withoutQuery`); that normalisation is not modelled.
 - **The reserved paths are a predicate.** Which paths the dispatcher serves itself is `Deployment.reserved`; the
-  routing theorems hold whatever they are.
+  routing theorems hold whatever they are. `Dispatches` pins it to `Dispatcher`'s templates for the theorems that need
+  their shape. The matching is transcribed, not derived from the JAX-RS algorithm: a variable is matched greedily,
+  which is the regex for a template whose variables are each followed by `/` or its end (`dispatcher_wellFormed`), and
+  ties in the literal count are broken by order, which no two of `Dispatcher`'s templates that claim one path reach.
+  Paths are compared decoded, as Jersey matches them (`sign up`). `dispatcher_conforms` and
+  `tests/http/document-hierarchy/PUT-platform-path-not-document.sh` check the transcription.
+
+- **The mount's client sends only what `outbound` builds.** It is `getNoCertClient` (no key manager), with no
+  delegation filter, no `ClientUriRewriteFilter` and `FOLLOW_REDIRECTS` false; `tracks-code.sh` watches the lines that
+  build it. Headers the HTTP connector adds itself (`Host`, `Content-Length`, `Accept-Encoding`, `Connection`) are not
+  modelled: none carries the reader's identity.
 
 ## Not modelled yet
 
 - **Federation:** a query in one dataspace reaching another (`SERVICE`) gets at most what the asker could read there
-  directly. Today a `SERVICE` leg reaches the other dataspace anonymously; with identity delegation (LinkedDataHub
-  #568, not built) it would be exactly what the asker may read.
+  directly. That is the federation model's (`../federation/`): `service_as_asker`, `service_answered_as_direct`.
 - **A service whose resources have no documents** (`ldh:dereferenceable false`): a resource is read from its document,
   or by a `DESCRIBE` on its service, and following links keeps to that service. The client's part is the client
   model's (`../client/`).
@@ -101,4 +140,8 @@ does is its own server's.
 | `better`, `matchMount` | `Application.matchMount(Model, URI)` |
 | `matchApp` | `Application.matchApp`, `getAppByOrigin` |
 | `route` | `ApplicationFilter.filter` (the dataspace, then the mount), `Dispatcher` (its literal paths before `getSubResource`, which gives `Mount` or the document class) |
+| `Outbound.Header`, `forwardedRequest`, `bodyHeaders`, `outbound` | `resource/Mount.java`: `FORWARDED_REQUEST_HEADERS`, `forward`; `Application`: the `mountClient` lines, `getNoCertClient` |
+| `Outbound.RHeader`, `forwardedResponse`, `sandbox`, `reply` | `resource/Mount.java`: `FORWARDED_RESPONSE_HEADERS`, `SANDBOX_POLICY`, `getResponse` |
+| `Tok`, `Template`, `dispatcher`, `matchT`, `claims`, `litCount`, `dispatch`, `outcome` | `Dispatcher`'s `@Path` templates, Jersey's sub-resource locator matching |
+| `slashed`, `.redirect` | `DocumentHierarchyGraphStoreImpl.put` (`!getURI().toString().endsWith("/")`, `308`) |
 | `step`, `.underMount` | `DocumentHierarchyGraphStoreImpl` (`existingModel == null && isUnderMountPoint(getURI())`, `409`); `Application.isUnderMountPoint` |

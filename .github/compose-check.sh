@@ -5,7 +5,7 @@
 # release workflow does not publish as an image. Run from the repository root; needs docker compose and jq.
 set -euo pipefail
 
-owned='config ssl secrets datasets uploads sef packages settings fuseki'
+owned='config ssl secrets datasets uploads sef packages settings statistics fuseki'
 release=.github/workflows/release.yml
 status=0
 

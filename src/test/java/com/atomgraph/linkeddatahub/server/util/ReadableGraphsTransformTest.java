@@ -97,7 +97,22 @@ public class ReadableGraphsTransformTest
         "SELECT ?Rel ?Target ?this { GRAPH ?g { ?Rel ?Target ?this } }",
         "CONSTRUCT { ?s ?p ?o } WHERE { GRAPH ?g { ?s ?p ?o } }",
         "ASK { GRAPH <" + UNREADABLE + "> { ?s ?p ?o } }",
-        "ASK { GRAPH ?g { ?s dct:title \"secret\" } }"
+        "ASK { GRAPH ?g { ?s dct:title \"secret\" } }",
+        // search: labelled resources, over the default graph and the named ones, with a path and a filter in each branch
+        "SELECT DISTINCT ?resource { { GRAPH ?graph { ?resource a ?Type . ?resource dct:title|foaf:name ?label FILTER isURI(?resource) } } UNION { ?resource a ?Type . ?resource dct:title|foaf:name ?label FILTER isURI(?resource) } } ORDER BY ?label",
+        // the default graph under every form an unreadable pattern is dropped from
+        "SELECT ?s ?t { GRAPH ?g { ?s a dh:Item } OPTIONAL { ?s dct:title ?t } }",
+        "SELECT ?s { GRAPH ?g { ?s a dh:Item } MINUS { ?s dct:title \"public\" } }",
+        "SELECT ?s ?t { ?s dct:title ?t OPTIONAL { GRAPH ?g { ?s a dh:Item } } }",
+        "SELECT ?s { ?s dct:title ?t MINUS { GRAPH ?g { ?s a dh:Item } } }",
+        "SELECT ?s ?x { ?s dct:title ?t BIND(str(?t) AS ?x) FILTER(bound(?s)) }",
+        "SELECT ?s { GRAPH ?g { ?s a dh:Item } { ?s dct:title ?t } }",
+        "SELECT ?s { GRAPH ?g { ?s a dh:Item } FILTER NOT EXISTS { ?s dct:title ?t } }",
+        "SELECT (COUNT(*) AS ?n) { ?s dct:title ?t }",
+        "SELECT ?s (COUNT(?t) AS ?n) { ?s dct:title ?t } GROUP BY ?s",
+        "SELECT ?s { GRAPH ?g { ?s a dh:Item } { SELECT (COUNT(*) AS ?n) { ?x dct:title ?t } } }",
+        "SELECT ?s { GRAPH ?g { ?s a dh:Item } VALUES ?s { } }",
+        "ASK { ?s ?p ?o }"
     );
 
     private Dataset store, readable;
@@ -180,6 +195,28 @@ public class ReadableGraphsTransformTest
                     assertTrue(e.isIsomorphicWith(a), text + "\n" + rewritten);
                 }
             }
+        }
+    }
+
+    /** What the store receives reads nothing where the agent may read nothing: no table without rows is left in it. */
+    @Test
+    public void unreadablePatternsAreDropped()
+    {
+        String search = "SELECT DISTINCT ?resource { ?resource <http://jena.apache.org/text#query> \"public*\" " +
+            "{ GRAPH ?graph { ?resource a ?Type . ?resource dct:title|foaf:name ?label FILTER isURI(?resource) } } UNION " +
+            "{ ?resource a ?Type . ?resource dct:title|foaf:name ?label FILTER isURI(?resource) } } ORDER BY ?label LIMIT 20";
+        Query rewritten = QueryFactory.create(ReadableGraphsTransform.rewrite(QueryFactory.create(PREFIXES + search), grants, false,
+            Set.of(NodeFactory.createURI("http://jena.apache.org/text#query"))).toString());
+        String text = rewritten.toString();
+        assertTrue(!text.contains("VALUES"), text);
+        assertTrue(!text.contains("UNION"), text);
+        assertTrue(text.contains("text#query"), text);
+
+        // a query that reads only what the agent may not still parses, and answers nothing
+        Query nothing = rewrite(QueryFactory.create(PREFIXES + "SELECT ?s { ?s dct:title ?t FILTER isURI(?s) }"));
+        try (QueryExecution qex = QueryExecution.create(nothing, store))
+        {
+            assertTrue(!qex.execSelect().hasNext(), nothing.toString());
         }
     }
 

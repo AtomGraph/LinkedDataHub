@@ -54,7 +54,7 @@ formal/client/tracks-code.sh origin/develop
   response has a `Link` with rel `lds:dataspace`, the pane's base is the document's own origin, whatever the link
   names. `lds:base()` reads the active pane's base, and falls back to the page's origin.
 - **The request sites:** every `'href'` entry of a request map in `client.xsl` and `client/`. A site built by
-  `ldh:href` is covered by `href_same_origin`. The other nine are listed in `Sites.lean`, each with how it builds
+  `ldh:href` is covered by `href_same_origin`. The other eleven are listed in `Sites.lean`, each with how it builds
   its target:
   - `again`: a target an `ldh:href` built earlier, passed on.
   - `shell`: a path on the page's origin.

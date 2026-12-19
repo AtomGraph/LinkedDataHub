@@ -11,6 +11,9 @@ repetition of triples do not count (`ETags.set`, the sorting), and different gra
 does, from the tag the request quotes and the graph the store has. Every write reads the graph, changes it in memory
 and writes the whole of it back, so a write the precondition does not guard can overwrite another's work; one it
 does guard cannot (`no_lost_update`).
+
+The tag here is the graph's alone, as if a document had one representation. The tag a read sends has the negotiated
+variant folded in, and `Conditional.lean` has the same results of that tag, for reads and writes alike.
 -/
 import LdhHttp.Answer
 
@@ -90,5 +93,6 @@ theorem concurrent_write_changes_nothing {Tag : Type} [DecidableEq Tag] (E : ETa
     (hd : answerB hs fs agent ((Cond.ifMatch (E.tag req.target g₀)).resolve E fs req.target) req = .ok (s, fs')) :
     fs' = fs :=
   Classical.byContradiction fun hw => hchanged (no_lost_update E hd hw)
+
 
 end LdhHttp

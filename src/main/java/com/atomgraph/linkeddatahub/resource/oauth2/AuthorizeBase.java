@@ -25,7 +25,6 @@ import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.util.Base64;
-import java.util.UUID;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.QueryParam;
@@ -46,6 +45,8 @@ public abstract class AuthorizeBase
 
     /** JWT cookie name */
     public static final String COOKIE_NAME = "LinkedDataHub.state";
+    /** Cookie that holds the nonce the ID token of this login must carry */
+    public static final String NONCE_COOKIE_NAME = "LinkedDataHub.nonce";
     /** URL parameter name */
     public static final String REFERER_PARAM_NAME = "referer";
 
@@ -102,10 +103,21 @@ public abstract class AuthorizeBase
             sameSite(NewCookie.SameSite.LAX).
             build();
 
-        UriBuilder authUriBuilder = getAuthorizeUriBuilder(getAuthorizeEndpoint(), getClientID(), redirectUri.toString(), getScope(), stateValue, UUID.randomUUID().toString());
+        // the provider puts the nonce into the ID token it issues for this request; the callback accepts only a token that
+        // carries the nonce this browser was given, so a token issued for another login cannot be passed to it
+        String nonce = new BigInteger(130, new SecureRandom()).toString(32);
+        NewCookie nonceCookie = new NewCookie.Builder(NONCE_COOKIE_NAME).
+            value(nonce).
+            path("/").
+            secure(true).
+            httpOnly(true).
+            sameSite(NewCookie.SameSite.LAX).
+            build();
+
+        UriBuilder authUriBuilder = getAuthorizeUriBuilder(getAuthorizeEndpoint(), getClientID(), redirectUri.toString(), getScope(), stateValue, nonce);
 
         return Response.seeOther(authUriBuilder.build()).
-            cookie(stateCookie).
+            cookie(stateCookie, nonceCookie).
             build();
     }
 
@@ -173,7 +185,7 @@ public abstract class AuthorizeBase
      * @param redirectURI redirect URI for the authorization response
      * @param scope OAuth scope string
      * @param stateValue state parameter for CSRF protection
-     * @param nonce nonce parameter for replay attack prevention
+     * @param nonce nonce the ID token must carry, which the callback checks against the nonce cookie
      * @return URI builder with authorization request parameters
      */
     public UriBuilder getAuthorizeUriBuilder(URI endpoint, String clientID, String redirectURI, String scope, String stateValue, String nonce)

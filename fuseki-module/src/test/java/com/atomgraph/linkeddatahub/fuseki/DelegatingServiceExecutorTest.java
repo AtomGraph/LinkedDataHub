@@ -22,6 +22,7 @@ import com.sun.net.httpserver.HttpsParameters;
 import com.sun.net.httpserver.HttpsServer;
 import java.io.InputStream;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -64,7 +65,7 @@ import static org.junit.jupiter.api.Assertions.*;
 public class DelegatingServiceExecutorTest
 {
 
-    static final String PASSWORD = "changeit", AGENT = "https://admin.localhost/acl/agents/1/#this";
+    static final String PASSWORD = "changeit", PROXY_SECRET = "0123456789abcdef", AGENT = "https://admin.localhost/acl/agents/1/#this";
     static final String RESULT = "{\"head\":{\"vars\":[\"s\"]},\"results\":{\"bindings\":[{\"s\":{\"type\":\"uri\",\"value\":\"https://people.test/a/#this\"}}]}}";
 
     @TempDir static Path dir;
@@ -73,7 +74,7 @@ public class DelegatingServiceExecutorTest
     static Stub asks, anonymous;
 
     /** What a stub saw of each request. */
-    record Seen(String uri, String onBehalfOf, String host, String clientCertificate) { }
+    record Seen(String uri, String onBehalfOf, String host, String clientCertificate, String rateLimitExempt) { }
 
     static final class Stub
     {
@@ -102,7 +103,7 @@ public class DelegatingServiceExecutorTest
                 }
                 catch (SSLPeerUnverifiedException ex) { /* anonymous */ }
                 seen.add(new Seen(exchange.getRequestURI().toString(), exchange.getRequestHeaders().getFirst("On-Behalf-Of"),
-                    exchange.getRequestHeaders().getFirst("Host"), peer));
+                    exchange.getRequestHeaders().getFirst("Host"), peer, exchange.getRequestHeaders().getFirst(Routes.RATE_LIMIT_EXEMPT)));
                 byte[] body = "HEAD".equals(exchange.getRequestMethod()) ? new byte[0] : RESULT.getBytes(StandardCharsets.UTF_8);
                 exchange.getResponseHeaders().add("Content-Type", "application/sparql-results+json");
                 exchange.sendResponseHeaders(200, "HEAD".equals(exchange.getRequestMethod()) ? -1 : body.length);
@@ -172,7 +173,7 @@ public class DelegatingServiceExecutorTest
 
     static Routes routes(Stub stub) throws Exception
     {
-        return new Routes("people.test", "127.0.0.1", stub.port(), secretary, PASSWORD.toCharArray(), serverCert);
+        return new Routes("people.test", "127.0.0.1", stub.port(), PROXY_SECRET, secretary, PASSWORD.toCharArray(), serverCert);
     }
 
     static String marked(String target, long expiresIn) throws Exception
@@ -208,6 +209,27 @@ public class DelegatingServiceExecutorTest
         assertEquals("CN=secretary", query.clientCertificate());
         assertTrue(query.uri().startsWith("/sparql?query="), query.uri());
         assertFalse(query.uri().contains("ldh-"), "the marker is not sent on: " + query.uri());
+    }
+
+    @Test
+    public void testACallToTheDeploymentCarriesTheProxySecret() throws Exception
+    {
+        select("SELECT * { SERVICE <" + marked("https://people.test:4443/sparql", 60) + "> { ?s ?p ?o } }", executor(asks));
+
+        // the probe and the query both go to the internal proxy, which rate limits whatever comes without its secret
+        assertFalse(asks.seen.isEmpty());
+        for (Seen seen : asks.seen) assertEquals(PROXY_SECRET, seen.rateLimitExempt(), "the proxy's secret, for the proxy not to rate limit the call: " + seen);
+    }
+
+    @Test
+    public void testTheProxySecretGoesToTheDeploymentAlone() throws Exception
+    {
+        Routes routes = routes(asks);
+
+        assertEquals(PROXY_SECRET, routes.rateLimitExemption(routes.route(URI.create("https://people.test:4443/sparql"))));
+        assertEquals(PROXY_SECRET, routes.rateLimitExemption(routes.route(URI.create("https://admin.people.test:4443/sparql"))));
+        assertNull(routes.rateLimitExemption(routes.route(URI.create("https://people.example/sparql"))), "another host never sees the secret");
+        assertNull(routes.rateLimitExemption(routes.route(URI.create("https://notpeople.test/sparql"))), "nor one that only ends like the deployment's");
     }
 
     @Test

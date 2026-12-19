@@ -42,7 +42,8 @@ exclude-result-prefixes="#all"
     <!-- PARAMS -->
 
     <!-- the classes the drawer lists, ranked by their instances as the dataset's VoID description counts them: the platform
-         keeps the counts as documents are written, so the list reads ten rows instead of counting every typed resource.
+         keeps the counts, in a file outside the store, as documents are written, so the list reads ten rows instead of
+         counting every typed resource.
          Ties are broken by the class: the description is built afresh for each request, so classes with equal counts
          came back in a different order, and across the tenth row a different set, on every load -->
     <xsl:param name="ldh:class-partitions-string" as="xs:string">
@@ -64,7 +65,7 @@ LIMIT   10
          the ten largest. Ranking them means counting every typed resource in the store - measured at over 60 s on a
          35M-triple dataset, past the store's query timeout, so the list never loaded - while DISTINCT with LIMIT stops
          at the tenth type it meets. A store small enough to count can override this with a query that binds ?count:
-         the list then ranks by it and shows it. The platform's own statistics are not listed -->
+         the list then ranks by it and shows it -->
     <xsl:param name="ldh:class-types-string" as="xs:string">
 <![CDATA[
 SELECT DISTINCT  ?type
@@ -73,7 +74,6 @@ WHERE
     UNION
       { GRAPH ?g
           { ?s  a  ?type }
-        FILTER ( ?g != <urn:linkeddatahub:statistics> )
       }
   }
 LIMIT   10

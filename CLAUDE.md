@@ -125,9 +125,9 @@ The application runs as a multi-container setup:
 `docker-compose.yml` is copied as is into deployment repositories that have no platform source: `config/`, `ssl/`,
 `secrets/`, `.env` and an override that pins published images are all they add. So the file mounts nothing from
 `platform/` or `src/`; what a service needs from the source is in its image (`class-stats` runs from the `fuseki`
-image, which carries its script and update) or in an inline `configs:` block. `.github/compose-check.sh`, which the
+image, which carries its script and query or in an inline `configs:` block. `.github/compose-check.sh`, which the
 http-tests workflow runs, fails when the file reads a host path outside the folders a deployment owns (`config`,
-`ssl`, `secrets`, `datasets`, `uploads`, `sef`, `packages`, `settings`, `fuseki`) or builds a Dockerfile target that
+`ssl`, `secrets`, `datasets`, `uploads`, `sef`, `packages`, `settings`, `statistics`, `fuseki`) or builds a Dockerfile target that
 `release.yml` does not publish as an image for an override to name.
 
 ### Data Flow
