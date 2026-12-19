@@ -16,7 +16,7 @@
  */
 package com.atomgraph.linkeddatahub.server.util;
 
-import com.atomgraph.linkeddatahub.client.GitHubClient;
+import com.atomgraph.linkeddatahub.client.GitRepositoryClient;
 import com.atomgraph.linkeddatahub.vocabulary.PROV;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -114,8 +114,8 @@ public class GraphVersioningServiceTest
     {
         URI graphURI = URI.create("https://localhost:4443/doc/");
         Model model = GraphVersioningService.toTimeMap(graphURI, List.of(
-            new GitHubClient.CommitInfo("sha-2", Instant.parse("2026-08-17T11:00:00Z"), "https://localhost/agent#this"),
-            new GitHubClient.CommitInfo("sha-1", Instant.parse("2026-08-17T10:00:00Z"), "Not A URI")));
+            new GitRepositoryClient.CommitInfo("sha-2", Instant.parse("2026-08-17T11:00:00Z"), "https://localhost/agent#this"),
+            new GitRepositoryClient.CommitInfo("sha-1", Instant.parse("2026-08-17T10:00:00Z"), "Not A URI")));
 
         Resource timeMap = model.createResource("https://localhost:4443/doc/?timemap");
         Resource memento = model.createResource("https://localhost:4443/doc/?version=sha-2");
@@ -145,9 +145,9 @@ public class GraphVersioningServiceTest
     {
         URI graphURI = URI.create("https://localhost:4443/doc/");
         Model model = GraphVersioningService.toTimeMap(graphURI, List.of(
-            new GitHubClient.CommitInfo("sha-3", Instant.parse("2026-08-17T12:00:00Z"), "https://localhost/agent#this"),
-            new GitHubClient.CommitInfo("sha-2", Instant.parse("2026-08-17T11:00:00Z"), "https://localhost/agent#this"),
-            new GitHubClient.CommitInfo("sha-1", Instant.parse("2026-08-17T10:00:00Z"), "https://localhost/agent#this")));
+            new GitRepositoryClient.CommitInfo("sha-3", Instant.parse("2026-08-17T12:00:00Z"), "https://localhost/agent#this"),
+            new GitRepositoryClient.CommitInfo("sha-2", Instant.parse("2026-08-17T11:00:00Z"), "https://localhost/agent#this"),
+            new GitRepositoryClient.CommitInfo("sha-1", Instant.parse("2026-08-17T10:00:00Z"), "https://localhost/agent#this")));
 
         Resource latest = model.createResource("https://localhost:4443/doc/?version=sha-3");
         Resource middle = model.createResource("https://localhost:4443/doc/?version=sha-2");
@@ -162,10 +162,10 @@ public class GraphVersioningServiceTest
     public void testSelectMementoClosestToRequestedDatetime()
     {
         // most recent first, as the commits API returns them
-        List<GitHubClient.CommitInfo> commits = List.of(
-            new GitHubClient.CommitInfo("sha-3", Instant.parse("2026-08-17T12:00:00Z"), "https://localhost/agent#this"),
-            new GitHubClient.CommitInfo("sha-2", Instant.parse("2026-08-17T11:00:00Z"), "https://localhost/agent#this"),
-            new GitHubClient.CommitInfo("sha-1", Instant.parse("2026-08-17T10:00:00Z"), "https://localhost/agent#this"));
+        List<GitRepositoryClient.CommitInfo> commits = List.of(
+            new GitRepositoryClient.CommitInfo("sha-3", Instant.parse("2026-08-17T12:00:00Z"), "https://localhost/agent#this"),
+            new GitRepositoryClient.CommitInfo("sha-2", Instant.parse("2026-08-17T11:00:00Z"), "https://localhost/agent#this"),
+            new GitRepositoryClient.CommitInfo("sha-1", Instant.parse("2026-08-17T10:00:00Z"), "https://localhost/agent#this"));
 
         // closest in either direction, not merely the closest preceding
         assertEquals("sha-2", GraphVersioningService.selectMemento(commits, Instant.parse("2026-08-17T11:10:00Z")).get().sha());
@@ -178,9 +178,9 @@ public class GraphVersioningServiceTest
     @Test
     public void testSelectMementoResolvesTiesTowardsTheMoreRecent()
     {
-        List<GitHubClient.CommitInfo> commits = List.of(
-            new GitHubClient.CommitInfo("sha-2", Instant.parse("2026-08-17T12:00:00Z"), "https://localhost/agent#this"),
-            new GitHubClient.CommitInfo("sha-1", Instant.parse("2026-08-17T10:00:00Z"), "https://localhost/agent#this"));
+        List<GitRepositoryClient.CommitInfo> commits = List.of(
+            new GitRepositoryClient.CommitInfo("sha-2", Instant.parse("2026-08-17T12:00:00Z"), "https://localhost/agent#this"),
+            new GitRepositoryClient.CommitInfo("sha-1", Instant.parse("2026-08-17T10:00:00Z"), "https://localhost/agent#this"));
 
         assertEquals("sha-2", GraphVersioningService.selectMemento(commits, Instant.parse("2026-08-17T11:00:00Z")).get().sha());
     }
@@ -202,17 +202,17 @@ public class GraphVersioningServiceTest
             for (String line : lines)
             {
                 String[] fields = line.split("\t", -1);
-                List<GitHubClient.CommitInfo> commits = new java.util.ArrayList<>();
+                List<GitRepositoryClient.CommitInfo> commits = new java.util.ArrayList<>();
                 if (!fields[0].isEmpty())
                 {
                     String[] times = fields[0].split(",");
                     for (int i = 0; i < times.length; i++)
-                        commits.add(new GitHubClient.CommitInfo(String.valueOf(i), Instant.ofEpochSecond(Long.parseLong(times[i])), "https://localhost/agent#this"));
+                        commits.add(new GitRepositoryClient.CommitInfo(String.valueOf(i), Instant.ofEpochSecond(Long.parseLong(times[i])), "https://localhost/agent#this"));
                 }
                 Instant datetime = fields[1].equals("-") ? null : Instant.ofEpochSecond(Long.parseLong(fields[1]));
 
-                Optional<GitHubClient.CommitInfo> selected = GraphVersioningService.selectMemento(commits, datetime);
-                assertEquals(fields[2], selected.map(GitHubClient.CommitInfo::sha).orElse("-"), line);
+                Optional<GitRepositoryClient.CommitInfo> selected = GraphVersioningService.selectMemento(commits, datetime);
+                assertEquals(fields[2], selected.map(GitRepositoryClient.CommitInfo::sha).orElse("-"), line);
             }
         }
     }
@@ -220,9 +220,9 @@ public class GraphVersioningServiceTest
     @Test
     public void testSelectMementoWithoutDatetimeIsMostRecent()
     {
-        List<GitHubClient.CommitInfo> commits = List.of(
-            new GitHubClient.CommitInfo("sha-2", Instant.parse("2026-08-17T12:00:00Z"), "https://localhost/agent#this"),
-            new GitHubClient.CommitInfo("sha-1", Instant.parse("2026-08-17T10:00:00Z"), "https://localhost/agent#this"));
+        List<GitRepositoryClient.CommitInfo> commits = List.of(
+            new GitRepositoryClient.CommitInfo("sha-2", Instant.parse("2026-08-17T12:00:00Z"), "https://localhost/agent#this"),
+            new GitRepositoryClient.CommitInfo("sha-1", Instant.parse("2026-08-17T10:00:00Z"), "https://localhost/agent#this"));
 
         assertEquals("sha-2", GraphVersioningService.selectMemento(commits, null).get().sha());
         assertTrue(GraphVersioningService.selectMemento(List.of(), null).isEmpty());
@@ -247,7 +247,7 @@ public class GraphVersioningServiceTest
     @Test
     public void testVersionWithoutCommitDateIsNotImmutable()
     {
-        GitHubClient client = mock(GitHubClient.class);
+        GitRepositoryClient client = mock(GitRepositoryClient.class);
         when(client.getFileAtCommit("graphs/doc.nt", "abc123")).thenReturn(Optional.of("<https://localhost:4443/doc/> <http://purl.org/dc/terms/title> \"Doc\" .\n".getBytes(StandardCharsets.UTF_8)));
         when(client.getCommitDate("abc123")).thenReturn(Optional.empty());
 
@@ -263,7 +263,7 @@ public class GraphVersioningServiceTest
     @Test
     public void testVersionWithCommitDateIsImmutable()
     {
-        GitHubClient client = mock(GitHubClient.class);
+        GitRepositoryClient client = mock(GitRepositoryClient.class);
         when(client.getFileAtCommit("graphs/doc.nt", "abc123")).thenReturn(Optional.of(new byte[0]));
         when(client.getCommitDate("abc123")).thenReturn(Optional.of(Instant.parse("2026-08-17T12:00:00Z")));
 
@@ -284,12 +284,12 @@ public class GraphVersioningServiceTest
     {
         URI doc = URI.create("https://localhost:4443/doc/");
         CountDownLatch started = new CountDownLatch(1), release = new CountDownLatch(1);
-        GitHubClient client = mock(GitHubClient.class);
+        GitRepositoryClient client = mock(GitRepositoryClient.class);
         when(client.putFile(anyString(), any(byte[].class), anyString(), anyString())).thenAnswer(invocation ->
         {
             started.countDown();
             release.await();
-            return new GitHubClient.Commit("abc123", "def456");
+            return new GitRepositoryClient.Commit("abc123", "def456");
         });
         GraphVersioningService service = new GraphVersioningService(Map.of("https://localhost:4443/", new GraphVersioningService.Repository(client, "graphs")));
 
@@ -320,10 +320,10 @@ public class GraphVersioningServiceTest
     public void testAFailedCommitIsReportedUntilALaterOneSucceeds() throws Exception
     {
         URI doc = URI.create("https://localhost:4443/doc/");
-        GitHubClient client = mock(GitHubClient.class);
+        GitRepositoryClient client = mock(GitRepositoryClient.class);
         when(client.putFile(anyString(), any(byte[].class), anyString(), anyString())).
             thenThrow(new IllegalStateException("repository unreachable")).
-            thenReturn(new GitHubClient.Commit("abc123", "def456"));
+            thenReturn(new GitRepositoryClient.Commit("abc123", "def456"));
         GraphVersioningService service = new GraphVersioningService(Map.of("https://localhost:4443/", new GraphVersioningService.Repository(client, "graphs")));
 
         service.commitAsync(serviceContext(doc), "https://localhost:4443/", BASE, doc, "https://localhost:4443/agent#this", "PUT");
@@ -343,9 +343,9 @@ public class GraphVersioningServiceTest
     public void testTheListenerIsToldWhenACommitEnds() throws Exception
     {
         URI doc = URI.create("https://localhost:4443/doc/");
-        GitHubClient client = mock(GitHubClient.class);
+        GitRepositoryClient client = mock(GitRepositoryClient.class);
         when(client.putFile(anyString(), any(byte[].class), anyString(), anyString())).
-            thenReturn(new GitHubClient.Commit("abc123", "def456")).
+            thenReturn(new GitRepositoryClient.Commit("abc123", "def456")).
             thenThrow(new IllegalStateException("repository unreachable"));
         GraphVersioningService service = new GraphVersioningService(Map.of("https://localhost:4443/", new GraphVersioningService.Repository(client, "graphs")));
         java.util.concurrent.BlockingQueue<Boolean> pendingWhenTold = new java.util.concurrent.LinkedBlockingQueue<>();
@@ -380,7 +380,7 @@ public class GraphVersioningServiceTest
     private static final String APP = "https://localhost:4443/";
     private static final Instant T1 = Instant.parse("2026-12-10T10:00:00Z"), T2 = Instant.parse("2026-12-10T11:00:00Z");
 
-    private static GraphVersioningService service(GitHubClient client)
+    private static GraphVersioningService service(GitRepositoryClient client)
     {
         return new GraphVersioningService(Map.of(APP, new GraphVersioningService.Repository(client, "graphs")));
     }
@@ -394,10 +394,10 @@ public class GraphVersioningServiceTest
     {
         URI doc = URI.create("https://localhost:4443/doc/");
         URI other = URI.create("https://localhost:4443/other/");
-        GitHubClient client = mock(GitHubClient.class);
-        when(client.getLatestCommit("graphs/doc.nt")).thenReturn(Optional.of(new GitHubClient.CommitInfo("sha-1", T1, "agent")));
-        when(client.getLatestCommit("graphs/other.nt")).thenReturn(Optional.of(new GitHubClient.CommitInfo("sha-0", T1, "agent")));
-        when(client.putFile(anyString(), any(byte[].class), anyString(), anyString())).thenReturn(new GitHubClient.Commit("sha-2", "blob", T2));
+        GitRepositoryClient client = mock(GitRepositoryClient.class);
+        when(client.getLatestCommit("graphs/doc.nt")).thenReturn(Optional.of(new GitRepositoryClient.CommitInfo("sha-1", T1, "agent")));
+        when(client.getLatestCommit("graphs/other.nt")).thenReturn(Optional.of(new GitRepositoryClient.CommitInfo("sha-0", T1, "agent")));
+        when(client.putFile(anyString(), any(byte[].class), anyString(), anyString())).thenReturn(new GitRepositoryClient.Commit("sha-2", "blob", T2));
         GraphVersioningService service = service(client);
 
         assertEquals("sha-1", service.getLatestMemento(APP, BASE, doc).orElseThrow().sha());
@@ -408,7 +408,7 @@ public class GraphVersioningServiceTest
         service.commitAsync(serviceContext(doc), APP, BASE, doc, "https://localhost:4443/agent#this", "PUT");
         awaitSettled(service, doc);
 
-        GitHubClient.CommitInfo latest = service.getLatestMemento(APP, BASE, doc).orElseThrow();
+        GitRepositoryClient.CommitInfo latest = service.getLatestMemento(APP, BASE, doc).orElseThrow();
         assertEquals("sha-2", latest.sha(), "the commit made, whether or not the host lists it yet");
         assertEquals(T2, latest.datetime(), "with its committer datetime, the Memento's Memento-Datetime");
         verify(client, times(1)).getLatestCommit("graphs/doc.nt"); // not asked again
@@ -424,7 +424,7 @@ public class GraphVersioningServiceTest
     public void testGraphWithoutCommitsIsReadOnce()
     {
         URI doc = URI.create("https://localhost:4443/doc/");
-        GitHubClient client = mock(GitHubClient.class);
+        GitRepositoryClient client = mock(GitRepositoryClient.class);
         when(client.getLatestCommit("graphs/doc.nt")).thenReturn(Optional.empty());
         GraphVersioningService service = service(client);
 
@@ -440,10 +440,10 @@ public class GraphVersioningServiceTest
     public void testFailedReadIsNotKept()
     {
         URI doc = URI.create("https://localhost:4443/doc/");
-        GitHubClient client = mock(GitHubClient.class);
+        GitRepositoryClient client = mock(GitRepositoryClient.class);
         when(client.getLatestCommit("graphs/doc.nt")).
             thenThrow(new IllegalStateException("host unreachable")).
-            thenReturn(Optional.of(new GitHubClient.CommitInfo("sha-1", T1, "agent")));
+            thenReturn(Optional.of(new GitRepositoryClient.CommitInfo("sha-1", T1, "agent")));
         GraphVersioningService service = service(client);
 
         assertThrows(IllegalStateException.class, () -> service.getLatestMemento(APP, BASE, doc));
@@ -459,8 +459,8 @@ public class GraphVersioningServiceTest
     {
         URI doc = URI.create("https://localhost:4443/doc/");
         CountDownLatch release = new CountDownLatch(1);
-        GitHubClient client = mock(GitHubClient.class);
-        when(client.getLatestCommit("graphs/doc.nt")).thenReturn(Optional.of(new GitHubClient.CommitInfo("sha-1", T1, "agent")));
+        GitRepositoryClient client = mock(GitRepositoryClient.class);
+        when(client.getLatestCommit("graphs/doc.nt")).thenReturn(Optional.of(new GitRepositoryClient.CommitInfo("sha-1", T1, "agent")));
         when(client.putFile(anyString(), any(byte[].class), anyString(), anyString())).thenAnswer(invocation ->
         {
             release.await();
@@ -485,9 +485,9 @@ public class GraphVersioningServiceTest
     public void testTimeGateWithoutDatetimeSelectsTheCommitMade() throws Exception
     {
         URI doc = URI.create("https://localhost:4443/doc/");
-        GitHubClient client = mock(GitHubClient.class);
-        when(client.listCommits("graphs/doc.nt")).thenReturn(List.of(new GitHubClient.CommitInfo("sha-1", T1, "agent"))); // lagging
-        when(client.putFile(anyString(), any(byte[].class), anyString(), anyString())).thenReturn(new GitHubClient.Commit("sha-2", "blob", T2));
+        GitRepositoryClient client = mock(GitRepositoryClient.class);
+        when(client.listCommits("graphs/doc.nt")).thenReturn(List.of(new GitRepositoryClient.CommitInfo("sha-1", T1, "agent"))); // lagging
+        when(client.putFile(anyString(), any(byte[].class), anyString(), anyString())).thenReturn(new GitRepositoryClient.Commit("sha-2", "blob", T2));
         GraphVersioningService service = service(client);
 
         service.commitAsync(serviceContext(doc), APP, BASE, doc, "https://localhost:4443/agent#this", "PUT");
@@ -505,11 +505,11 @@ public class GraphVersioningServiceTest
     public void testHistoryIsKeptOnlyOnceItListsTheCommitMade() throws Exception
     {
         URI doc = URI.create("https://localhost:4443/doc/");
-        GitHubClient client = mock(GitHubClient.class);
-        List<GitHubClient.CommitInfo> lagging = List.of(new GitHubClient.CommitInfo("sha-1", T1, "agent"));
-        List<GitHubClient.CommitInfo> caughtUp = List.of(new GitHubClient.CommitInfo("sha-2", T2, "agent"), new GitHubClient.CommitInfo("sha-1", T1, "agent"));
+        GitRepositoryClient client = mock(GitRepositoryClient.class);
+        List<GitRepositoryClient.CommitInfo> lagging = List.of(new GitRepositoryClient.CommitInfo("sha-1", T1, "agent"));
+        List<GitRepositoryClient.CommitInfo> caughtUp = List.of(new GitRepositoryClient.CommitInfo("sha-2", T2, "agent"), new GitRepositoryClient.CommitInfo("sha-1", T1, "agent"));
         when(client.listCommits("graphs/doc.nt")).thenReturn(lagging).thenReturn(caughtUp);
-        when(client.putFile(anyString(), any(byte[].class), anyString(), anyString())).thenReturn(new GitHubClient.Commit("sha-2", "blob", T2));
+        when(client.putFile(anyString(), any(byte[].class), anyString(), anyString())).thenReturn(new GitRepositoryClient.Commit("sha-2", "blob", T2));
         GraphVersioningService service = service(client);
 
         service.commitAsync(serviceContext(doc), APP, BASE, doc, "https://localhost:4443/agent#this", "PUT");
@@ -525,10 +525,10 @@ public class GraphVersioningServiceTest
     @Test
     public void testPriorIsTheNextOlderCommit()
     {
-        List<GitHubClient.CommitInfo> history = List.of(
-            new GitHubClient.CommitInfo("ccc333", T2, "agent"),
-            new GitHubClient.CommitInfo("bbb222", T1, "agent"),
-            new GitHubClient.CommitInfo("aaa111", T1, "agent"));
+        List<GitRepositoryClient.CommitInfo> history = List.of(
+            new GitRepositoryClient.CommitInfo("ccc333", T2, "agent"),
+            new GitRepositoryClient.CommitInfo("bbb222", T1, "agent"),
+            new GitRepositoryClient.CommitInfo("aaa111", T1, "agent"));
 
         assertEquals("bbb222", GraphVersioningService.getPrior(history, "ccc333").orElseThrow().sha());
         assertEquals("aaa111", GraphVersioningService.getPrior(history, "bbb").orElseThrow().sha(), "an abbreviated SHA");
@@ -555,8 +555,8 @@ public class GraphVersioningServiceTest
     public void testCommitOfADataspacesGraph() throws Exception
     {
         URI doc = URI.create("https://localhost:4443/doc/");
-        GitHubClient client = mock(GitHubClient.class);
-        when(client.putFile(anyString(), any(byte[].class), anyString(), anyString())).thenReturn(new GitHubClient.Commit("sha-1", "blob", T1));
+        GitRepositoryClient client = mock(GitRepositoryClient.class);
+        when(client.putFile(anyString(), any(byte[].class), anyString(), anyString())).thenReturn(new GitRepositoryClient.Commit("sha-1", "blob", T1));
         GraphVersioningService service = service(client);
         com.atomgraph.linkeddatahub.model.Service store = mock(com.atomgraph.linkeddatahub.model.Service.class);
         com.atomgraph.linkeddatahub.Application system = mock(com.atomgraph.linkeddatahub.Application.class);
@@ -611,7 +611,7 @@ public class GraphVersioningServiceTest
         context.createResource(app).addProperty(com.atomgraph.linkeddatahub.vocabulary.LDS.versioningRepository, repo);
         GraphVersioningService.Repository repository = service.getRepository(app).orElseThrow();
         assertEquals("workday", repository.pathPrefix());
-        assertEquals("versions", repository.client().getRepo());
+        assertEquals("example/versions", repository.client().getRepositoryId());
         assertTrue(repository == service.getRepository(app).orElseThrow(), "built once for one description");
 
         repo.removeAll(com.atomgraph.linkeddatahub.vocabulary.GitHub.pathPrefix).addProperty(com.atomgraph.linkeddatahub.vocabulary.GitHub.pathPrefix, "elsewhere");
@@ -619,6 +619,40 @@ public class GraphVersioningServiceTest
 
         context.removeAll(context.createResource(app), com.atomgraph.linkeddatahub.vocabulary.LDS.versioningRepository, null);
         assertTrue(service.getRepository(app).isEmpty(), "its repository taken away: no longer versioned");
+    }
+
+    /**
+     * A <code>file:</code> location is a bare repository on the platform's file system: it needs no token, and a graph
+     * written is committed into it, a commit the versioning service then reads back as the graph's latest Memento.
+     */
+    @Test
+    public void testAFileLocationVersionsIntoALocalRepository(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception
+    {
+        java.nio.file.Path repoDir = dir.resolve("versions.git");
+        Model context = ModelFactory.createDefaultModel();
+        GraphVersioningService service = new GraphVersioningService(() -> context, mock(jakarta.ws.rs.client.Client.class));
+        Resource repo = context.createResource("urn:linkeddatahub:versioning/end-user").
+            addProperty(RDF.type, context.createResource(org.apache.jena.sparql.vocabulary.DOAP.NS + "GitRepository")).
+            addProperty(org.apache.jena.sparql.vocabulary.DOAP.location, context.createResource(repoDir.toUri().toString())).
+            addProperty(com.atomgraph.linkeddatahub.vocabulary.GitHub.branch, "ci");
+        context.createResource(APP).addProperty(com.atomgraph.linkeddatahub.vocabulary.LDS.versioningRepository, repo);
+
+        GraphVersioningService.Repository repository = service.getRepository(APP).orElseThrow();
+        assertTrue(repository.client() instanceof com.atomgraph.linkeddatahub.client.LocalGitClient, "a file: location is a local repository");
+        assertEquals("ci", repository.client().getBranch());
+        assertEquals("graphs", repository.pathPrefix(), "the default path prefix");
+        assertTrue(java.nio.file.Files.isDirectory(repoDir.resolve("objects")), "the bare repository is created");
+
+        URI doc = URI.create("https://localhost:4443/doc/");
+        service.commitAsync(serviceContext(doc), APP, BASE, doc, "https://localhost:4443/agent#this", "PUT");
+        awaitSettled(service, doc);
+        assertFalse(service.isCommitFailed(doc));
+
+        GitRepositoryClient.CommitInfo latest = service.getLatestMemento(APP, BASE, doc).orElseThrow();
+        assertEquals(List.of(latest.sha()), service.getHistory(APP, BASE, doc).orElseThrow().stream().map(GitRepositoryClient.CommitInfo::sha).toList());
+        GraphVersioningService.Version version = service.getVersion(APP, BASE, doc, latest.sha().substring(0, 7)).orElseThrow();
+        assertTrue(version.model().contains(version.model().createResource(doc.toString()), DCTerms.title, "Doc"));
+        assertEquals(latest.datetime(), version.datetime());
     }
 
 }

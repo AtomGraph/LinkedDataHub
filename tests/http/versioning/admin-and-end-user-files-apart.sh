@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# requires both dataspaces configured with lds:versioningRepository pointing at $VERSIONING_TEST_REPO ("owner/repo"), the
+# requires both dataspaces configured with lds:versioningRepository in one repository (VERSIONING_BACKEND), the
 # end-user one under $VERSIONING_PATH_PREFIX and the admin one under $ADMIN_VERSIONING_PATH_PREFIX
 
-if [ -z "${VERSIONING_TEST_REPO:-}" ] || [ -z "${GITHUB_TOKEN:-}" ] || [ -z "${ADMIN_VERSIONING_PATH_PREFIX:-}" ] || ! command -v gh > /dev/null; then
-    echo "SKIPPED: VERSIONING_TEST_REPO/GITHUB_TOKEN/ADMIN_VERSIONING_PATH_PREFIX not set or gh CLI not available"
+if ! versioning_enabled || [ -z "${ADMIN_VERSIONING_PATH_PREFIX:-}" ]; then
+    echo "SKIPPED: graph versioning of the admin dataspace is not configured for the suite"
     exit 0
 fi
 
@@ -40,7 +40,7 @@ put_document()
 
 head_sha()
 {
-    gh api "repos/${VERSIONING_TEST_REPO}/commits?path=${1}&sha=${VERSIONING_TEST_BRANCH:-main}&per_page=1" --jq '.[0].sha' 2> /dev/null || true
+    versioning_latest_sha "$1"
 }
 
 put_document "$end_user_doc" "End-user document"
@@ -59,8 +59,8 @@ echo "DEBUG: '${end_user_path}' at ${end_user_sha}, '${admin_path}' at ${admin_s
 
 # each file holds its own document
 
-gh api "repos/${VERSIONING_TEST_REPO}/contents/${end_user_path}?ref=${end_user_sha}" -H "Accept: application/vnd.github.raw" | grep -q '"End-user document"'
-gh api "repos/${VERSIONING_TEST_REPO}/contents/${admin_path}?ref=${admin_sha}" -H "Accept: application/vnd.github.raw" | grep -q '"Admin document"'
+versioning_file "$end_user_path" "$end_user_sha" | grep -q '"End-user document"'
+versioning_file "$admin_path" "$admin_sha" | grep -q '"Admin document"'
 
 # and each Memento returns its own document
 

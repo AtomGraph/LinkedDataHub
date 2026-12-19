@@ -22,7 +22,7 @@ import com.atomgraph.core.MediaTypes;
 import com.atomgraph.core.model.EndpointAccessor;
 import com.atomgraph.core.riot.lang.RDFPostReader;
 import com.atomgraph.linkeddatahub.dataspaces.model.EndUserDataspace;
-import com.atomgraph.linkeddatahub.client.GitHubClient;
+import com.atomgraph.linkeddatahub.client.GitRepositoryClient;
 import com.atomgraph.linkeddatahub.client.GraphStoreClient;
 import com.atomgraph.linkeddatahub.client.filter.UnlimitedContentLengthFilter;
 import com.atomgraph.linkeddatahub.model.CSVImport;
@@ -393,7 +393,7 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
             if (getSystem().getGraphVersioningService().isCommitFailed(getURI()))
                 return getCommitFailedResponse(noStore);
 
-            GitHubClient.CommitInfo commit = getSystem().getGraphVersioningService().
+            GitRepositoryClient.CommitInfo commit = getSystem().getGraphVersioningService().
                 getMemento(getDataspace().getURI(), getDataspace().getBaseURI(), getURI(), datetime).
                 orElseThrow(() -> new NotFoundException("Document <" + getURI() + "> has no version history"));
 

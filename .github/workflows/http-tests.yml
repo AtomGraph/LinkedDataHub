@@ -4,14 +4,24 @@ on: push
 
 jobs:
   http-tests:
-    name: Build Docker image and run HTTP test suite against it
+    # Two legs. "git" runs the whole suite with graph versioning into a bare git repository inside the test stack, so it
+    # makes no call to GitHub's API. "github" runs the versioning suite alone against a GitHub repository, through a GitHub
+    # App installation token, so the GitHub client keeps its end-to-end coverage at a small share of the installation's
+    # hourly API quota; it is only planned where the repository variable VERSIONING_TEST_REPO names the test repository,
+    # and skips where the App's secrets are absent (forks)
+    name: ${{ matrix.versioning == 'git' && 'Build Docker image and run HTTP test suite against it' || 'Run the graph versioning tests against GitHub' }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        versioning: ${{ fromJSON(vars.VERSIONING_TEST_REPO != '' && '["git", "github"]' || '["git"]') }}
     env:
       MAVEN_CENTRAL: https://repo1.maven.org/maven2/ # the Jena distribution, as the Dockerfile fetches it
       JENA_VERSION: 6.3.0
       BASE_URI: https://localhost:4443/
-      VERSIONING_APP_ID: ${{ secrets.VERSIONING_APP_ID }} # absent on forks - the versioning suite then skips
+      VERSIONING_APP_ID: ${{ secrets.VERSIONING_APP_ID }} # absent on forks - the GitHub leg then skips
       VERSIONING_TEST_REPO: ${{ vars.VERSIONING_TEST_REPO }}
+      HTTP_TEST_SUITES: ${{ matrix.versioning == 'github' && 'versioning' || '' }} # run.sh runs only these suites when set
     steps:
       - name: Install Linux packages
         run: sudo apt-get update && sudo apt-get install -qq raptor2-utils libxml2-utils && sudo apt-get install curl
@@ -109,26 +119,41 @@ jobs:
       # build, right before the stack starts. The suite's step is bounded to keep within that hour
       - name: Name the versioning test repository's owner
         id: versioning-repo
-        if: env.VERSIONING_APP_ID != ''
+        if: matrix.versioning == 'github' && env.VERSIONING_APP_ID != ''
         run: |
           echo "owner=${VERSIONING_TEST_REPO%%/*}" >> "$GITHUB_OUTPUT"
           echo "name=${VERSIONING_TEST_REPO#*/}" >> "$GITHUB_OUTPUT"
       - name: Mint the versioning token
         id: versioning-token
-        if: env.VERSIONING_APP_ID != ''
+        if: matrix.versioning == 'github' && env.VERSIONING_APP_ID != ''
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           app-id: ${{ secrets.VERSIONING_APP_ID }}
           private-key: ${{ secrets.VERSIONING_APP_PRIVATE_KEY }}
           owner: ${{ steps.versioning-repo.outputs.owner }}
           repositories: ${{ steps.versioning-repo.outputs.name }}
-      - name: Enable graph versioning
-        if: steps.versioning-token.outputs.token != ''
+      - name: Enable graph versioning into the local git repository
+        if: matrix.versioning == 'git'
+        run: |
+          # every document the suite writes is committed into a bare repository on the runner, which the stack's
+          # container writes through a bind mount and the versioning tests read with git
+          cat ./tests/http/config/versioning-git.trig >> ./tests/http/config/system.trig
+          echo "COMPOSE_VERSIONING=-f ./tests/http/docker-compose.versioning-git.yml" >> "$GITHUB_ENV"
+          echo "VERSIONING_BACKEND=git" >> "$GITHUB_ENV"
+          echo "VERSIONING_GIT_DIR=$PWD/tests/http/versions/graphs.git" >> "$GITHUB_ENV"
+          echo "VERSIONING_PATH_PREFIX=graphs" >> "$GITHUB_ENV"
+          echo "ADMIN_VERSIONING_PATH_PREFIX=graphs-admin" >> "$GITHUB_ENV"
+        shell: bash
+      - name: Enable graph versioning into the GitHub test repository
+        if: matrix.versioning == 'github' && steps.versioning-token.outputs.token != ''
         env:
           GH_TOKEN: ${{ steps.versioning-token.outputs.token }}
           VERSIONING_TOKEN: ${{ steps.versioning-token.outputs.token }}
         run: |
           echo "VERSIONING_TOKEN_MINTED_AT=$(date +%s)" >> "$GITHUB_ENV"
+          # the API calls the installation has made this hour: the leg reports how many of them it made
+          echo "VERSIONING_API_USED_AT_START=$(gh api rate_limit --jq '.resources.core.used')" >> "$GITHUB_ENV"
+          echo "VERSIONING_BACKEND=github" >> "$GITHUB_ENV"
 
           # Each run commits to its own branch. The Contents API takes an optimistic lock on the branch
           # head rather than the file, so concurrent runs sharing one branch lose the race against each
@@ -190,18 +215,35 @@ jobs:
           sudo chmod 644 ./remote/ssl/owner/cert.pem ./remote/ssl/owner/keystore.p12 # the second instance's owner (linkeddatahub-remote)
         working-directory: tests/http
       - name: Run HTTP test scripts
-        timeout-minutes: 50 # the versioning token, minted a minute or two before this step, expires after 60
+        timeout-minutes: 50 # on the GitHub leg the versioning token, minted a minute or two before this step, expires after 60
         run: ./run.sh "$PWD/ssl/owner/cert.pem" "${{ secrets.HTTP_TEST_OWNER_CERT_PASSWORD }}" "$PWD/ssl/secretary/cert.pem" "${{ secrets.HTTP_TEST_SECRETARY_CERT_PASSWORD }}"
         shell: bash
         working-directory: tests/http
         env:
-          GITHUB_TOKEN: ${{ steps.versioning-token.outputs.token }} # the versioning suite (and its gh api calls) authenticate with this; empty = suite skips
+          GITHUB_TOKEN: ${{ steps.versioning-token.outputs.token }} # the GitHub leg's gh api calls authenticate with this; empty on the git leg
           VERSIONING_TEST_BRANCH: ${{ env.VERSIONING_TEST_BRANCH }} # the per-run branch the suite polls; unset = main
       - name: Report the versioning token's age
         if: always() && env.VERSIONING_TOKEN_MINTED_AT != ''
         run: |
           age=$(( $(date +%s) - VERSIONING_TOKEN_MINTED_AT ))
           echo "The versioning token was $(( age / 60 ))m $(( age % 60 ))s old when the suite ended (it expires at 60m)"
+      - name: Report the GitHub API calls the leg made
+        if: always() && env.VERSIONING_API_USED_AT_START != ''
+        env:
+          GH_TOKEN: ${{ steps.versioning-token.outputs.token }}
+        run: |
+          # the installation's count for the hour: calls made by another run on the same installation meanwhile are in it too
+          used=$(gh api rate_limit --jq '.resources.core.used' || echo "")
+          if [ -n "$used" ] && [ "$used" -ge "$VERSIONING_API_USED_AT_START" ]; then
+            echo "GitHub API calls made by the installation during the leg: $(( used - VERSIONING_API_USED_AT_START ))"
+          else
+            echo "The installation's hourly count was reset during the leg, or could not be read"
+          fi
+      - name: Report the commits made into the local versioning repository
+        if: always() && matrix.versioning == 'git'
+        run: |
+          commits=$(git -c safe.directory='*' --git-dir="$VERSIONING_GIT_DIR" rev-list --count main 2> /dev/null || echo 0)
+          echo "Commits made into the local versioning repository: $commits"
       - name: Generate test summary
         if: always()
         run: python3 scripts/generate_test_summary.py tests/http/out tests/http/out/report.md
@@ -222,7 +264,7 @@ jobs:
         if: always() && hashFiles('tests/http/out/**') != ''
         uses: actions/upload-artifact@v4
         with:
-          name: test-results
+          name: test-results-${{ matrix.versioning }}
           path: tests/http/out/
           if-no-files-found: ignore
       # with a token of its own: the stack's may have expired by now if the suite ran long

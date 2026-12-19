@@ -106,7 +106,8 @@ formal/http/tracks-code.sh origin/develop
   writes go through the Graph Store Protocol. A query is taken by what it answers of a dataset; that the rewriting
   `SPARQLEndpointImpl` does achieves the restriction is its contract, taken as given here.
 - **Memento (`Memento.lean`):** a document's history is the commits that touched its file, most recent first, as
-  `GitHubClient.listCommits` lists them. The TimeGate selects the commit closest in time to `Accept-Datetime`, the
+  the repository client lists them (`GitRepositoryClient.listCommits`: `GitHubClient` on GitHub, `LocalGitClient` on a bare
+  repository of the platform's own). The TimeGate selects the commit closest in time to `Accept-Datetime`, the
   more recent of two as close, and the most recent with none. The TimeMap lists the history, each Memento a
   `prov:wasRevisionOf` the next one down. Every write that succeeds queues a reconcile (`VersioningFilter`), a
   branch's reconciles run one at a time, and each commits the graph the store has when it runs: a version is a
@@ -114,7 +115,7 @@ formal/http/tracks-code.sh origin/develop
   with `Retry-After` while a reconcile of the document is queued or running and `500` when the last one failed, so a
   redirect without a datetime is always to the document's graph. Its newest version is the commit the last reconcile
   made, as `GraphVersioningService` records it when the reconcile ends, not the head of `listCommits`, which GitHub
-  updates seconds later. A read of the document links that same version, `rel="last memento"`, and no version in the
+  updates seconds later (a local repository at once: the model does not depend on which). A read of the document links that same version, `rel="last memento"`, and no version in the
   states the TimeGate does not redirect in.
 
 ## Mapping to the code
@@ -141,7 +142,7 @@ formal/http/tracks-code.sh origin/develop
 | `Reading.read`, `decodeFrom` | `com.atomgraph.core.riot.lang.RDFPostReader.parse` (the Core library) |
 | `WCond.resolve`, `tagHolds` | `DocumentHierarchyGraphStoreImpl.evaluatePreconditions` with `getWriteResponse` (the variant the write's `Accept` selects) and `evaluatePreconditionsUnnegotiated` (any offered variant) |
 | `dataset`, `readableDataset`, `ask` | `SPARQLEndpointImpl.getResponseBuilder`: the readable graphs of a query, `ReadableGraphsTransform`; `updateNotAllowed` |
-| `Commit`, the history | `GitHubClient.CommitInfo` and `listCommits` (`client/`): the file's commits, most recent first |
+| `Commit`, the history | `GitRepositoryClient.CommitInfo` and `listCommits` (`client/`), implemented by `GitHubClient` and `LocalGitClient`: the file's commits, most recent first |
 | `selectMemento`, `closer` | `GraphVersioningService.selectMemento`: `stream().min()` over the absolute distance |
 | `members`, `revisions` | `GraphVersioningService.toTimeMap`'s `prov:hadMember` and `prov:wasRevisionOf` |
 | `Versioning.step` | `VersioningFilter` (`server/filter/response/`), which queues a reconcile after a write that succeeds, and `commitAsync` and `reconcile`, which run a branch's one at a time; `queued` and `failed` are `GraphVersioningService`'s `pending` and `failed` |
@@ -239,7 +240,7 @@ The TimeGate is replayed twice:
   choice for each. They are `GraphVersioningServiceTest`'s `memento-cases.tsv`: the test checks the Java's choice
   on every case, and the `Formal` workflow regenerates the file and fails when it is not the model's.
 - `tests/http/versioning/memento-conformance.sh` writes a document four times on a versioned dataspace, reads its
-  history from GitHub, and checks the server's TimeMap against it and its TimeGate against `--select`: with no
+  history from the repository (a local bare one in CI, GitHub in the workflow's GitHub leg), and checks the server's TimeMap against it and its TimeGate against `--select`: with no
   datetime, at each commit, midway between two, and outside the history. It runs where the versioning suite does, on
   a dataspace with a test repository.
 
@@ -277,7 +278,7 @@ The TimeGate is replayed twice:
   folding), so it states whether the tag it quotes is current.
 - **Versioning's failures and limits:** why a reconcile fails (the model has that it can, and what the TimeGate then
   answers), a write whose response fails after the store has changed (no reconcile is queued for it), and a history longer than `listCommits` pages through. The history's order
-  is GitHub's. How often a request is asked again before a reconcile counts as failed (`GitHubClient.invoke`: a rate limit, and a
+  is the repository's: GitHub's listing, or `git log -- <path>` on a local repository, which are the same order. How often a request is asked again before a reconcile counts as failed (`GitHubClient.invoke`: a rate limit, and a
   `5xx` response, each a bounded number of times) is within "why a reconcile fails": the model has only that it can.
 - **The store's failures:** the model's store always answers. When it answers with an error instead, the child lookup
   (`childQuery`), like the platform's other reads, answers `502`, or `504` on a read timeout, and the request changes

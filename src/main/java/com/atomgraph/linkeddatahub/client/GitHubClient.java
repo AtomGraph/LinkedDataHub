@@ -46,7 +46,7 @@ import org.slf4j.LoggerFactory;
  * @author Martynas Jusevičius {@literal <martynas@atomgraph.com>}
  * @see <a href="https://docs.github.com/en/rest/repos/contents">GitHub Contents API</a>
  */
-public class GitHubClient
+public class GitHubClient implements GitRepositoryClient
 {
 
     private static final Logger log = LoggerFactory.getLogger(GitHubClient.class);
@@ -57,8 +57,6 @@ public class GitHubClient
     public static final String GITHUB_JSON = "application/vnd.github+json";
     /** GitHub API raw content media type */
     public static final String GITHUB_RAW = "application/vnd.github.raw+json";
-    /** Author email used on commits (the author name carries the agent's WebID) */
-    public static final String AUTHOR_EMAIL = "noreply@linkeddatahub.invalid";
     /** Maximum retries on rate-limited requests */
     public static final int MAX_RETRIES = 2;
     /** Maximum retries on requests GitHub fails to serve (a <code>5xx</code> response) */
@@ -77,29 +75,6 @@ public class GitHubClient
     private final WebTarget endpoint;
     private final String authorization;
     private final String owner, repo, branch;
-
-    /**
-     * Result of a file commit: the commit SHA, the file's new blob SHA and the commit's committer datetime.
-     *
-     * @param commitSha commit SHA
-     * @param blobSha the file's blob SHA
-     * @param datetime committer datetime, or null if the response did not carry it
-     */
-    public record Commit(String commitSha, String blobSha, Instant datetime)
-    {
-
-        /**
-         * Constructs a commit result without a datetime.
-         *
-         * @param commitSha commit SHA
-         * @param blobSha the file's blob SHA
-         */
-        public Commit(String commitSha, String blobSha)
-        {
-            this(commitSha, blobSha, null);
-        }
-
-    }
 
     /**
      * Constructs a client for one repository branch.
@@ -131,6 +106,7 @@ public class GitHubClient
      * @param authorName commit author name (the agent's WebID)
      * @return commit and blob SHAs
      */
+    @Override
     public Commit putFile(String path, byte[] content, String message, String authorName)
     {
         for (int attempt = 0; ; attempt++)
@@ -179,6 +155,7 @@ public class GitHubClient
      * @param message commit message
      * @param authorName commit author name (the agent's WebID)
      */
+    @Override
     public void deleteFile(String path, String message, String authorName)
     {
         for (int attempt = 0; ; attempt++)
@@ -223,6 +200,7 @@ public class GitHubClient
      * @param ref commit SHA (or any git ref)
      * @return file content, or empty if not found at that ref
      */
+    @Override
     public Optional<byte[]> getFileAtCommit(String path, String ref)
     {
         try (Response response = invoke(() -> contents(path).queryParam("ref", ref).
@@ -237,9 +215,6 @@ public class GitHubClient
         }
     }
 
-    /** A commit in a file's history: SHA, datetime, author name */
-    public record CommitInfo(String sha, Instant datetime, String authorName) { }
-
     /**
      * Lists commits that touched a file on the branch, most recent first.
      * Pages through the history so the result is the file's complete history, up to
@@ -248,6 +223,7 @@ public class GitHubClient
      * @param path file path within the repository
      * @return commit list, empty if the file has no history
      */
+    @Override
     public List<CommitInfo> listCommits(String path)
     {
         List<CommitInfo> commits = new ArrayList<>();
@@ -294,6 +270,7 @@ public class GitHubClient
      * @return the most recent commit, or empty if the file has no history
      * @throws RuntimeException if the request fails
      */
+    @Override
     public Optional<CommitInfo> getLatestCommit(String path)
     {
         try (Response response = invoke(() -> endpoint.path("repos/{owner}/{repo}/commits").
@@ -323,6 +300,7 @@ public class GitHubClient
      * @param sha commit SHA
      * @return commit datetime, or empty if the commit is not found
      */
+    @Override
     public Optional<Instant> getCommitDate(String sha)
     {
         try (Response response = invoke(() -> endpoint.path("repos/{owner}/{repo}/commits/{sha}").
@@ -379,10 +357,22 @@ public class GitHubClient
     }
 
     /**
+     * Identifies the repository as <code>owner/repo</code> on GitHub.
+     *
+     * @return repository id
+     */
+    @Override
+    public String getRepositoryId()
+    {
+        return owner + "/" + repo;
+    }
+
+    /**
      * Returns the branch that commits are made on.
      *
      * @return branch name
      */
+    @Override
     public String getBranch()
     {
         return branch;

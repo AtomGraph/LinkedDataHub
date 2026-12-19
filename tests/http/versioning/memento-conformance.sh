@@ -2,15 +2,15 @@
 set -euo pipefail
 
 # The Lean model of Memento (formal/http, LdhHttp.Memento), replayed against the server. A document is written four
-# times, and once its versions are committed, the history GitHub lists for its file is handed to ldh-http. The
+# times, and once its versions are committed, the history the repository lists for its file is handed to ldh-http. The
 # server's TimeMap has to list exactly that history, each Memento a prov:wasRevisionOf the one before it, and its
 # TimeGate has to select what the model's selectMemento selects: with no datetime, at each commit, midway between
 # two (where both are as close), and before and after the history.
 
-# requires a dataspace configured with lds:versioningRepository (branch "main", path prefix "graphs")
-# pointing at $VERSIONING_TEST_REPO ("owner/repo"), with the token in secrets/credentials.trig
-if [ -z "${VERSIONING_TEST_REPO:-}" ] || [ -z "${GITHUB_TOKEN:-}" ] || ! command -v gh > /dev/null; then
-    echo "SKIPPED: VERSIONING_TEST_REPO/GITHUB_TOKEN not set or gh CLI not available"
+# requires the end-user dataspace configured with lds:versioningRepository, under the path prefix $VERSIONING_PATH_PREFIX
+# ("graphs" by default), and VERSIONING_BACKEND naming where it is (see versioning_enabled in run.sh)
+if ! versioning_enabled; then
+    echo "SKIPPED: graph versioning is not configured for the suite"
     exit 0
 fi
 
@@ -54,11 +54,10 @@ put_document()
         "$doc_url" > /dev/null
 }
 
-# the file's history as GitHub lists it, most recent first: SHA and author datetime in seconds, as the server reads it
+# the file's history as the repository lists it, most recent first: SHA and author datetime in seconds, as the server reads it
 history()
 {
-    gh api "repos/${VERSIONING_TEST_REPO}/commits?path=${path}&sha=${VERSIONING_TEST_BRANCH:-main}&per_page=100" \
-        --jq '.[] | "\(.sha)\t\(.commit.author.date | fromdateiso8601)"' 2> /dev/null || true
+    versioning_history "$path"
 }
 
 iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2> /dev/null || date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ; }

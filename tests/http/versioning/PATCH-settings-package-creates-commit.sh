@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# requires the admin dataspace configured with lds:versioningRepository pointing at $VERSIONING_TEST_REPO ("owner/repo")
-# under the path prefix $ADMIN_VERSIONING_PATH_PREFIX, with the token in secrets/credentials.trig
+# requires the admin dataspace configured with lds:versioningRepository, under the path prefix
+# $ADMIN_VERSIONING_PATH_PREFIX, and VERSIONING_BACKEND naming where it is (see versioning_enabled in run.sh)
 
-if [ -z "${VERSIONING_TEST_REPO:-}" ] || [ -z "${GITHUB_TOKEN:-}" ] || [ -z "${ADMIN_VERSIONING_PATH_PREFIX:-}" ] || ! command -v gh > /dev/null; then
-    echo "SKIPPED: VERSIONING_TEST_REPO/GITHUB_TOKEN/ADMIN_VERSIONING_PATH_PREFIX not set or gh CLI not available"
+if ! versioning_enabled || [ -z "${ADMIN_VERSIONING_PATH_PREFIX:-}" ]; then
+    echo "SKIPPED: graph versioning of the admin dataspace is not configured for the suite"
     exit 0
 fi
 
@@ -53,7 +53,7 @@ curl -k -f -s -o /dev/null \
 
 commit_author()
 {
-    gh api "repos/${VERSIONING_TEST_REPO}/commits?path=${path}&sha=${VERSIONING_TEST_BRANCH:-main}&per_page=1" --jq '.[0].commit.author.name' 2> /dev/null || true
+    versioning_latest_author "$path"
 }
 
 author=""
@@ -66,5 +66,5 @@ done
 echo "DEBUG: author of '${path}'. Expected: ${SECRETARY_URI}  Got: ${author}"
 [ "$author" = "$SECRETARY_URI" ]
 
-content=$(gh api "repos/${VERSIONING_TEST_REPO}/contents/${path}?ref=${VERSIONING_TEST_BRANCH:-main}" -H "Accept: application/vnd.github.raw")
+content=$(versioning_file "$path")
 grep -q "<${doc}> <http://xmlns.com/foaf/0.1/primaryTopic> <${package_ontology}> ." <<< "$content"

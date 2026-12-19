@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# requires the admin dataspace configured with lds:versioningRepository pointing at $VERSIONING_TEST_REPO ("owner/repo")
-# under the path prefix $ADMIN_VERSIONING_PATH_PREFIX, with the token in secrets/credentials.trig
+# requires the admin dataspace configured with lds:versioningRepository, under the path prefix
+# $ADMIN_VERSIONING_PATH_PREFIX, and VERSIONING_BACKEND naming where it is (see versioning_enabled in run.sh)
 
-if [ -z "${VERSIONING_TEST_REPO:-}" ] || [ -z "${GITHUB_TOKEN:-}" ] || [ -z "${ADMIN_VERSIONING_PATH_PREFIX:-}" ] || ! command -v gh > /dev/null; then
-    echo "SKIPPED: VERSIONING_TEST_REPO/GITHUB_TOKEN/ADMIN_VERSIONING_PATH_PREFIX not set or gh CLI not available"
+if ! versioning_enabled || [ -z "${ADMIN_VERSIONING_PATH_PREFIX:-}" ]; then
+    echo "SKIPPED: graph versioning of the admin dataspace is not configured for the suite"
     exit 0
 fi
 
@@ -51,7 +51,7 @@ item=$(ldh create item \
 
 head_sha()
 {
-    gh api "repos/${VERSIONING_TEST_REPO}/commits?path=${path}&sha=${VERSIONING_TEST_BRANCH:-main}&per_page=1" --jq '.[0].sha' 2> /dev/null || true
+    versioning_latest_sha "$path"
 }
 
 # the item's creation is the first commit of its file
@@ -81,5 +81,5 @@ for i in $(seq 1 60); do
 done
 [ -n "$sha2" ] && [ "$sha2" != "$sha1" ]
 
-content=$(gh api "repos/${VERSIONING_TEST_REPO}/contents/${path}?ref=${sha2}" -H "Accept: application/vnd.github.raw")
+content=$(versioning_file "$path" "$sha2")
 grep -q "<${vocabulary_uri}#Thing> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2002/07/owl#Class> ." <<< "$content"
