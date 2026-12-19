@@ -10,7 +10,7 @@ jobs:
       MAVEN_CENTRAL: https://repo1.maven.org/maven2/ # the Jena distribution, as the Dockerfile fetches it
       JENA_VERSION: 6.3.0
       BASE_URI: https://localhost:4443/
-      VERSIONING_TEST_TOKEN: ${{ secrets.VERSIONING_TEST_TOKEN }} # absent on forks - the versioning suite then skips
+      VERSIONING_APP_ID: ${{ secrets.VERSIONING_APP_ID }} # absent on forks - the versioning suite then skips
       VERSIONING_TEST_REPO: ${{ vars.VERSIONING_TEST_REPO }}
     steps:
       - name: Install Linux packages
@@ -100,11 +100,36 @@ jobs:
           printf 'FUSEKI_ADMIN_PASSWORD=%s\n' "$fuseki_admin_password" >> ./tests/http/.env
           echo "FUSEKI_ADMIN_PASSWORD=$fuseki_admin_password" >> "$GITHUB_ENV"
         shell: bash
-      - name: Enable graph versioning
-        if: env.VERSIONING_TEST_TOKEN != ''
-        env:
-          GH_TOKEN: ${{ secrets.VERSIONING_TEST_TOKEN }}
+      # built before the versioning token is minted, so that the build's minutes do not count against the token's hour
+      - name: Build Docker images
+        run: docker compose -f docker-compose.yml -f ./tests/http/docker-compose.http-tests.yml --env-file ./tests/http/.env build
+      # The versioning credentials are an installation token of a GitHub App installed on the versioning test repository
+      # alone, so its API calls have a rate limit of their own rather than a share of a person's. The token expires an
+      # hour after it is minted and the stack reads it once, at startup, so it is minted as late as it can be: after the
+      # build, right before the stack starts. The suite's step is bounded to keep within that hour
+      - name: Name the versioning test repository's owner
+        id: versioning-repo
+        if: env.VERSIONING_APP_ID != ''
         run: |
+          echo "owner=${VERSIONING_TEST_REPO%%/*}" >> "$GITHUB_OUTPUT"
+          echo "name=${VERSIONING_TEST_REPO#*/}" >> "$GITHUB_OUTPUT"
+      - name: Mint the versioning token
+        id: versioning-token
+        if: env.VERSIONING_APP_ID != ''
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ secrets.VERSIONING_APP_ID }}
+          private-key: ${{ secrets.VERSIONING_APP_PRIVATE_KEY }}
+          owner: ${{ steps.versioning-repo.outputs.owner }}
+          repositories: ${{ steps.versioning-repo.outputs.name }}
+      - name: Enable graph versioning
+        if: steps.versioning-token.outputs.token != ''
+        env:
+          GH_TOKEN: ${{ steps.versioning-token.outputs.token }}
+          VERSIONING_TOKEN: ${{ steps.versioning-token.outputs.token }}
+        run: |
+          echo "VERSIONING_TOKEN_MINTED_AT=$(date +%s)" >> "$GITHUB_ENV"
+
           # Each run commits to its own branch. The Contents API takes an optimistic lock on the branch
           # head rather than the file, so concurrent runs sharing one branch lose the race against each
           # other; versioning is best-effort and async, so the lost commits surface as unrelated test
@@ -116,7 +141,7 @@ jobs:
 
           # the root admin is versioned beside the end-user dataspace, on the same branch under its own path prefix, so that
           # the same slug in the two lands in two files
-          printf '@prefix a:\t<https://w3id.org/atomgraph/core#> .\n\n<urn:linkeddatahub:versioning/end-user>\n{\n    <urn:linkeddatahub:versioning/end-user> a:authToken "%s" .\n}\n\n<urn:linkeddatahub:versioning/admin>\n{\n    <urn:linkeddatahub:versioning/admin> a:authToken "%s" .\n}\n' "$VERSIONING_TEST_TOKEN" "$VERSIONING_TEST_TOKEN" > ./secrets/credentials.trig
+          printf '@prefix a:\t<https://w3id.org/atomgraph/core#> .\n\n<urn:linkeddatahub:versioning/end-user>\n{\n    <urn:linkeddatahub:versioning/end-user> a:authToken "%s" .\n}\n\n<urn:linkeddatahub:versioning/admin>\n{\n    <urn:linkeddatahub:versioning/admin> a:authToken "%s" .\n}\n' "$VERSIONING_TOKEN" "$VERSIONING_TOKEN" > ./secrets/credentials.trig
           cat >> ./tests/http/config/system.trig <<EOF
 
           # GitHub-backed graph versioning (appended by CI; per-run branch isolates concurrent runs)
@@ -155,8 +180,8 @@ jobs:
           echo "ADMIN_VERSIONING_PATH_PREFIX=graphs-admin-${{ github.run_id }}" >> "$GITHUB_ENV"
           echo "VERSIONING_TEST_BRANCH=$branch" >> "$GITHUB_ENV"
         shell: bash
-      - name: Build Docker image & Run Docker containers
-        run: docker compose -f docker-compose.yml -f ./tests/http/docker-compose.http-tests.yml ${COMPOSE_VERSIONING:-} --env-file ./tests/http/.env up --build -d
+      - name: Run Docker containers
+        run: docker compose -f docker-compose.yml -f ./tests/http/docker-compose.http-tests.yml ${COMPOSE_VERSIONING:-} --env-file ./tests/http/.env up -d
       - name: Wait for the server to start...
         run: while ! (status=$(curl -k -s -w "%{http_code}\n" https://localhost:4443 -o /dev/null) && echo "$status" && echo "$status" | grep "403") ; do sleep 1 ; done # wait for the webapp to start (returns 403 by default)
       - name: Fix certificate permissions on the host
@@ -165,12 +190,18 @@ jobs:
           sudo chmod 644 ./remote/ssl/owner/cert.pem ./remote/ssl/owner/keystore.p12 # the second instance's owner (linkeddatahub-remote)
         working-directory: tests/http
       - name: Run HTTP test scripts
+        timeout-minutes: 50 # the versioning token, minted a minute or two before this step, expires after 60
         run: ./run.sh "$PWD/ssl/owner/cert.pem" "${{ secrets.HTTP_TEST_OWNER_CERT_PASSWORD }}" "$PWD/ssl/secretary/cert.pem" "${{ secrets.HTTP_TEST_SECRETARY_CERT_PASSWORD }}"
         shell: bash
         working-directory: tests/http
         env:
-          GITHUB_TOKEN: ${{ secrets.VERSIONING_TEST_TOKEN }} # the versioning suite (and its gh api calls) authenticate with this; empty = suite skips
+          GITHUB_TOKEN: ${{ steps.versioning-token.outputs.token }} # the versioning suite (and its gh api calls) authenticate with this; empty = suite skips
           VERSIONING_TEST_BRANCH: ${{ env.VERSIONING_TEST_BRANCH }} # the per-run branch the suite polls; unset = main
+      - name: Report the versioning token's age
+        if: always() && env.VERSIONING_TOKEN_MINTED_AT != ''
+        run: |
+          age=$(( $(date +%s) - VERSIONING_TOKEN_MINTED_AT ))
+          echo "The versioning token was $(( age / 60 ))m $(( age % 60 ))s old when the suite ended (it expires at 60m)"
       - name: Generate test summary
         if: always()
         run: python3 scripts/generate_test_summary.py tests/http/out tests/http/out/report.md
@@ -194,10 +225,20 @@ jobs:
           name: test-results
           path: tests/http/out/
           if-no-files-found: ignore
+      # with a token of its own: the stack's may have expired by now if the suite ran long
+      - name: Mint a token to delete the versioning test branch
+        id: versioning-cleanup-token
+        if: always() && env.VERSIONING_TEST_BRANCH != ''
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ secrets.VERSIONING_APP_ID }}
+          private-key: ${{ secrets.VERSIONING_APP_PRIVATE_KEY }}
+          owner: ${{ steps.versioning-repo.outputs.owner }}
+          repositories: ${{ steps.versioning-repo.outputs.name }}
       - name: Delete the versioning test branch
         if: always() && env.VERSIONING_TEST_BRANCH != ''
         env:
-          GH_TOKEN: ${{ secrets.VERSIONING_TEST_TOKEN }}
+          GH_TOKEN: ${{ steps.versioning-cleanup-token.outputs.token }}
         run: gh api -X DELETE "repos/$VERSIONING_TEST_REPO/git/refs/heads/$VERSIONING_TEST_BRANCH" || true
       - name: Stop Docker containers and remove volumes
         run: docker compose --env-file ./tests/http/.env down -v
