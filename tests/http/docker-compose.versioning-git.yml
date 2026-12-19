@@ -4,5 +4,8 @@
 # NB: relative paths resolve against the project directory (the first compose file's folder), not this file's
 services:
   linkeddatahub:
+    environment:
+      # Tomcat's own umask (0027) leaves what the container writes unreadable to the host's user, who reads the repository
+      - UMASK=0022
     volumes:
       - ./tests/http/versions:/var/linkeddatahub/versions
