@@ -1,0 +1,66 @@
+@prefix :       <https://example.org/ns#> .
+@prefix rdfs:   <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl:    <http://www.w3.org/2002/07/owl#> .
+@prefix ldh:    <https://w3id.org/atomgraph/linkeddatahub#> .
+@prefix schema: <https://schema.org/> .
+
+# an ontology of a library, as OntologyViewQueryTest reads it: which views a page gets is decided by these
+# declarations alone, so the views carry no queries
+
+# a property the ontology owns: its views are attached by its domain and range
+
+:borrowedBy a owl:ObjectProperty ;
+    rdfs:domain :Loan ;
+    rdfs:range :Member ;
+    ldh:view :Borrower ;
+    ldh:inverseView :LoansOfMember .
+
+:LoansOfMember ldh:showWhenEmpty true .
+
+:keptIn a owl:ObjectProperty ;
+    rdfs:domain :Book ;
+    rdfs:range [ owl:unionOf ( :Library :Archive ) ] ;
+    ldh:inverseView :BooksKept .
+
+# a property the ontology does not own: it has no domain or range here, and each class says how it uses it
+
+schema:author ldh:view :Authors ;
+    ldh:inverseView :WorksOfAuthor .
+
+:Book a owl:Class ;
+    rdfs:subClassOf [ a owl:Restriction ;
+        owl:onProperty schema:author ;
+        owl:allValuesFrom schema:Person ] .
+
+:Report a owl:Class ;
+    rdfs:subClassOf [ a owl:Restriction ;
+        owl:onProperty schema:author ;
+        owl:someValuesFrom [ owl:unionOf ( schema:Person schema:Organization ) ] ] .
+
+# a restriction that names no class of values
+
+:Pamphlet a owl:Class ;
+    rdfs:subClassOf [ a owl:Restriction ;
+        owl:onProperty schema:author ;
+        owl:minCardinality 1 ] .
+
+# a restricted class that is not named
+
+[] rdfs:subClassOf [ a owl:Restriction ;
+        owl:onProperty schema:author ;
+        owl:allValuesFrom :Editor ] .
+
+# a subclass, which inherits no view
+
+:Novel a owl:Class ;
+    rdfs:subClassOf :Book .
+
+# a property with both: a range for every use of it, and what one class of its domain says of its own
+
+schema:publisher rdfs:domain [ owl:unionOf ( :Book :Magazine ) ] ;
+    rdfs:range schema:Organization ;
+    ldh:view :Publishers .
+
+:Book rdfs:subClassOf [ a owl:Restriction ;
+        owl:onProperty schema:publisher ;
+        owl:allValuesFrom :Press ] .

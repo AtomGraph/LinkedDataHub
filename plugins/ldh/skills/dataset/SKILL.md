@@ -128,11 +128,26 @@ schema:category rdfs:range schema:ProductGroup ;
 - `$this` in a constructor is the new instance; `$about` in a view query is the resource whose page
   shows it. `ldh:view` attaches a view to a property for forward links, `ldh:inverseView` for
   backlinks.
-- **A property view shows only on the types the property declares.** An `ldh:inverseView` appears on
+- **A property view shows only on the types its property is declared for.** An `ldh:inverseView` appears on
   pages whose resource has a type in the property's `rdfs:range`. An `ldh:view` appears on those with a
   type in its `rdfs:domain`. A domain or range that is an `owl:unionOf` counts each of its classes.
-  Declare the range or domain in `ns.ttl`, even for a reused term like `schema:author`, since the
-  dataspace does not import schema.org. Without it the view never appears.
+  Declare the range or domain in `ns.ttl`, since the dataspace does not import the vocabularies it
+  reuses. A domain or range says something of every use of a property, so for a reused term like
+  `schema:author` say instead how one class uses it, with a restriction:
+
+  ```turtle
+  :Article rdfs:subClassOf [ a owl:Restriction ;
+      owl:onProperty schema:author ;
+      owl:allValuesFrom schema:Person ] .
+
+  schema:author ldh:inverseView :ArticlesOfAuthor .
+  ```
+
+  An `ldh:view` of `schema:author` then appears on `:Article` pages and an `ldh:inverseView` on
+  `schema:Person` pages (`owl:someValuesFrom` counts as `owl:allValuesFrom` does, and an `owl:unionOf`
+  there counts each of its classes). The class at the other end is what the view's Create button
+  makes. Types are matched as the resource states them: a subclass does not inherit its superclass's
+  views. A property with none of these puts its views on no page.
   Its query can be correct and still never be run, so check which views a type gets, not only the query.
   The page looks them up in the browser with a query against the installed ontology at `${LDH_BASE}ns`,
   and the same query answers without one. List the page's types in `VALUES ?type`:
@@ -146,7 +161,11 @@ schema:category rdfs:range schema:ProductGroup ;
   WHERE {
     { ?property ldh:view ?view ; rdfs:subPropertyOf*/rdfs:domain/(owl:unionOf/rdf:rest*/rdf:first)? ?type BIND(false AS ?inverse) }
     UNION
+    { ?property ldh:view ?view . ?type rdfs:subClassOf/owl:onProperty ?property BIND(false AS ?inverse) }
+    UNION
     { ?property ldh:inverseView ?view ; rdfs:subPropertyOf*/rdfs:range/(owl:unionOf/rdf:rest*/rdf:first)? ?type BIND(true AS ?inverse) }
+    UNION
+    { ?property ldh:inverseView ?view ; ^owl:onProperty/(owl:allValuesFrom|owl:someValuesFrom)/(owl:unionOf/rdf:rest*/rdf:first)? ?type BIND(true AS ?inverse) }
     VALUES ?type { <https://localhost:4443/ns#Category> }
   }'
   ldh get --accept text/csv "${LDH_BASE}ns?query=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$q")"

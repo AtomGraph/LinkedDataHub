@@ -108,14 +108,14 @@
     rdfs:domain rdf:Property ;
     rdfs:range :View ;
     rdfs:label "Property view" ;
-    rdfs:comment "Attaches a view to a property for forward relationships ($about property ?value)" ;
+    rdfs:comment "Attaches a view to a property for forward relationships ($about property ?value). The view is shown for resources of the classes in the property's rdfs:domain (each member of an owl:unionOf), and of the classes that are rdfs:subClassOf an owl:Restriction owl:onProperty the property" ;
     rdfs:isDefinedBy : .
 
 :inverseView a owl:ObjectProperty ;
     rdfs:domain rdf:Property ;
     rdfs:range :View ;
     rdfs:label "Inverse property view" ;
-    rdfs:comment "Attaches a view to a property for inverse relationships (?value property $about)" ;
+    rdfs:comment "Attaches a view to a property for inverse relationships (?value property $about). The view is shown for resources of the classes in the property's rdfs:range (each member of an owl:unionOf), and of the classes that an owl:Restriction owl:onProperty the property names as its owl:allValuesFrom or owl:someValuesFrom" ;
     rdfs:isDefinedBy : .
 
 :showWhenEmpty a owl:DatatypeProperty ;

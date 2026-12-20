@@ -133,6 +133,14 @@ exclude-result-prefixes="#all"
          A domain or range that is a class expression of owl:unionOf names each of its member classes: a property that
          points at "a source or a service" gets its views on the pages of both. ?forClass is a named class or nothing,
          as a blank node class cannot be constructed.
+         A class says how it uses a property it does not own with an owl:Restriction, where a domain or range would be
+         a statement about every use of the property: a view applies to a class that is rdfs:subClassOf a restriction
+         owl:onProperty the property, an inverse view to a class such a restriction names as its owl:allValuesFrom or
+         owl:someValuesFrom (each member of an owl:unionOf there too). The other end of the restriction is ?forClass -
+         its values' class for a view, the restricted class for an inverse view - and comes before the property's
+         range or domain, being what this class says rather than what holds of every use.
+         Types are compared as asserted, for a restriction as for a domain or range: nothing is inherited over
+         rdfs:subClassOf, so a class gets the views of its superclass only where a resource carries both types.
          No container: where a view creates into is a property of its results rather than of its declaration,
          so it is determined per view by ldh:ViewContainer in block/view.xsl. -->
     <xsl:variable name="ldh:ontology-view-query" as="xs:string">
@@ -151,7 +159,17 @@ exclude-result-prefixes="#all"
                   { ?property  rdfs:subPropertyOf+/rdfs:domain  ?type }
                 UNION
                   { ?property  rdfs:subPropertyOf*/rdfs:domain/owl:unionOf/rdf:rest*/rdf:first  ?type }
+                UNION
+                  { ?type  rdfs:subClassOf/owl:onProperty  ?property }
                 BIND(false AS ?inverse)
+                OPTIONAL {
+                  ?type  rdfs:subClassOf  ?restriction .
+                  ?restriction  owl:onProperty  ?property .
+                    { ?restriction  owl:allValuesFrom|owl:someValuesFrom  ?forClass }
+                  UNION
+                    { ?restriction  (owl:allValuesFrom|owl:someValuesFrom)/owl:unionOf/rdf:rest*/rdf:first  ?forClass }
+                  FILTER isIRI(?forClass)
+                }
                 OPTIONAL {
                     { ?property  rdfs:range  ?forClass }
                   UNION
@@ -169,7 +187,19 @@ exclude-result-prefixes="#all"
                   { ?property  rdfs:subPropertyOf+/rdfs:range  ?type }
                 UNION
                   { ?property  rdfs:subPropertyOf*/rdfs:range/owl:unionOf/rdf:rest*/rdf:first  ?type }
+                UNION
+                  { ?property  ^owl:onProperty/(owl:allValuesFrom|owl:someValuesFrom)  ?type }
+                UNION
+                  { ?property  ^owl:onProperty/(owl:allValuesFrom|owl:someValuesFrom)/owl:unionOf/rdf:rest*/rdf:first  ?type }
                 BIND(true AS ?inverse)
+                OPTIONAL {
+                  ?restriction  owl:onProperty  ?property .
+                  ?forClass  rdfs:subClassOf  ?restriction .
+                    { ?restriction  owl:allValuesFrom|owl:someValuesFrom  ?type }
+                  UNION
+                    { ?restriction  (owl:allValuesFrom|owl:someValuesFrom)/owl:unionOf/rdf:rest*/rdf:first  ?type }
+                  FILTER isIRI(?forClass)
+                }
                 OPTIONAL {
                     { ?property  rdfs:domain  ?forClass }
                   UNION

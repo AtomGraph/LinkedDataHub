@@ -1,3 +1,7 @@
+## [Unreleased]
+### Added
+- Views attached to a property (`ldh:view`, `ldh:inverseView`) show for the classes that restrict it: a class that is `rdfs:subClassOf` an `owl:Restriction` on the property gets its views, and the restriction's `owl:allValuesFrom` or `owl:someValuesFrom` class its inverse views, without an `rdfs:domain` or `rdfs:range` on the property
+
 ## [6.8.0] - 2026-12-20
 ### Migration
 - Add `WEBALGEBRA_CALLER_SECRET` to `.env` (`make secrets` does it); a deployment with its own compose file also gives `web-algebra` the `webalgebra_caller_secret` secret and nginx's `/webalgebra` location `proxy_set_header Caller-Secret`, as `docker-compose.yml` does
