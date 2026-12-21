@@ -599,9 +599,9 @@ exclude-result-prefixes="#all"
         </xsl:choose>
     </xsl:function>
 
-    <!-- Fills the card header's create slot. The class to construct is still read off the view card, where
-         the ontology query's range/domain inference stamped it; a view whose property has no URI range cannot
-         be constructed and gets no button. A forward view additionally PATCHes the linking triple into the
+    <!-- Fills the card header's create slot. The class to construct is read off the view card, where it was stamped from
+         the view's query (ldh:view-query-response) or its results (ldh:RenderViewResults); a view without one gets no
+         button. A forward view additionally PATCHes the linking triple into the
          current document, so it needs acl:Write here as well as on the container - an inverse one ships that
          triple inside the PUT and does not. -->
     <xsl:function name="ldh:view-create-insert" as="item()*" ixsl:updating="yes">
@@ -1488,21 +1488,26 @@ exclude-result-prefixes="#all"
              only on the initial load: the answer is a property of the query, so paging, sorting and faceting
              cannot change it. The slot it fills is the card header's, emitted by ac:BlockActions with the
              rest of the block's actions - a view rendered without a card header (a modal-hosted one) has no
-             slot and no @data-for-class to construct from either, so both say the same thing by being absent.
+             slot and no @data-property to link a new instance with either, so both say the same thing by being absent.
+             A query that does not say which class it lists leaves that to its results: the one class they all have.
              The query spans the whole result set, so it is only asked when its answer could become a button:
              ldh:view-create-insert needs a class to construct, and an agent who can write - to this document as
              well, for a forward view. Only the container's own access, which the query has to find first, is
              left to ldh:view-create-insert -->
         <xsl:variable name="create-slot" select="$container/ancestor::div[contains-token(@class, 'block')][1]/div[contains-token(@class, 'ldh-block-head')]/div[contains-token(@class, 'actions')]/span[contains-token(@class, 'ldh-view-create')]" as="element()?"/>
         <xsl:variable name="create-block" select="$create-slot/ancestor::div[contains-token(@class, 'block')][1]" as="element()?"/>
-        <xsl:if test="$initial-load and exists($create-block/@data-for-class) and exists($acl:agent) and (exists($create-block/@data-inverse) or $acl-modes = '&acl;Write')">
-            <xsl:call-template name="ldh:ViewContainer">
-                <xsl:with-param name="create-slot" select="$create-slot"/>
-                <xsl:with-param name="focus-var-name" select="$focus-var-name"/>
-                <xsl:with-param name="acl-modes" select="$acl-modes"/>
-                <xsl:with-param name="endpoint" select="$endpoint"/>
-                <xsl:with-param name="select-xml" select="$select-xml"/>
-            </xsl:call-template>
+        <xsl:if test="$initial-load and exists($create-block/@data-property) and exists($acl:agent) and (exists($create-block/@data-inverse) or $acl-modes = '&acl;Write')">
+            <xsl:variable name="for-class" select="($create-block/@data-for-class/xs:anyURI(.), ldh:shared-class($results))[1]" as="xs:anyURI?"/>
+            <xsl:if test="exists($for-class)">
+                <ixsl:set-attribute name="data-for-class" select="string($for-class)" object="$create-block"/>
+                <xsl:call-template name="ldh:ViewContainer">
+                    <xsl:with-param name="create-slot" select="$create-slot"/>
+                    <xsl:with-param name="focus-var-name" select="$focus-var-name"/>
+                    <xsl:with-param name="acl-modes" select="$acl-modes"/>
+                    <xsl:with-param name="endpoint" select="$endpoint"/>
+                    <xsl:with-param name="select-xml" select="$select-xml"/>
+                </xsl:call-template>
+            </xsl:if>
         </xsl:if>
 
         <!-- result count: stays in sync with re-queried results (e.g. modal search keyword changes). Short-circuit the COUNT HTTP request when the entire result set fits in one page — typical for narrowed search queries. -->
@@ -3053,6 +3058,18 @@ exclude-result-prefixes="#all"
                         </xsl:variable>
                         <xsl:variable name="initial-var-name" select="ldh:first-var-name($select-xml/json:map)" as="xs:string"/>
                         <xsl:variable name="focus-var-name" select="$initial-var-name" as="xs:string"/>
+                        <!-- what Create writes for a view the ontology attached to the resource it is shown about: read once, off
+                             the view's own query, before paging, filters and pivots rewrite it -->
+                        <xsl:variable name="create" select="if ($block/@data-view) then ldh:view-create($select-xml/json:map, $about) else ()" as="map(xs:string, item())?"/>
+                        <xsl:if test="exists($create)">
+                            <ixsl:set-attribute name="data-property" select="string($create?property)" object="$block"/>
+                            <xsl:if test="$create?inverse">
+                                <ixsl:set-attribute name="data-inverse" select="'true'" object="$block"/>
+                            </xsl:if>
+                            <xsl:if test="exists($create?class)">
+                                <ixsl:set-attribute name="data-for-class" select="string($create?class)" object="$block"/>
+                            </xsl:if>
+                        </xsl:if>
                         <!-- service can be explicitly specified on content using ldh:service; ldh:load-query-service loaded it -->
                         <xsl:variable name="service" select="$context('service')" as="element()?"/>
                         <xsl:variable name="endpoint" select="ldh:query-endpoint($service, $block)" as="xs:anyURI"/>
@@ -3209,6 +3226,16 @@ exclude-result-prefixes="#all"
                 <xsl:sequence select="()"/>
             </xsl:otherwise>
         </xsl:choose>
+    </xsl:function>
+
+    <!-- the one class every resource described by the results has, if there is exactly one: with none in common, or more than
+         one, the results do not say what a new instance would be. Blank nodes are parts of the resources, not results -->
+    <xsl:function name="ldh:shared-class" as="xs:anyURI?">
+        <xsl:param name="results" as="document-node()"/>
+        <xsl:variable name="resources" select="$results/rdf:RDF/*[@rdf:about]" as="element()*"/>
+        <xsl:variable name="shared" select="distinct-values($resources[1]/rdf:type/@rdf:resource)[every $resource in $resources satisfies . = $resource/rdf:type/@rdf:resource]" as="xs:anyAtomicType*"/>
+
+        <xsl:sequence select="if (count($shared) = 1) then xs:anyURI($shared) else ()"/>
     </xsl:function>
 
     <!-- when view RDF/XML results load, render them -->
@@ -3797,7 +3824,7 @@ exclude-result-prefixes="#all"
     </xsl:function>
 
     <!-- open the instance creation modal form. @data-container was written by ldh:view-create-insert from the container
-         determination, when there was one, @data-for-class by ldh:ontology-view-insert from the ontology query -->
+         determination, when there was one, @data-for-class from the class the view's query or results name -->
     <xsl:template match="div[contains-token(@class, 'block')]//button[contains-token(@class, 'add-instance')][@data-for-class]" mode="ixsl:onclick">
         <xsl:sequence select="ixsl:call(ixsl:event(), 'preventDefault', [])[current-date() lt xs:date('2000-01-01')]"/>
         <xsl:variable name="view-block" select="ancestor::div[contains-token(@class, 'block')][@data-property][1]" as="element()"/>

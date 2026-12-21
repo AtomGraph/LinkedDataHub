@@ -42,6 +42,9 @@ export const packageOntologyDocument = (() => {
     return `${adminBase}ontologies/${path}/`;
 })();
 
+// The package's ontology, whose URIs the copy keeps as they are: a view it declares is named by this, wherever it is read from
+export const packageOntology = `${taxonomyPackage.replace(/#.*$/, '')}ns/#`;
+
 export const document = name => `${taxonomy.container}${name}/`;
 // A concept is the document's topic, not the document. The tree links to the topic URI,
 // which is what every assertion addresses rows by.

@@ -1,3 +1,18 @@
+## [Unreleased]
+### Migration
+- **BREAKING**: `ldh:view` and `ldh:inverseView` are gone, and a view attached with them no longer shows. Remove the triple from the property and name the classes on the view with `ldh:appliesTo`: those the property's `rdfs:domain` gave an `ldh:view`, and its `rdfs:range` an `ldh:inverseView`. A domain or range declared only to place a view can go too
+  - Forward: `schema:orderedItem rdfs:domain schema:Order ; ldh:view :OrderItems` becomes `:OrderItems ldh:appliesTo schema:Order`, with the query `SELECT DISTINCT ?item { GRAPH ?g { $about schema:orderedItem ?item } GRAPH ?h { ?item a schema:OrderItem } }`
+  - Inverse: `schema:customer rdfs:range schema:Person ; ldh:inverseView :OrdersFromCustomer` becomes `:OrdersFromCustomer ldh:appliesTo schema:Person`, with the query `SELECT DISTINCT ?order { GRAPH ?g { ?order a schema:Order ; schema:customer $about } }`
+- The Create button of an attached view follows its query, not the property. A view keeps it when the query joins its first variable to `$about` with one constant property and says the class (`?order a schema:Order`); without the class, the results have to share exactly one, and an empty view has no button
+- An application's stored copy of a package ontology keeps the old attachments: once the package is published with `ldh:appliesTo`, delete the copy under `admin/ontologies/`, which the next request makes anew, or edit it
+
+### Added
+- `ldh:appliesTo` attaches a view or a chart to a class: it shows on the page of every instance of the class and of its subclasses, whether or not the ontology declares the class
+- The admin app shows an ontology's classes on the ontology's page; the view was attached so that no page got it
+
+### Changed
+- The views attached to a resource are sorted by title in the reader's language, those without a title last, and keep that order however late one loads
+
 ## [6.8.0] - 2026-12-20
 ### Migration
 - Add `WEBALGEBRA_CALLER_SECRET` to `.env` (`make secrets` does it); a deployment with its own compose file also gives `web-algebra` the `webalgebra_caller_secret` secret and nginx's `/webalgebra` location `proxy_set_header Caller-Secret`, as `docker-compose.yml` does

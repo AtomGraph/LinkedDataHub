@@ -127,58 +127,21 @@ exclude-result-prefixes="#all"
         ]]>
     </xsl:variable>
     
-    <!-- combined forward + inverse view-block lookup; substitutes VALUES ?type { ... } from the resource's rdf:types.
-         Besides ?block, binds the attachment ?property, the ?inverse direction flag, the ?forClass to construct
-         (property range for forward views, domain for inverse ones) and the view's ldh:showWhenEmpty.
-         A domain or range that is a class expression of owl:unionOf names each of its member classes: a property that
-         points at "a source or a service" gets its views on the pages of both. ?forClass is a named class or nothing,
-         as a blank node class cannot be constructed.
-         No container: where a view creates into is a property of its results rather than of its declaration,
-         so it is determined per view by ldh:ViewContainer in block/view.xsl. -->
+    <!-- The views and charts an ontology attaches to the classes of a resource (ldh:appliesTo): those that apply to one of its
+         types or to a superclass of one. Substitutes VALUES ?type { ... } from the resource's rdf:types.
+         A class does not have to be declared: * matches a class to itself with no rdfs:subClassOf at all. A block has a
+         row for each of its titles; which one it goes by, and so the order, is ldh:ordered-views' -->
     <xsl:variable name="ldh:ontology-view-query" as="xs:string">
         <![CDATA[
             PREFIX  rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-            PREFIX  rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
-            PREFIX  owl:  <http://www.w3.org/2002/07/owl#>
             PREFIX  ldh:  <https://w3id.org/atomgraph/linkeddatahub#>
+            PREFIX  dct:  <http://purl.org/dc/terms/>
 
-            SELECT DISTINCT ?block ?property ?inverse ?forClass ?showWhenEmpty
+            SELECT DISTINCT ?block ?title ?showWhenEmpty
             WHERE {
-              {
-                ?property  ldh:view  ?block .
-                  { ?property  rdfs:domain  ?type }
-                UNION
-                  { ?property  rdfs:subPropertyOf+/rdfs:domain  ?type }
-                UNION
-                  { ?property  rdfs:subPropertyOf*/rdfs:domain/owl:unionOf/rdf:rest*/rdf:first  ?type }
-                BIND(false AS ?inverse)
-                OPTIONAL {
-                    { ?property  rdfs:range  ?forClass }
-                  UNION
-                    { ?property  rdfs:subPropertyOf+/rdfs:range  ?forClass }
-                  UNION
-                    { ?property  rdfs:subPropertyOf*/rdfs:range/owl:unionOf/rdf:rest*/rdf:first  ?forClass }
-                  FILTER isIRI(?forClass)
-                }
-              }
-              UNION
-              {
-                ?property  ldh:inverseView  ?block .
-                  { ?property  rdfs:range  ?type }
-                UNION
-                  { ?property  rdfs:subPropertyOf+/rdfs:range  ?type }
-                UNION
-                  { ?property  rdfs:subPropertyOf*/rdfs:range/owl:unionOf/rdf:rest*/rdf:first  ?type }
-                BIND(true AS ?inverse)
-                OPTIONAL {
-                    { ?property  rdfs:domain  ?forClass }
-                  UNION
-                    { ?property  rdfs:subPropertyOf+/rdfs:domain  ?forClass }
-                  UNION
-                    { ?property  rdfs:subPropertyOf*/rdfs:domain/owl:unionOf/rdf:rest*/rdf:first  ?forClass }
-                  FILTER isIRI(?forClass)
-                }
-              }
+              ?block  ldh:appliesTo  ?class .
+              ?type  rdfs:subClassOf*  ?class
+              OPTIONAL { ?block  dct:title  ?title }
               OPTIONAL { ?block  ldh:showWhenEmpty  ?showWhenEmpty }
             }
         ]]>
@@ -928,7 +891,7 @@ exclude-result-prefixes="#all"
           "/>
     </xsl:function>
 
-    <!-- ontology-view block injection: ontology query (?property ldh:view ?block) → per-URI RDF fetch → render via ldh:BlockRow → insert + hydrate -->
+    <!-- ontology-view block injection: ontology query (?block ldh:appliesTo ?class) → per-URI RDF fetch → render via ldh:BlockRow → insert + hydrate -->
 
     <xsl:function name="ldh:ontology-view-self-thunk" as="item()*" ixsl:updating="yes">
         <xsl:param name="context" as="map(*)"/>
@@ -964,6 +927,29 @@ exclude-result-prefixes="#all"
         <xsl:sequence select="ixsl:resolve($context) => ixsl:then(ldh:ontology-view-fanout#1)"/>
     </xsl:function>
 
+    <!-- The blocks the ontology view query found, each once however many of the resource's classes it applies to, in the
+         order of the page: by title, compared as the reader's language orders it. The title is the one the block's header
+         shows (ac:preferred-lang): in the reader's language, else untagged, else any. Blocks without a title come last, and
+         equal titles are ordered by URI, so that the order never depends on how the store returns the rows -->
+    <xsl:function name="ldh:ordered-views" as="xs:anyURI*">
+        <xsl:param name="results" as="document-node()"/>
+
+        <!-- the groups first, their order after: Saxon-JS has no current-group() in xsl:sort -->
+        <xsl:variable name="views" as="map(xs:string, item()?)*">
+            <xsl:for-each-group select="$results/srx:sparql/srx:results/srx:result[srx:binding[@name = 'block']/srx:uri]" group-by="string(srx:binding[@name = 'block']/srx:uri)">
+                <xsl:sequence select="map{ 'uri': xs:anyURI(current-grouping-key()), 'title': ac:preferred-lang(sort(current-group()/srx:binding[@name = 'title']/srx:literal, (), string#1)) ! string(.) }"/>
+            </xsl:for-each-group>
+        </xsl:variable>
+
+        <xsl:for-each select="$views">
+            <xsl:sort select="if (exists(?title)) then 0 else 1"/>
+            <xsl:sort select="string(?title)" lang="{ac:langs()[1]}"/>
+            <xsl:sort select="?uri"/>
+
+            <xsl:sequence select="?uri"/>
+        </xsl:for-each>
+    </xsl:function>
+
     <!-- one fetch → render → insert chain per view, joined with ixsl:all so this settles only once every view block
          is in the DOM. While the chains ran detached the caller settled as soon as the /ns query returned, and the
          deferred fragment scroll in ldh:RenderTab - which counts these factories down - ran against a document that
@@ -990,34 +976,25 @@ exclude-result-prefixes="#all"
             <xsl:if test="$response?status = 200 and $response?media-type = 'application/sparql-results+xml'">
                 <xsl:variable name="results" select="$response?body" as="document-node()"/>
 
-                <!-- one fetch per view; the first row of each group supplies the inline-creation metadata (multiple ?type/?forClass rows can occur) -->
-                <xsl:for-each-group select="$results/srx:sparql/srx:results/srx:result[srx:binding[@name = 'block']/srx:uri]" group-by="srx:binding[@name = 'block']/srx:uri">
-                    <xsl:variable name="view-uri" select="xs:anyURI(current-grouping-key())" as="xs:anyURI"/>
+                <xsl:variable name="view-uris" select="ldh:ordered-views($results)" as="xs:anyURI*"/>
+
+                <!-- one fetch per view -->
+                <xsl:for-each select="$view-uris">
+                    <xsl:variable name="view-uri" select="." as="xs:anyURI"/>
+                    <xsl:variable name="view-position" select="position()" as="xs:integer"/>
                     <xsl:variable name="view-request-uri" select="ldh:href(ac:document-uri($view-uri), map{})" as="xs:anyURI"/>
                     <xsl:variable name="view-request" select="map{ 'method': 'GET', 'href': $view-request-uri, 'headers': map{ 'Accept': 'application/rdf+xml' } }" as="map(*)"/>
-                    <!-- ?forClass is read from srx:uri only: bnode ranges (e.g. owl:unionOf lists) cannot be constructed -->
-                    <xsl:variable name="view-metadata" as="map(*)*">
-                        <xsl:for-each select="srx:binding[@name = 'property']/srx:uri">
-                            <xsl:sequence select="map{ 'view-property': xs:anyURI(.) }"/>
-                        </xsl:for-each>
-                        <xsl:if test="srx:binding[@name = 'inverse']/srx:literal = 'true'">
-                            <xsl:sequence select="map{ 'view-inverse': true() }"/>
-                        </xsl:if>
-                        <xsl:for-each select="srx:binding[@name = 'forClass']/srx:uri">
-                            <xsl:sequence select="map{ 'view-for-class': xs:anyURI(.) }"/>
-                        </xsl:for-each>
-                        <xsl:for-each select="srx:binding[@name = 'showWhenEmpty']/srx:literal">
-                            <xsl:sequence select="map{ 'view-show-when-empty': string(.) }"/>
-                        </xsl:for-each>
-                    </xsl:variable>
+                    <xsl:variable name="show-when-empty" select="($results/srx:sparql/srx:results/srx:result[srx:binding[@name = 'block']/srx:uri = $view-uri]/srx:binding[@name = 'showWhenEmpty']/srx:literal)[1]" as="element()?"/>
+                    <!-- the views arrive as their documents load, not in this order, so each is told which ones come after it -->
+                    <xsl:variable name="view-metadata" select="map{ 'view-uri': $view-uri, 'following-views': $view-uris[position() gt $view-position] }" as="map(*)"/>
                     <!-- use-last: $context arrives carrying the /ns view query under 'request' and the view fetch has to
                          displace it, since ldh:retry-request re-fires whatever 'request' holds when a 429 comes back -->
-                    <xsl:sequence select="map:merge(($context, map{ 'request': $view-request, 'view-uri': $view-uri }, $view-metadata), map{ 'duplicates': 'use-last' })"/>
-                </xsl:for-each-group>
+                    <xsl:sequence select="map:merge(($context, map{ 'request': $view-request }, $view-metadata, if ($show-when-empty) then map{ 'view-show-when-empty': string($show-when-empty) } else ()), map{ 'duplicates': 'use-last' })"/>
+                </xsl:for-each>
             </xsl:if>
         </xsl:variable>
 
-        <!-- views share their definition documents - every ldh:inverseView view of a dataspace lives in its one
+        <!-- views share their definition documents - every view an application's own ontology attaches lives in its one
              namespace ontology document - so the document, and the labels of what it mentions, are loaded once per
              distinct document and every view defined in it renders from that one response. Per view this was one GET
              of the whole ontology plus three metadata lookups that came out byte-identical. The fetch goes through the
@@ -1056,7 +1033,7 @@ exclude-result-prefixes="#all"
     <xsl:function name="ldh:ontology-view-document-render" as="item()*" ixsl:updating="yes">
         <xsl:param name="shared" as="map(*)"/>
         <xsl:param name="view-contexts" as="map(*)+"/>
-        <xsl:variable name="view-keys" select="('view-uri', 'view-property', 'view-inverse', 'view-for-class', 'view-show-when-empty')" as="xs:string+"/>
+        <xsl:variable name="view-keys" select="('view-uri', 'following-views', 'view-show-when-empty')" as="xs:string+"/>
         <xsl:variable name="shared" select="map:remove($shared, $view-keys)" as="map(*)"/>
 
         <xsl:sequence select="
@@ -1099,7 +1076,7 @@ exclude-result-prefixes="#all"
         <xsl:sequence select="map:merge(($context, map{ 'container-acl-modes': $acl-modes }))"/>
     </xsl:function>
 
-    <!-- append the rendered view block into the wrapper's .span12 alongside the typed resource block, stamp the inline-creation metadata as data-* attributes, hydrate via existing ldh:RenderRow chain -->
+    <!-- insert the rendered view block into the wrapper's .span12 below the typed resource block, in the order of ldh:ordered-views, stamp it with the view it renders, hydrate via existing ldh:RenderRow chain -->
     <xsl:function name="ldh:ontology-view-insert" as="item()*" ixsl:updating="yes">
         <xsl:param name="context" as="map(*)"/>
         <xsl:variable name="response" select="$context('response')" as="map(*)"/>
@@ -1159,20 +1136,18 @@ exclude-result-prefixes="#all"
                         <xsl:variable name="injected" select="$span12/*[@id = $id]" as="element()?"/>
                         <xsl:choose>
                             <xsl:when test="exists($injected)">
-                                <!-- stamp inline-creation metadata before hydration so ldh:RenderViewResults can read it off the wrapper -->
+                                <!-- before hydration: @data-view is what tells a view the ontology attached to this resource from
+                                     one a document places, and only the former gets Create read from its query (block/view.xsl) -->
                                 <xsl:for-each select="$injected">
-                                    <xsl:if test="map:contains($context, 'view-property')">
-                                        <ixsl:set-attribute name="data-property" select="string($context('view-property'))" object="."/>
-                                    </xsl:if>
-                                    <xsl:if test="map:contains($context, 'view-inverse')">
-                                        <ixsl:set-attribute name="data-inverse" select="'true'" object="."/>
-                                    </xsl:if>
-                                    <xsl:if test="map:contains($context, 'view-for-class')">
-                                        <ixsl:set-attribute name="data-for-class" select="string($context('view-for-class'))" object="."/>
-                                    </xsl:if>
+                                    <ixsl:set-attribute name="data-view" select="string($view-uri)" object="."/>
                                     <xsl:if test="map:contains($context, 'view-show-when-empty')">
                                         <ixsl:set-attribute name="data-show-when-empty" select="string($context('view-show-when-empty'))" object="."/>
                                     </xsl:if>
+                                </xsl:for-each>
+
+                                <!-- a view that loaded sooner but comes later in the order is already below: go before the first of those -->
+                                <xsl:for-each select="$span12/*[@data-view = $context('following-views')][1]">
+                                    <xsl:sequence select="ixsl:call(., 'before', [ $injected ])[current-date() lt xs:date('2000-01-01')]"/>
                                 </xsl:for-each>
 
                                 <xsl:variable name="factories" as="(function(item()?) as item()*)*">

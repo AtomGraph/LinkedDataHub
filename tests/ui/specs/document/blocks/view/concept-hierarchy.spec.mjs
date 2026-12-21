@@ -12,7 +12,7 @@
 import { test, expect } from '../../../../lib/console.mjs';
 import { goto } from '../../../../lib/settle.mjs';
 import { addTriple, concept, conceptPage, document, labelOf, removeTriple, seedConcept } from '../../../../lib/taxonomy.mjs';
-import { BROADER, NARROWER, PREF_LABEL, rowFor, rowLabel, rows, viewBlock } from '../../../../lib/view.mjs';
+import { BROADER_VIEW, NARROWER_VIEW, PREF_LABEL, rowFor, rowLabel, rows, viewBlock } from '../../../../lib/view.mjs';
 
 test.describe('concept hierarchy blocks', { tag: '@owner' }, () => {
     // Not ownership - nothing is readable anonymously until an authorization says so, and these
@@ -26,7 +26,7 @@ test.describe('concept hierarchy blocks', { tag: '@owner' }, () => {
 
     test('shows children asserted from either end of the link', async ({ page }) => {
         await goto(page, conceptPage('hot-drinks'));
-        const narrower = viewBlock(page, NARROWER);
+        const narrower = viewBlock(page, NARROWER_VIEW);
 
         // coffee names hot-drinks as its skos:broader; tea is named by hot-drinks as
         // skos:narrower, in hot-drinks' own graph. One block, both directions.
@@ -37,7 +37,7 @@ test.describe('concept hierarchy blocks', { tag: '@owner' }, () => {
 
     test('pairs each document with its topic into one row', async ({ page }) => {
         await goto(page, conceptPage('hot-drinks'));
-        const coffee = rowFor(viewBlock(page, NARROWER), concept('coffee'));
+        const coffee = rowFor(viewBlock(page, NARROWER_VIEW), concept('coffee'));
 
         // The results hold the document AND its topic. Unpaired they render as two rows -
         // one unlabelled document, one inert topic - so the count in the test above is
@@ -55,7 +55,7 @@ test.describe('concept hierarchy blocks', { tag: '@owner' }, () => {
         const undo = await seedConcept({ name: 'sula', label: 'Sula', lang: 'lt', parent: 'cold-drinks' });
         try {
             await goto(page, conceptPage('cold-drinks'));
-            const narrower = viewBlock(page, NARROWER);
+            const narrower = viewBlock(page, NARROWER_VIEW);
 
             await expect(rowFor(narrower, concept('sula'))).toHaveCount(1);
             await expect(rowLabel(rowFor(narrower, concept('sula')))).toHaveText('Sula');
@@ -68,7 +68,7 @@ test.describe('concept hierarchy blocks', { tag: '@owner' }, () => {
 
             // And from its own page, the same link read from the other end.
             await goto(page, conceptPage('sula'));
-            await expect(rowFor(viewBlock(page, BROADER), concept('cold-drinks'))).toHaveCount(1);
+            await expect(rowFor(viewBlock(page, BROADER_VIEW), concept('cold-drinks'))).toHaveCount(1);
         } finally {
             await undo();
         }
@@ -83,7 +83,7 @@ test.describe('concept hierarchy blocks', { tag: '@owner' }, () => {
         try {
             await goto(page, conceptPage('cold-drinks'));
 
-            const juice = rowFor(viewBlock(page, NARROWER), concept('juice'));
+            const juice = rowFor(viewBlock(page, NARROWER_VIEW), concept('juice'));
             await expect(juice).toHaveCount(1);
             // The reader asked for English, so the English label is the one shown.
             await expect(rowLabel(juice)).toHaveText(labelOf('juice'));
