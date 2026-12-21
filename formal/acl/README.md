@@ -116,6 +116,10 @@ Of `platform/namespace-ontology.trig.template` the model takes the owner's autho
 statements, such as the namespace ontology's own description (it no longer carries an `owl:versionInfo`), grant
 nothing, and a change to them leaves the model as it stands.
 
+`app/admin/adm.ttl` also declares the admin app's views, which name the classes they apply to (`ldh:appliesTo`), the view
+of an authorization's agents among them. They say what a page shows and grant nothing, so a change to them leaves the
+model as it stands: `EndUserOnly` transcribes `adm:HierarchyClassAccess` alone.
+
 ## Results
 
 Proven with no `sorry`, using only the axioms `propext`, `Quot.sound` and, through case splits on presence,
