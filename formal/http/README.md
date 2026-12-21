@@ -284,7 +284,8 @@ The TimeGate is replayed twice:
 - **The store's failures:** the model's store always answers. When it answers with an error instead, the child lookup
   (`childQuery`), like the platform's other reads, answers `502`, or `504` on a read timeout, and the request changes
   nothing. A write of the graph the store answers with an error fails with `502` as well, as if refused: the store
-  did not take the write, and a multipart write takes back the files it committed. The reads a write makes of the
+  did not take the write, and a multipart write takes back the files it committed. When the answer is lost, or a proxy
+  gives one in the store's place, the write fails too, but the store may have taken it, so the files stay. The reads a write makes of the
   document under its lock go to the store past the backend proxy (`ServiceContext.getUncachedGraphStoreClient`), so
   the graph the model's `Write` starts from is the store's, not a cached copy.
 - **Which dataspaces are versioned:** the model takes a document's dataspace as versioned or not. Which ones are, and

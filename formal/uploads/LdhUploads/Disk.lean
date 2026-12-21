@@ -6,8 +6,9 @@ content-addressed URI (`stageFiles`, DocumentHierarchyGraphStoreImpl). The stage
 where the write goes ahead, as the step `post()` and `put()` run just before writing the graph, after every check
 (`beforeWrite`); a write that is refused, or fails, discards them. Committing moves a file to the name of its
 digest, unless that name is taken, in which case the bytes there stay (`commitFiles`). A write whose graph the store
-does not store takes its commit back (`uncommitFiles`): the bytes it moved into place, unless a document is recorded
-for them by then, and what it recorded, which is the disk `.error` leaves. Nothing else deletes a committed file:
+has not stored takes its commit back (`uncommitFiles`): the bytes it moved into place, unless a document is recorded
+for them by then, and what it recorded, which is the disk `.error` leaves. When the store may have stored the graph
+without the write learning it, the commit stays (README, "Not modelled"). Nothing else deletes a committed file:
 deleting a document leaves the files it described.
 
 The disk is a map from a digest to bytes. `respondU` is the graph store's answer (`LdhHttp.answerB`) with the files of

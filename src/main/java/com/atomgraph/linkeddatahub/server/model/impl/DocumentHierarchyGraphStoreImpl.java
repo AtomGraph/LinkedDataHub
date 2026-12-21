@@ -19,6 +19,7 @@ package com.atomgraph.linkeddatahub.server.model.impl;
 import com.atomgraph.client.util.HTMLMediaTypePredicate;
 import com.atomgraph.client.vocabulary.AC;
 import com.atomgraph.core.MediaTypes;
+import com.atomgraph.core.exception.UpstreamResponseException;
 import com.atomgraph.core.model.EndpointAccessor;
 import com.atomgraph.core.riot.lang.RDFPostReader;
 import com.atomgraph.linkeddatahub.dataspaces.model.EndUserDataspace;
@@ -51,8 +52,10 @@ import com.atomgraph.linkeddatahub.server.exception.URISyntaxViolationException;
 import com.atomgraph.spinrdf.constraints.ConstraintViolation;
 import com.atomgraph.spinrdf.vocabulary.SPIN;
 import com.atomgraph.core.vocabulary.SD;
+import java.net.ConnectException;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.net.UnknownHostException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.nio.file.Files;
@@ -115,6 +118,7 @@ import java.util.concurrent.locks.Lock;
 import java.util.function.Supplier;
 import org.apache.commons.codec.binary.Hex;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.http.conn.ConnectTimeoutException;
 import org.apache.jena.atlas.RuntimeIOException;
 import org.apache.jena.datatypes.xsd.XSDDateTime;
 import org.apache.jena.ontapi.model.OntModel;
@@ -132,6 +136,7 @@ import org.apache.jena.rdf.model.ResourceFactory;
 import org.apache.jena.rdf.model.Statement;
 import org.apache.jena.rdf.model.StmtIterator;
 import org.apache.jena.shacl.validation.ReportEntry;
+import org.apache.jena.shared.JenaException;
 import org.apache.jena.sparql.vocabulary.FOAF;
 import org.apache.jena.update.UpdateAction;
 import org.apache.jena.update.UpdateRequest;
@@ -479,7 +484,7 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
     public Response post(Model model)
     {
         checkDirectIdentification(getUriInfo());
-        return post(model, () -> {}, () -> {});
+        return post(model, () -> {}, () -> {}, () -> {});
     }
 
     /**
@@ -488,11 +493,12 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
      *
      * @param model RDF model to add to the graph
      * @param beforeWrite step to run before the graph is written, such as moving uploaded files into place
-     * @param writeFailed step to run, still inside the lock, when the store does not store the graph after
+     * @param writeFailed step to run, still inside the lock, when the store has not stored the graph after
      * <code>beforeWrite</code> has run, such as taking the uploaded files back
+     * @param outcomeUnknown step to run instead when the write failed but the store may have stored the graph
      * @return HTTP response with updated entity tag
      */
-    protected Response post(Model model, Runnable beforeWrite, Runnable writeFailed)
+    protected Response post(Model model, Runnable beforeWrite, Runnable writeFailed, Runnable outcomeUnknown)
     {
         checkSnapshotReadOnly();
 
@@ -542,7 +548,7 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
             // is the whole document, so that is what is held to the constraints
             validateConstraints(updatedModel);
 
-            writeGraph(updatedModel, beforeWrite, writeFailed); // replace entire graph to avoid accumulating dct:modified
+            writeGraph(updatedModel, beforeWrite, writeFailed, outcomeUnknown); // replace entire graph to avoid accumulating dct:modified
             updateClassStatistics(countsBefore, updatedModel);
 
             submitImports(imports.stream().map(_import -> _import.inModel(updatedModel)).toList());
@@ -568,7 +574,7 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
     public Response put(Model model)
     {
         checkDirectIdentification(getUriInfo());
-        return put(model, () -> {}, () -> {});
+        return put(model, () -> {}, () -> {}, () -> {});
     }
 
     /**
@@ -577,11 +583,12 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
      *
      * @param model RDF model to create or update
      * @param beforeWrite step to run before the graph is written, such as moving uploaded files into place
-     * @param writeFailed step to run, still inside the lock, when the store does not store the graph after
+     * @param writeFailed step to run, still inside the lock, when the store has not stored the graph after
      * <code>beforeWrite</code> has run, such as taking the uploaded files back
+     * @param outcomeUnknown step to run instead when the write failed but the store may have stored the graph
      * @return HTTP response with 201 Created for new graphs or 204 No Content for updates, neither with a validator
      */
-    protected Response put(Model model, Runnable beforeWrite, Runnable writeFailed)
+    protected Response put(Model model, Runnable beforeWrite, Runnable writeFailed, Runnable outcomeUnknown)
     {
         checkSnapshotReadOnly();
 
@@ -683,7 +690,7 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
                         addProperty(ACL.owner, getAgentContext().get().getAgent());
 
                 if (log.isDebugEnabled()) log.debug("PUT Model into new named graph with URI: {}", getURI());
-                writeGraph(model, beforeWrite, writeFailed);
+                writeGraph(model, beforeWrite, writeFailed, outcomeUnknown);
                 updateClassStatistics(Map.of(), model);
 
                 submitImports(getChangedImports(model, null));
@@ -714,7 +721,7 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
                     addLiteral(DCTerms.modified, ResourceFactory.createTypedLiteral(GregorianCalendar.getInstance()));
 
                 if (log.isDebugEnabled()) log.debug("PUT Model into existing named graph with URI: {}", getURI());
-                writeGraph(model, beforeWrite, writeFailed);
+                writeGraph(model, beforeWrite, writeFailed, outcomeUnknown);
                 updateClassStatistics(ClassStatistics.count(existingModel), model);
 
                 // a PUT replaces the whole document, so it carries its imports every time; re-running one whose title
@@ -914,7 +921,8 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
             List<CommittedFile> committedFiles = new ArrayList<>();
             try
             {
-                return post(model, () -> committedFiles.addAll(commitFiles(stagedFiles, getURI())), () -> uncommitFiles(committedFiles, getURI()));
+                return post(model, () -> committedFiles.addAll(commitFiles(stagedFiles, getURI())),
+                    () -> uncommitFiles(committedFiles, getURI()), () -> logKeptFiles(committedFiles, getURI()));
             }
             finally
             {
@@ -967,7 +975,8 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
                 // the same PUT as an RDF body gets - the document's type and container, its created/creator/owner
                 // metadata, the If-Match precondition and the constraints of a class assigned here - rather than the
                 // raw graph write, which skipped all of it for the document form
-                return put(model, () -> committedFiles.addAll(commitFiles(stagedFiles, getURI())), () -> uncommitFiles(committedFiles, getURI()));
+                return put(model, () -> committedFiles.addAll(commitFiles(stagedFiles, getURI())),
+                    () -> uncommitFiles(committedFiles, getURI()), () -> logKeptFiles(committedFiles, getURI()));
             }
             finally
             {
@@ -1604,15 +1613,33 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
     }
 
     /**
-     * Writes the document's graph to the store, replacing it: runs <code>beforeWrite</code> and then the write, and
-     * when the store does not store the graph, runs <code>writeFailed</code> before failing.
+     * Logs the committed files that a write left in place because the store may have stored the graph that describes
+     * them. They need no other step: if the graph is not there, a file no graph describes is harmless, and the same
+     * upload sent again finds its bytes and records in place.
+     *
+     * @param committedFiles files committed by {@link #commitFiles(List, URI)}
+     * @param document document the files were uploaded into
+     */
+    protected void logKeptFiles(List<CommittedFile> committedFiles, URI document)
+    {
+        if (log.isWarnEnabled()) log.warn("Keeping the files uploaded into <{}>, as the store may have stored its graph: {}", document,
+            committedFiles.stream().map(committedFile -> committedFile.file().target()).toList());
+    }
+
+    /**
+     * Writes the document's graph to the store, replacing it: runs <code>beforeWrite</code> and then the write. When
+     * the write fails, runs <code>writeFailed</code> if the store has not stored the graph
+     * ({@link #isNotStored(RuntimeException)}) and <code>outcomeUnknown</code> if it may have, and fails either way.
+     * The graph is not read back to find out: a store that has not answered can still be applying the write, so
+     * finding the old graph would not show that the new one is not about to replace it.
      *
      * @param model the document's graph
      * @param beforeWrite step to run before the graph is written
-     * @param writeFailed step to run when the store does not store the graph
+     * @param writeFailed step to run when the store has not stored the graph
+     * @param outcomeUnknown step to run when the store may have stored the graph
      * @throws com.atomgraph.core.exception.UpstreamResponseException if the store answers with anything but success
      */
-    protected void writeGraph(Model model, Runnable beforeWrite, Runnable writeFailed)
+    protected void writeGraph(Model model, Runnable beforeWrite, Runnable writeFailed, Runnable outcomeUnknown)
     {
         beforeWrite.run();
         try
@@ -1621,9 +1648,42 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
         }
         catch (RuntimeException ex)
         {
-            writeFailed.run();
+            if (isNotStored(ex)) writeFailed.run();
+            else
+            {
+                if (log.isWarnEnabled()) log.warn("The write of <{}> failed without showing whether the store has stored the graph", getURI(), ex);
+                outcomeUnknown.run();
+            }
             throw ex;
         }
+    }
+
+    /**
+     * Tells whether a failed write shows that the store has not stored the graph. It does when:
+     * <ul>
+     * <li>the store refused it: any unsuccessful answer but a server error, or <code>500</code>. The other server
+     * errors can be the answer of a proxy that got none from the store: <code>502</code>, <code>504</code>, and
+     * <code>503</code>, which is what Varnish answers when the store takes longer than its
+     * <code>first_byte_timeout</code>. <code>408</code> says the request did not arrive whole</li>
+     * <li>no connection was made: it was refused, or not made in time, or the host is unknown</li>
+     * <li>the graph could not be serialized: the client buffers the request body, so nothing was sent</li>
+     * </ul>
+     * Anything else, such as a read timeout or a reset connection, leaves it open.
+     *
+     * @param ex what the write failed with
+     * @return true if the graph is not stored, false if it may be
+     */
+    protected static boolean isNotStored(RuntimeException ex)
+    {
+        if (ex instanceof UpstreamResponseException upstream)
+            return upstream.getStatus().getFamily() != Response.Status.Family.SERVER_ERROR ||
+                upstream.getStatus().getStatusCode() == Response.Status.INTERNAL_SERVER_ERROR.getStatusCode();
+
+        for (Throwable cause = ex; cause != null; cause = cause.getCause())
+            if (cause instanceof ConnectException || cause instanceof ConnectTimeoutException || cause instanceof UnknownHostException ||
+                cause instanceof JenaException) return true;
+
+        return false;
     }
 
     /**

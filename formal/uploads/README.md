@@ -46,10 +46,11 @@ body staged some files commits them only when the graph store's answer (`LdhHttp
 (`respondU`): `post()` and `put()` run the commit just before writing the graph, after every check, and a refused or
 failed write discards what was staged. Committing a file stores it under its digest unless something is stored
 there already (`commitOne`), and records beside it (`Records`, `recordOne`) the media type it was uploaded with,
-unless one is recorded, and the document the request wrote, the one it was uploaded into. When the store then does not
-store the graph, the request takes back what its commit did (`uncommitFiles`): the records it added, and the bytes it
-moved into place unless a document is still recorded for them, so the disk and the records are as `.error` leaves
-them. Nothing else touches the disk or the records.
+unless one is recorded, and the document the request wrote, the one it was uploaded into. When the store then has
+not stored the graph, the request takes back what its commit did (`uncommitFiles`): the records it added, and the bytes
+it moved into place unless a document is still recorded for them, so the disk and the records are as `.error` leaves
+them. When the store may have stored it, the commit stays ("Not modelled" below). Nothing else touches the disk or the
+records.
 
 **The description** of an upload is `DESCRIBE` of its URI, which Jena answers from every graph (`describe`). An upload's
 URI is under `uploads/`, where no document is, so it has no graph of its own. The authorization decision's document
@@ -70,7 +71,7 @@ the model.
 | Model | Code |
 |-------|------|
 | `commitOne`, `commit`, `respondU` | `DocumentHierarchyGraphStoreImpl`: `stageFiles`, `commitFiles`, `commitFile`, `discardFiles`, and the `beforeWrite` step of `post()` and `put()` |
-| `respondU` on `.error`, for a write the store does not store | `DocumentHierarchyGraphStoreImpl.uncommitFiles`, the `writeFailed` step of `post()` and `put()` (`writeGraph`) |
+| `respondU` on `.error`, for a write the store has not stored | `DocumentHierarchyGraphStoreImpl.uncommitFiles`, the `writeFailed` step of `post()` and `put()` (`writeGraph`, `isNotStored`) |
 | `Records`, `recordOne`, `record`, `respondR` | `UploadRecords.record`, as `commitFile` calls it with the request's document; `UploadRecords.unrecord`, as `uncommitFiles` calls it |
 | `describe` | web.xml `fileQuery` (`DESCRIBE $this`), as `Item.describe()` runs it |
 | `uploadContext` | web.xml `documentContextQuery`: the `acl:accessTo` branch and the `nfo:FileDataObject` one |
@@ -156,11 +157,18 @@ workflow diffs that copy against the model's output.
 ## Not modelled
 
 - The store's failures: the model's store always answers. When it answers the authorization filter's or the graph
-  store's lookups with an error instead, the request answers `502`, or `504` on a read timeout. When it answers the
-  write of the graph with an error, the request answers `502` too, and takes back the commit of its files first
-  (`uncommitFiles`), so it leaves the disk and the records as `respondU` does on `.error`. Taking back holds each
+  store's lookups with an error instead, the request answers `502`, or `504` on a read timeout. When it refuses
+  the write of the graph, the request answers `502` too, and takes back the commit of its files first
+  (`uncommitFiles`), so it leaves the disk and the records as `respondU` does on `.error`; so does a request that never
+  reached the store. Taking back holds each
   upload's lock (`UploadRecords.getLock`), as committing does, so bytes another document's write recorded in between
   stay: `disk_never_shrinks` holds of the request as a whole.
+- A write whose outcome is unknown: the store has the request but its answer is lost (a read timeout, a reset
+  connection), or a proxy answers in its place (`502`, `503`, `504`). The request fails, but its files and their records
+  stay as `respondU` leaves them when the write goes ahead, because the store may have stored the graph that describes
+  them. If it has not, files stay that no graph describes, until removed by hand; the same upload sent again finds them
+  in place (`commitOne` keeps what is there). The graph is not read back to find out: the store may still be applying
+  the write.
 - The bytes' media type as a browser would sniff it, and `Content-Disposition`.
 - Staging itself: the multipart parsing, the request size limit, and the renaming of the file's resource to its
   digest's URI, which `stageFiles` does before the write is checked.

@@ -44,7 +44,7 @@ import java.util.regex.Pattern;
  * digest like the file. No URI addresses them: an upload is <code>uploads/{sha1sum}</code>, a single segment.
  * <p>
  * A write records an upload before it writes the document's graph, and takes back what it recorded when the store
- * does not store the graph ({@link #unrecord(Path, String, URI, Recorded)}). Both hold the upload's lock
+ * has not stored the graph, but not when it may have ({@link #unrecord(Path, String, URI, Recorded)}). Both hold the upload's lock
  * ({@link #getLock(Path, String)}), as does the move of its bytes into place, so that a write taking back an upload
  * never takes away bytes another document's write has just recorded.
  *

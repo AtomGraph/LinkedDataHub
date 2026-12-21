@@ -24,7 +24,9 @@ import com.atomgraph.linkeddatahub.dataspaces.model.Dataspace;
 import com.atomgraph.linkeddatahub.model.Service;
 import com.atomgraph.linkeddatahub.model.ServiceContext;
 import com.atomgraph.linkeddatahub.server.util.GraphLocks;
+import com.atomgraph.linkeddatahub.server.util.UploadRecords;
 import com.atomgraph.linkeddatahub.vocabulary.DH;
+import jakarta.ws.rs.ProcessingException;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.EntityTag;
 import jakarta.ws.rs.core.HttpHeaders;
@@ -36,10 +38,15 @@ import jakarta.ws.rs.core.UriBuilder;
 import jakarta.ws.rs.core.UriInfo;
 import jakarta.ws.rs.core.Variant;
 import jakarta.ws.rs.ext.Providers;
+import java.net.SocketTimeoutException;
 import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 import org.apache.jena.ontapi.OntModelFactory;
 import org.apache.jena.ontapi.OntSpecification;
 import org.apache.jena.rdf.model.Model;
@@ -47,8 +54,12 @@ import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.update.UpdateFactory;
 import org.apache.jena.vocabulary.DCTerms;
 import org.apache.jena.vocabulary.RDF;
+import org.glassfish.jersey.media.multipart.FormDataMultiPart;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -248,7 +259,7 @@ public class DocumentHierarchyGraphStoreImplWriteTest
 
     private void storeFails()
     {
-        doThrow(new UpstreamResponseException(URI.create("http://fuseki/ds/"), Response.Status.SERVICE_UNAVAILABLE, null)).
+        doThrow(new UpstreamResponseException(URI.create("http://fuseki/ds/"), Response.Status.INTERNAL_SERVER_ERROR, null)).
             when(store).putModel(anyString(), any(Model.class));
     }
 
@@ -269,10 +280,11 @@ public class DocumentHierarchyGraphStoreImplWriteTest
         DocumentHierarchyGraphStoreImpl gs = current("POST");
         Model payload = ModelFactory.createDefaultModel();
         payload.createResource(DOC.toString()).addProperty(DCTerms.description, "appended");
-        Runnable writeFailed = mock(Runnable.class);
+        Runnable writeFailed = mock(Runnable.class), outcomeUnknown = mock(Runnable.class);
 
-        assertThrows(UpstreamResponseException.class, () -> gs.post(payload, () -> {}, writeFailed));
+        assertThrows(UpstreamResponseException.class, () -> gs.post(payload, () -> {}, writeFailed, outcomeUnknown));
         verify(writeFailed).run();
+        verify(outcomeUnknown, never()).run();
         assertEquals(before, graph.get());
     }
 
@@ -284,10 +296,11 @@ public class DocumentHierarchyGraphStoreImplWriteTest
         DocumentHierarchyGraphStoreImpl gs = current("PUT");
         Model payload = ModelFactory.createDefaultModel();
         payload.createResource(DOC.toString()).addProperty(DCTerms.title, "Replaced");
-        Runnable writeFailed = mock(Runnable.class);
+        Runnable writeFailed = mock(Runnable.class), outcomeUnknown = mock(Runnable.class);
 
-        assertThrows(UpstreamResponseException.class, () -> gs.put(payload, () -> {}, writeFailed));
+        assertThrows(UpstreamResponseException.class, () -> gs.put(payload, () -> {}, writeFailed, outcomeUnknown));
         verify(writeFailed).run();
+        verify(outcomeUnknown, never()).run();
         assertEquals(before, graph.get());
     }
 
@@ -302,6 +315,71 @@ public class DocumentHierarchyGraphStoreImplWriteTest
 
         assertThrows(UpstreamResponseException.class, () -> gs.patch(UpdateFactory.create("INSERT DATA { <" + DOC + "> <http://purl.org/dc/terms/description> \"patched\" }")));
         assertEquals(before, graph.get());
+    }
+
+    // an upload whose graph write fails: its files are taken back only when the store has not stored the graph
+
+    private static final String SHA1 = "0123456789abcdef0123456789abcdef01234567";
+
+    /** A multipart write of the document that uploads one file, staged as if it had been read from the request. */
+    private Response upload(String method, Path uploads) throws Exception
+    {
+        DocumentHierarchyGraphStoreImpl gs = current(method);
+        Model payload = ModelFactory.createDefaultModel();
+        payload.createResource(DOC.toString()).addProperty(DCTerms.description, "uploaded");
+        Path temp = Files.write(Files.createTempFile(uploads, ".upload-", ".tmp"), new byte[] { 1 });
+
+        FormDataMultiPart multiPart = mock(FormDataMultiPart.class);
+        doReturn(payload).when(gs).parseModel(multiPart);
+        doReturn(payload).when(gs).validate(any(Model.class));
+        doReturn(Map.of()).when(gs).getFileNameBodyPartMap(multiPart);
+        doReturn(List.of(new DocumentHierarchyGraphStoreImpl.StagedFile(temp, uploads.resolve(SHA1), "text/plain"))).when(gs).stageFiles(any(Model.class), any());
+
+        return method.equals("POST") ? gs.postMultipart(multiPart) : gs.putMultipart(multiPart);
+    }
+
+    private static void assertUploaded(boolean uploaded, Path uploads) throws Exception
+    {
+        assertEquals(uploaded, Files.exists(uploads.resolve(SHA1)), "the bytes");
+        assertEquals(uploaded ? List.of(DOC) : List.of(), UploadRecords.getDocuments(uploads, SHA1), "the document's record");
+        assertEquals(uploaded ? Optional.of("text/plain") : Optional.empty(), UploadRecords.getMediaType(uploads, SHA1), "the media type's record");
+        try (Stream<Path> files = Files.list(uploads))
+        {
+            assertEquals(0, files.filter(file -> file.getFileName().toString().endsWith(".tmp")).count(), "staged files left behind");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "POST", "PUT" })
+    public void uploadTheStoreRefusesIsTakenBack(String method, @TempDir Path uploads) throws Exception
+    {
+        doThrow(new UpstreamResponseException(URI.create("http://fuseki/ds/"), Response.Status.INTERNAL_SERVER_ERROR, null)).
+            when(store).putModel(anyString(), any(Model.class));
+
+        assertThrows(UpstreamResponseException.class, () -> upload(method, uploads));
+        assertUploaded(false, uploads);
+    }
+
+    /** The store may have stored the graph: a file without a description is harmless, a described file that is gone is not. */
+    @ParameterizedTest
+    @ValueSource(strings = { "POST", "PUT" })
+    public void uploadWithoutAnAnswerIsKept(String method, @TempDir Path uploads) throws Exception
+    {
+        ProcessingException timeout = new ProcessingException(new SocketTimeoutException("Read timed out"));
+        doThrow(timeout).when(store).putModel(anyString(), any(Model.class));
+
+        assertEquals(timeout, assertThrows(ProcessingException.class, () -> upload(method, uploads)), "the request still fails");
+        assertUploaded(true, uploads);
+
+        // the same upload again finds its bytes and records in place; what an earlier write left is not its to take back
+        doThrow(new UpstreamResponseException(URI.create("http://fuseki/ds/"), Response.Status.BAD_REQUEST, null)).
+            when(store).putModel(anyString(), any(Model.class));
+        assertThrows(UpstreamResponseException.class, () -> upload(method, uploads));
+        assertUploaded(true, uploads);
+
+        doNothing().when(store).putModel(anyString(), any(Model.class));
+        assertEquals(Response.Status.Family.SUCCESSFUL, upload(method, uploads).getStatusInfo().getFamily());
+        assertUploaded(true, uploads);
     }
 
     @Test
