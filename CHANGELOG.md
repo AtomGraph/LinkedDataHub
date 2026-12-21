@@ -55,6 +55,8 @@
 - Varnish bans name the cached object (`obj.http.X-Url`, `obj.http.X-Host`), so the ban lurker retires them and writes stop slowing down
 - The frontend Varnish evicts up to 1000 objects (`nuke_limit`) for a large static file, so the icon font and client stylesheet are no longer cut short
 - A request to an unknown host gets the platform's styled `404` page
+- A write the triplestore answers with an error yields a `502`, where it yielded a success (Core 5.1.3 via Web-Client 6.1.4), and an upload takes back the files it committed
+- A write reads the document's current graph from the triplestore, past the backend proxy, whose cached copy could be older than the last write
 
 ## [6.7.1] - 2026-12-07
 ### Fixed

@@ -17,7 +17,6 @@
 package com.atomgraph.linkeddatahub.client;
 
 import com.atomgraph.core.MediaTypes;
-import com.atomgraph.core.exception.UpstreamResponseException;
 import com.atomgraph.core.io.ModelProvider;
 import com.atomgraph.linkeddatahub.client.filter.auth.IDTokenDelegationFilter;
 import com.atomgraph.linkeddatahub.client.filter.auth.WebIDDelegationFilter;
@@ -278,123 +277,6 @@ public class GraphStoreClient extends com.atomgraph.core.client.GraphStoreClient
     {
         return new RetryAfterHelper(getDefaultDelayMillis(), getMaxRetryCount()).invokeWithRetry(() ->
             applyHeaders(getWebTarget(uri).request(acceptedTypes), headers).delete());
-    }
-
-    /**
-     * Replaces the default graph. Fails unless the store answers with success.
-     *
-     * @param model the graph's new content
-     * @throws UpstreamResponseException if the store answers with anything but success
-     */
-    @Override
-    public void putModel(Model model)
-    {
-        try (Response response = put(null, Entity.entity(model, getDefaultMediaType()), new jakarta.ws.rs.core.MediaType[]{}))
-        {
-            written(null, response);
-        }
-    }
-
-    /**
-     * Replaces a named graph. Fails unless the store answers with success: a write the store did not store must
-     * not be reported as done.
-     *
-     * @param uri graph URI
-     * @param model the graph's new content
-     * @throws UpstreamResponseException if the store answers with anything but success
-     */
-    @Override
-    public void putModel(String uri, Model model)
-    {
-        try (Response response = put(URI.create(uri), Entity.entity(model, getDefaultMediaType())))
-        {
-            written(URI.create(uri), response);
-        }
-    }
-
-    /**
-     * Adds triples to the default graph. Fails unless the store answers with success.
-     *
-     * @param model triples to add
-     * @throws UpstreamResponseException if the store answers with anything but success
-     */
-    @Override
-    public void add(Model model)
-    {
-        try (Response response = post(null, Entity.entity(model, getDefaultMediaType()), new jakarta.ws.rs.core.MediaType[]{}))
-        {
-            written(null, response);
-        }
-    }
-
-    /**
-     * Adds triples to a named graph. Fails unless the store answers with success.
-     *
-     * @param uri graph URI
-     * @param model triples to add
-     * @throws NotFoundException if the store answers <code>404 Not Found</code>
-     * @throws UpstreamResponseException if the store answers with anything else but success
-     */
-    @Override
-    public void add(String uri, Model model)
-    {
-        try (Response response = post(URI.create(uri), Entity.entity(model, getDefaultMediaType())))
-        {
-            // some endpoints might include response body which will not cause NotFoundException in Jersey
-            if (response.getStatus() == Response.Status.NOT_FOUND.getStatusCode()) throw new NotFoundException();
-            written(URI.create(uri), response);
-        }
-    }
-
-    /**
-     * Deletes the default graph. Fails unless the store answers with success.
-     *
-     * @throws UpstreamResponseException if the store answers with anything but success
-     */
-    @Override
-    public void deleteDefault()
-    {
-        try (Response response = delete(null))
-        {
-            written(null, response);
-        }
-    }
-
-    /**
-     * Deletes a named graph. Fails unless the store answers with success.
-     *
-     * @param uri graph URI
-     * @throws NotFoundException if the store answers <code>404 Not Found</code>
-     * @throws UpstreamResponseException if the store answers with anything else but success
-     */
-    @Override
-    public void deleteModel(String uri)
-    {
-        try (Response response = delete(URI.create(uri)))
-        {
-            // some endpoints might include response body which will not cause NotFoundException in Jersey
-            if (response.getStatus() == Response.Status.NOT_FOUND.getStatusCode()) throw new NotFoundException();
-            written(URI.create(uri), response);
-        }
-    }
-
-    /**
-     * Checks the store's answer to a write. Anything but success means the write may not have been stored: a
-     * <code>5xx</code> from the store, or from a proxy in front of it that could not pass the request on. The caller
-     * closes the response.
-     *
-     * @param graph graph URI, or <code>null</code> for the default graph
-     * @param response the store's response
-     * @throws UpstreamResponseException if the response is not successful; the request it fails answers
-     * <code>502 Bad Gateway</code>
-     */
-    protected void written(URI graph, Response response)
-    {
-        if (response.getStatusInfo().getFamily() == Response.Status.Family.SUCCESSFUL) return;
-
-        URI uri = getEndpoint() != null ? getEndpoint() : graph;
-        if (log.isErrorEnabled()) log.error("Graph Store write of graph <{}> failed with status {}", graph, response.getStatus());
-        throw new UpstreamResponseException(uri, response.getStatusInfo(), response.getMediaType());
     }
 
     /**

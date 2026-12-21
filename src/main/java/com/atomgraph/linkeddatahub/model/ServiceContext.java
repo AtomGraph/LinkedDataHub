@@ -209,8 +209,7 @@ public class ServiceContext
      */
     public GraphStoreClient getGraphStoreClient(URI endpoint)
     {
-        // the platform's client, which fails a write the store did not answer with success
-        GraphStoreClient graphStoreClient = com.atomgraph.linkeddatahub.client.GraphStoreClient.create(getClient(), getMediaTypes(), endpoint);
+        GraphStoreClient graphStoreClient = GraphStoreClient.create(getClient(), getMediaTypes(), endpoint);
 
         // the read path for every document: a graph larger than the limit is this deployment's own data
         graphStoreClient.register(new UnlimitedContentLengthFilter());
