@@ -479,7 +479,7 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
     public Response post(Model model)
     {
         checkDirectIdentification(getUriInfo());
-        return post(model, () -> {});
+        return post(model, () -> {}, () -> {});
     }
 
     /**
@@ -488,9 +488,11 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
      *
      * @param model RDF model to add to the graph
      * @param beforeWrite step to run before the graph is written, such as moving uploaded files into place
+     * @param writeFailed step to run, still inside the lock, when the store does not store the graph after
+     * <code>beforeWrite</code> has run, such as taking the uploaded files back
      * @return HTTP response with updated entity tag
      */
-    protected Response post(Model model, Runnable beforeWrite)
+    protected Response post(Model model, Runnable beforeWrite, Runnable writeFailed)
     {
         checkSnapshotReadOnly();
 
@@ -505,7 +507,7 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
 
         return writeLocked(() ->
         {
-            final Model existingModel = getSystem().getServiceContext(getService()).getGraphStoreClient().getModel(getURI().toString());
+            final Model existingModel = getUncachedGraphStoreClient().getModel(getURI().toString());
 
             Response.ResponseBuilder rb = evaluatePreconditions(existingModel, getHttpHeaders());
             if (rb != null) return rb.build(); // preconditions not met
@@ -540,8 +542,7 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
             // is the whole document, so that is what is held to the constraints
             validateConstraints(updatedModel);
 
-            beforeWrite.run();
-            getSystem().getServiceContext(getService()).getGraphStoreClient().putModel(getURI().toString(), updatedModel); // replace entire graph to avoid accumulating dct:modified
+            writeGraph(updatedModel, beforeWrite, writeFailed); // replace entire graph to avoid accumulating dct:modified
             updateClassStatistics(countsBefore, updatedModel);
 
             submitImports(imports.stream().map(_import -> _import.inModel(updatedModel)).toList());
@@ -567,7 +568,7 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
     public Response put(Model model)
     {
         checkDirectIdentification(getUriInfo());
-        return put(model, () -> {});
+        return put(model, () -> {}, () -> {});
     }
 
     /**
@@ -576,9 +577,11 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
      *
      * @param model RDF model to create or update
      * @param beforeWrite step to run before the graph is written, such as moving uploaded files into place
+     * @param writeFailed step to run, still inside the lock, when the store does not store the graph after
+     * <code>beforeWrite</code> has run, such as taking the uploaded files back
      * @return HTTP response with 201 Created for new graphs or 204 No Content for updates, neither with a validator
      */
-    protected Response put(Model model, Runnable beforeWrite)
+    protected Response put(Model model, Runnable beforeWrite, Runnable writeFailed)
     {
         checkSnapshotReadOnly();
 
@@ -623,8 +626,8 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
             Model existingModel = null;
             try
             {
-                existingModel = getSystem().getServiceContext(getService()).getGraphStoreClient().getModel(getURI().toString());
-            
+                existingModel = getUncachedGraphStoreClient().getModel(getURI().toString());
+
                 Response.ResponseBuilder rb = evaluatePreconditions(existingModel, getHttpHeaders());
                 if (rb != null) return rb.build(); // preconditions not met
             }
@@ -680,8 +683,7 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
                         addProperty(ACL.owner, getAgentContext().get().getAgent());
 
                 if (log.isDebugEnabled()) log.debug("PUT Model into new named graph with URI: {}", getURI());
-                beforeWrite.run();
-                getSystem().getServiceContext(getService()).getGraphStoreClient().putModel(getURI().toString(), model); // TO-DO: catch exceptions
+                writeGraph(model, beforeWrite, writeFailed);
                 updateClassStatistics(Map.of(), model);
 
                 submitImports(getChangedImports(model, null));
@@ -712,8 +714,7 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
                     addLiteral(DCTerms.modified, ResourceFactory.createTypedLiteral(GregorianCalendar.getInstance()));
 
                 if (log.isDebugEnabled()) log.debug("PUT Model into existing named graph with URI: {}", getURI());
-                beforeWrite.run();
-                getSystem().getServiceContext(getService()).getGraphStoreClient().putModel(getURI().toString(), model); // TO-DO: catch exceptions
+                writeGraph(model, beforeWrite, writeFailed);
                 updateClassStatistics(ClassStatistics.count(existingModel), model);
 
                 // a PUT replaces the whole document, so it carries its imports every time; re-running one whose title
@@ -758,7 +759,7 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
         return writeLocked(() ->
         {
             final Dataset dataset;
-            final Model existingModel = getSystem().getServiceContext(getService()).getGraphStoreClient().getModel(getURI().toString());
+            final Model existingModel = getUncachedGraphStoreClient().getModel(getURI().toString());
             if (existingModel == null) throw new NotFoundException("Named graph with URI <" + getURI() + "> not found");
 
             Response.ResponseBuilder rb = evaluatePreconditions(existingModel, getHttpHeaders());
@@ -910,9 +911,10 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
 
             List<StagedFile> stagedFiles = stageFiles(model, getFileNameBodyPartMap(multiPart));
             if (log.isDebugEnabled()) log.debug("# of files uploaded: {} ", stagedFiles.size());
+            List<CommittedFile> committedFiles = new ArrayList<>();
             try
             {
-                return post(model, () -> commitFiles(stagedFiles, getURI()));
+                return post(model, () -> committedFiles.addAll(commitFiles(stagedFiles, getURI())), () -> uncommitFiles(committedFiles, getURI()));
             }
             finally
             {
@@ -959,12 +961,13 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
 
             List<StagedFile> stagedFiles = stageFiles(model, getFileNameBodyPartMap(multiPart));
             if (log.isDebugEnabled()) log.debug("# of files uploaded: {} ", stagedFiles.size());
+            List<CommittedFile> committedFiles = new ArrayList<>();
             try
             {
                 // the same PUT as an RDF body gets - the document's type and container, its created/creator/owner
                 // metadata, the If-Match precondition and the constraints of a class assigned here - rather than the
                 // raw graph write, which skipped all of it for the document form
-                return put(model, () -> commitFiles(stagedFiles, getURI()));
+                return put(model, () -> committedFiles.addAll(commitFiles(stagedFiles, getURI())), () -> uncommitFiles(committedFiles, getURI()));
             }
             finally
             {
@@ -1003,8 +1006,8 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
             Model existingModel;
             try
             {
-                existingModel = getSystem().getServiceContext(getService()).getGraphStoreClient().getModel(getURI().toString());
-            
+                existingModel = getUncachedGraphStoreClient().getModel(getURI().toString());
+
                 Response.ResponseBuilder rb = evaluatePreconditions(existingModel, getHttpHeaders());
                 if (rb != null) return rb.build(); // preconditions not met
             }
@@ -1229,7 +1232,7 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
 
         try
         {
-            return getSystem().getServiceContext(getService()).getGraphStoreClient().getModel(documentURI.toString()) != null;
+            return getUncachedGraphStoreClient().getModel(documentURI.toString()) != null;
         }
         catch (NotFoundException ex)
         {
@@ -1473,35 +1476,166 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
     }
 
     /**
+     * A staged file committed by {@link #commitFiles(List, URI)}, with what the commit did, so that it can be taken
+     * back by {@link #uncommitFiles(List, URI)}.
+     *
+     * @param file the staged file
+     * @param created true if the commit moved the bytes into place, false if they were there already
+     * @param recorded what the commit recorded beside the bytes
+     */
+    public record CommittedFile(StagedFile file, boolean created, UploadRecords.Recorded recorded) { }
+
+    /**
      * Moves staged files to their content-addressed names. A name that is already taken holds the same bytes,
      * possibly another document's, so it is left as it is. Each file is then recorded beside its bytes: the media type
      * it was uploaded with, unless an earlier upload of the same bytes recorded one, and the document it was uploaded
-     * into, which is who may read it ({@link UploadRecords}).
-     * 
+     * into, which is who may read it ({@link UploadRecords}). Each file is committed holding its upload's lock
+     * ({@link UploadRecords#getLock(Path, String)}). When one cannot be committed, those committed before it are
+     * taken back.
+     *
      * @param stagedFiles staged files
      * @param document document the files are uploaded into
+     * @return the committed files, to be taken back with {@link #uncommitFiles(List, URI)} if the graph is not stored
      */
-    public void commitFiles(List<StagedFile> stagedFiles, URI document)
+    public List<CommittedFile> commitFiles(List<StagedFile> stagedFiles, URI document)
     {
         if (stagedFiles == null) throw new IllegalArgumentException("List<StagedFile> cannot be null");
         if (document == null) throw new IllegalArgumentException("Document URI cannot be null");
 
+        List<CommittedFile> committedFiles = new ArrayList<>();
         for (StagedFile stagedFile : stagedFiles)
         {
             try
             {
-                if (Files.exists(stagedFile.target())) Files.delete(stagedFile.temp());
-                // a rename: a reader of the content-addressed file sees all of it or none of it
-                else Files.move(stagedFile.temp(), stagedFile.target(), StandardCopyOption.ATOMIC_MOVE);
-
-                UploadRecords.record(stagedFile.target().getParent(), stagedFile.target().getFileName().toString(), stagedFile.mediaType(), document);
+                committedFiles.add(commitFile(stagedFile, document));
             }
             catch (IOException ex)
             {
-                if (log.isErrorEnabled()) log.error("Could not move staged file {} to {}", stagedFile.temp(), stagedFile.target(), ex);
+                if (log.isErrorEnabled()) log.error("Could not commit staged file {} to {}", stagedFile.temp(), stagedFile.target(), ex);
+                uncommitFiles(committedFiles, document);
                 throw new InternalServerErrorException(ex);
             }
         }
+
+        return committedFiles;
+    }
+
+    /**
+     * Moves one staged file to its content-addressed name, unless the name is taken already, and records it beside
+     * its bytes, holding its upload's lock. When the file cannot be recorded, bytes this call moved into place that no
+     * document is recorded for are deleted again.
+     *
+     * @param stagedFile staged file
+     * @param document document the file is uploaded into
+     * @return the committed file
+     * @throws IOException if the file cannot be moved or recorded
+     */
+    protected CommittedFile commitFile(StagedFile stagedFile, URI document) throws IOException
+    {
+        Path uploadFolder = stagedFile.target().getParent();
+        String sha1 = stagedFile.target().getFileName().toString();
+        Lock lock = UploadRecords.getLock(uploadFolder, sha1);
+        lock.lock();
+        try
+        {
+            boolean created = false;
+            try
+            {
+                if (Files.exists(stagedFile.target())) Files.delete(stagedFile.temp());
+                else
+                {
+                    // a rename: a reader of the content-addressed file sees all of it or none of it
+                    Files.move(stagedFile.temp(), stagedFile.target(), StandardCopyOption.ATOMIC_MOVE);
+                    created = true;
+                }
+
+                return new CommittedFile(stagedFile, created, UploadRecords.record(uploadFolder, sha1, stagedFile.mediaType(), document));
+            }
+            catch (IOException ex)
+            {
+                // bytes this request moved into place that no document is recorded for would be served to no one
+                if (created && UploadRecords.getDocuments(uploadFolder, sha1).isEmpty()) deleteQuietly(stagedFile.target());
+                throw ex;
+            }
+        }
+        finally
+        {
+            lock.unlock(); // one upload's lock at a time: released before the others are taken to take them back
+        }
+    }
+
+    /**
+     * Takes back the commit of files whose graph the store did not store, so that the upload folder is left as it was
+     * before the request: the document each file was recorded for and the media type, if the commit recorded them
+     * ({@link UploadRecords#unrecord(Path, String, URI, UploadRecords.Recorded)}), and the bytes, if the commit moved
+     * them into place and no document is recorded for them any more. Bytes another document's write has recorded in
+     * the meantime stay: both hold the upload's lock. A file that cannot be taken back is logged, as the write has
+     * failed already.
+     *
+     * @param committedFiles files committed by {@link #commitFiles(List, URI)}
+     * @param document document the files were uploaded into
+     */
+    public void uncommitFiles(List<CommittedFile> committedFiles, URI document)
+    {
+        if (committedFiles == null) throw new IllegalArgumentException("List<CommittedFile> cannot be null");
+        if (document == null) throw new IllegalArgumentException("Document URI cannot be null");
+
+        for (CommittedFile committedFile : committedFiles.reversed())
+        {
+            Path target = committedFile.file().target();
+            Path uploadFolder = target.getParent();
+            String sha1 = target.getFileName().toString();
+            Lock lock = UploadRecords.getLock(uploadFolder, sha1);
+            lock.lock();
+            try
+            {
+                List<URI> remaining = UploadRecords.unrecord(uploadFolder, sha1, document, committedFile.recorded());
+                if (committedFile.created() && remaining.isEmpty()) Files.deleteIfExists(target);
+            }
+            catch (IOException ex)
+            {
+                if (log.isErrorEnabled()) log.error("Could not take back the commit of file {}", target, ex);
+            }
+            finally
+            {
+                lock.unlock();
+            }
+        }
+    }
+
+    /**
+     * Writes the document's graph to the store, replacing it: runs <code>beforeWrite</code> and then the write, and
+     * when the store does not store the graph, runs <code>writeFailed</code> before failing.
+     *
+     * @param model the document's graph
+     * @param beforeWrite step to run before the graph is written
+     * @param writeFailed step to run when the store does not store the graph
+     * @throws com.atomgraph.core.exception.UpstreamResponseException if the store answers with anything but success
+     */
+    protected void writeGraph(Model model, Runnable beforeWrite, Runnable writeFailed)
+    {
+        beforeWrite.run();
+        try
+        {
+            getSystem().getServiceContext(getService()).getGraphStoreClient().putModel(getURI().toString(), model);
+        }
+        catch (RuntimeException ex)
+        {
+            writeFailed.run();
+            throw ex;
+        }
+    }
+
+    /**
+     * Returns the Graph Store client that a write reads the document's current graph with, under the document's lock:
+     * past the backend proxy, whose cached copy could be older than the last write.
+     *
+     * @return GSP client
+     * @see com.atomgraph.linkeddatahub.model.ServiceContext#getUncachedGraphStoreClient()
+     */
+    protected com.atomgraph.core.client.GraphStoreClient getUncachedGraphStoreClient()
+    {
+        return getSystem().getServiceContext(getService()).getUncachedGraphStoreClient();
     }
 
     /**

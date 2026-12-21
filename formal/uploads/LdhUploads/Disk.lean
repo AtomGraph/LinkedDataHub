@@ -5,8 +5,10 @@ A file is staged per request: written under a temporary name and digested, its r
 content-addressed URI (`stageFiles`, DocumentHierarchyGraphStoreImpl). The staged files are committed only on the path
 where the write goes ahead, as the step `post()` and `put()` run just before writing the graph, after every check
 (`beforeWrite`); a write that is refused, or fails, discards them. Committing moves a file to the name of its
-digest, unless that name is taken, in which case the bytes there stay (`commitFiles`). Nothing deletes a committed
-file: deleting a document leaves the files it described.
+digest, unless that name is taken, in which case the bytes there stay (`commitFiles`). A write whose graph the store
+does not store takes its commit back (`uncommitFiles`): the bytes it moved into place, unless a document is recorded
+for them by then, and what it recorded, which is the disk `.error` leaves. Nothing else deletes a committed file:
+deleting a document leaves the files it described.
 
 The disk is a map from a digest to bytes. `respondU` is the graph store's answer (`LdhHttp.answerB`) with the files of
 the request committed when it goes ahead.

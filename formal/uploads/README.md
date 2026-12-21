@@ -46,8 +46,10 @@ body staged some files commits them only when the graph store's answer (`LdhHttp
 (`respondU`): `post()` and `put()` run the commit just before writing the graph, after every check, and a refused or
 failed write discards what was staged. Committing a file stores it under its digest unless something is stored
 there already (`commitOne`), and records beside it (`Records`, `recordOne`) the media type it was uploaded with,
-unless one is recorded, and the document the request wrote, the one it was uploaded into. Nothing else touches the
-disk or the records.
+unless one is recorded, and the document the request wrote, the one it was uploaded into. When the store then does not
+store the graph, the request takes back what its commit did (`uncommitFiles`): the records it added, and the bytes it
+moved into place unless a document is still recorded for them, so the disk and the records are as `.error` leaves
+them. Nothing else touches the disk or the records.
 
 **The description** of an upload is `DESCRIBE` of its URI, which Jena answers from every graph (`describe`). An upload's
 URI is under `uploads/`, where no document is, so it has no graph of its own. The authorization decision's document
@@ -67,8 +69,9 @@ the model.
 
 | Model | Code |
 |-------|------|
-| `commitOne`, `commit`, `respondU` | `DocumentHierarchyGraphStoreImpl`: `stageFiles`, `commitFiles`, `discardFiles`, and the `beforeWrite` step of `post()` and `put()` |
-| `Records`, `recordOne`, `record`, `respondR` | `UploadRecords.record`, as `commitFiles` calls it with the request's document |
+| `commitOne`, `commit`, `respondU` | `DocumentHierarchyGraphStoreImpl`: `stageFiles`, `commitFiles`, `commitFile`, `discardFiles`, and the `beforeWrite` step of `post()` and `put()` |
+| `respondU` on `.error`, for a write the store does not store | `DocumentHierarchyGraphStoreImpl.uncommitFiles`, the `writeFailed` step of `post()` and `put()` (`writeGraph`) |
+| `Records`, `recordOne`, `record`, `respondR` | `UploadRecords.record`, as `commitFile` calls it with the request's document; `UploadRecords.unrecord`, as `uncommitFiles` calls it |
 | `describe` | web.xml `fileQuery` (`DESCRIBE $this`), as `Item.describe()` runs it |
 | `uploadContext` | web.xml `documentContextQuery`: the `acl:accessTo` branch and the `nfo:FileDataObject` one |
 | `uploadReadable` | `Authorizer.authorize`, as `AuthorizationFilter` calls it, then `authorizeUpload` for a read that the upload's own context does not grant |
@@ -153,12 +156,14 @@ workflow diffs that copy against the model's output.
 ## Not modelled
 
 - The store's failures: the model's store always answers. When it answers the authorization filter's or the graph
-  store's lookups with an error instead, the request answers `502`, or `504` on a read timeout.
+  store's lookups with an error instead, the request answers `502`, or `504` on a read timeout. When it answers the
+  write of the graph with an error, the request answers `502` too, and takes back the commit of its files first
+  (`uncommitFiles`), so it leaves the disk and the records as `respondU` does on `.error`. Taking back holds each
+  upload's lock (`UploadRecords.getLock`), as committing does, so bytes another document's write recorded in between
+  stay: `disk_never_shrinks` holds of the request as a whole.
 - The bytes' media type as a browser would sniff it, and `Content-Disposition`.
 - Staging itself: the multipart parsing, the request size limit, and the renaming of the file's resource to its
   digest's URI, which `stageFiles` does before the write is checked.
-- A write that fails after its files are committed, which leaves files no graph describes; the disk only grows, so
-  they stay until removed by hand.
 - `HEAD`, which answers as the 200 a GET without `Range` would, and the front servers' caching.
 - The authorization decision itself, which `formal/acl` models over documents; `uploadReadable` takes its answer for
   the upload's own context and for each recorded document as given.

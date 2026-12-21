@@ -256,6 +256,8 @@ The ID token path is not replayed. It needs a provider's signed tokens.
 
 - **The store's failures:** the model's store always answers. When it answers the authentication filters' queries
   with an error instead, the request is refused with `502`, or `504` on a read timeout, before any agent is found.
+  A write that `GraphStoreClient` sends the store and the store answers with an error fails with `502` likewise
+  (`putModel`, `add`, `deleteModel`); that changes what the request answers, not what it delegates.
 - **What the token checks check:** the JWT's algorithm, signature, issuer, audience and dates. They are auth0's and
   the provider's, behind `Provider.signed` and `Provider.verified`.
 - **How the token reaches the cookie, and how it leaves:** the callback hands the browser a one-time code, which the
