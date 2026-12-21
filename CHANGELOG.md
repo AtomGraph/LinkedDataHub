@@ -13,6 +13,10 @@
 ### Changed
 - The views attached to a resource are sorted by title in the reader's language, those without a title last, and keep that order however late one loads
 
+### Fixed
+- Google and ORCID login: `varnish-frontend` passed the `LinkedDataHub.nonce` cookie on to the platform no more, so every login was refused with "OAuth 'LinkedDataHub.nonce' cookie not set". A deployment with its own compose file adds `LinkedDataHub\.nonce` to the cookies its Varnish keeps, as `docker-compose.yml` does
+- The HTTP tests offer both logins with placeholder clients and run a login's authorize and callback requests through nginx and Varnish (`tests/http/oauth/callback-cookies-through-varnish.sh`); the OAuth tests no longer skip for want of a client
+
 ## [6.8.0] - 2026-12-20
 ### Migration
 - Add `WEBALGEBRA_CALLER_SECRET` to `.env` (`make secrets` does it); a deployment with its own compose file also gives `web-algebra` the `webalgebra_caller_secret` secret and nginx's `/webalgebra` location `proxy_set_header Caller-Secret`, as `docker-compose.yml` does

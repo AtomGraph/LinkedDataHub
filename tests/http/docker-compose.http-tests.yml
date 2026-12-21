@@ -20,6 +20,14 @@ services:
       # the second instance's endpoint is trusted with what this one's agents may read (federation/SERVICE-cross-instance-delegated.sh);
       # its admin endpoint is not (sparql-protocol/query/GET-sparql-service-untrusted.sh)
       - SERVICE_TRUSTED_ENDPOINTS=https://remote.localhost:4443/sparql
+      # the OAuth logins are offered with placeholder clients (config/oauth), so tests/http/oauth runs a login's requests through
+      # Varnish; the ORCID issuer is a name that does not resolve, so its token request fails at once without the network
+      - ORCID_ISSUER=https://orcid.invalid
+    secrets:
+      - google_client_id
+      - google_client_secret
+      - orcid_client_id
+      - orcid_client_secret
     volumes:
       - ./tests/http/config/dataspaces.trig:/var/linkeddatahub/datasets/dataspaces.trig:ro
       - ./tests/http/config/system.trig:/var/linkeddatahub/datasets/system.trig:ro
@@ -167,3 +175,12 @@ configs:
               proxy_pass http://linkeddatahub-remote:7070;
           }
       }
+secrets:
+  google_client_id:
+    file: ./tests/http/config/oauth/google_client_id.txt
+  google_client_secret:
+    file: ./tests/http/config/oauth/google_client_secret.txt
+  orcid_client_id:
+    file: ./tests/http/config/oauth/orcid_client_id.txt
+  orcid_client_secret:
+    file: ./tests/http/config/oauth/orcid_client_secret.txt
