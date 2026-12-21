@@ -16,14 +16,14 @@
 // that pairs them (the container listings, the tables) would show two rows where this
 // shows one, which is why the link matters and why the DOM cannot be the whole assertion.
 //
-// Driven against the taxonomy, which is where the platform ships a view whose property has
-// a URI range AND a container with results to determine it from. The behaviour under test
+// Driven against the taxonomy, which has a view whose query links its results to the concept
+// the page is about, and a container and a class for its results to determine. The behaviour under test
 // is the platform's, not the package's.
 import { test, expect } from '../../../../lib/console.mjs';
 import { goto } from '../../../../lib/settle.mjs';
 import { ldh } from '../../../../lib/fixtures.mjs';
 import { concept, conceptPage, document, removeTriple, scheme } from '../../../../lib/taxonomy.mjs';
-import { IN_SCHEME, NARROWER, PREF_LABEL, createButton, rowFor, rowLabel, rows, viewBlock } from '../../../../lib/view.mjs';
+import { IN_SCHEME, NARROWER_VIEW, PREF_LABEL, createButton, rowFor, rowLabel, rows, viewBlock } from '../../../../lib/view.mjs';
 import { fillResource, fillText, save } from '../../../../lib/form.mjs';
 import { constructorModal } from '../../../../lib/modal.mjs';
 
@@ -46,7 +46,7 @@ test.describe('creating from a view block', { tag: '@owner' }, () => {
         const label = 'Created from a view';
         await goto(page, conceptPage('cold-drinks'));
 
-        const narrower = viewBlock(page, NARROWER);
+        const narrower = viewBlock(page, NARROWER_VIEW);
         const create = createButton(narrower);
         // The button is three chained fetches behind the block: results, then the container
         // a new solution would go in, then the access the agent has there.

@@ -104,18 +104,13 @@
     rdfs:label "Series variable name" ;
     rdfs:isDefinedBy : .
 
-:view a owl:ObjectProperty ;
-    rdfs:domain rdf:Property ;
-    rdfs:range :View ;
-    rdfs:label "Property view" ;
-    rdfs:comment "Attaches a view to a property for forward relationships ($about property ?value)" ;
-    rdfs:isDefinedBy : .
-
-:inverseView a owl:ObjectProperty ;
-    rdfs:domain rdf:Property ;
-    rdfs:range :View ;
-    rdfs:label "Inverse property view" ;
-    rdfs:comment "Attaches a view to a property for inverse relationships (?value property $about)" ;
+:appliesTo a owl:ObjectProperty ;
+    rdfs:domain [ a owl:Class ;
+        owl:unionOf ( :View :Chart )
+    ] ;
+    rdfs:range rdfs:Class ;
+    rdfs:label "Applies to" ;
+    rdfs:comment "Attaches a view or a chart to a class: it is shown for every instance of the class or of a subclass, with $about in its query standing for the instance" ;
     rdfs:isDefinedBy : .
 
 :showWhenEmpty a owl:DatatypeProperty ;
