@@ -283,7 +283,11 @@ The TimeGate is replayed twice:
   Memento link out of a document's response, which the model does not describe either.
 - **The store's failures:** the model's store always answers. When it answers with an error instead, the child lookup
   (`childQuery`), like the platform's other reads, answers `502`, or `504` on a read timeout, and the request changes
-  nothing.
+  nothing. A write of the graph the store answers with an error fails with `502` as well, as if refused: the store
+  did not take the write, and a multipart write takes back the files it committed. When the answer is lost, or a proxy
+  gives one in the store's place, the write fails too, but the store may have taken it, so the files stay. The reads a write makes of the
+  document under its lock go to the store past the backend proxy (`ServiceContext.getUncachedGraphStoreClient`), so
+  the graph the model's `Write` starts from is the store's, not a cached copy.
 - **Which dataspaces are versioned:** the model takes a document's dataspace as versioned or not. Which ones are, and
   with which repository, `GraphVersioningService` reads from the dataspace descriptions as they are when asked
   (`lds:versioningRepository`), building a repository again only when its description changes.
