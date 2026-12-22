@@ -738,10 +738,11 @@ configs:
           }
 
           if (req.http.Cookie) {
-              # explicitly allow only cookies required by LDH server-side
+              # explicitly allow only cookies required by LDH server-side: the OAuth login's state and nonce (the callback
+              # refuses a login without either, tests/http/oauth/callback-cookies-through-varnish.sh) and the session's ID token
               set req.http.Cookie = ";" + req.http.Cookie;
               set req.http.Cookie = regsuball(req.http.Cookie, "; +", ";");
-              set req.http.Cookie = regsuball(req.http.Cookie, ";(LinkedDataHub\.state|LinkedDataHub\.id_token)=", "; \1=");
+              set req.http.Cookie = regsuball(req.http.Cookie, ";(LinkedDataHub\.state|LinkedDataHub\.nonce|LinkedDataHub\.id_token)=", "; \1=");
               set req.http.Cookie = regsuball(req.http.Cookie, ";[^ ][^;]*", "");
               set req.http.Cookie = regsuball(req.http.Cookie, "^[; ]+|[; ]+$", "");
 
