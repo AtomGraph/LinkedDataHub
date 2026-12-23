@@ -1,24 +1,10 @@
-## [Unreleased]
+## [6.8.0] - 2026-12-23
 ### Migration
 - **BREAKING**: `ldh:view` and `ldh:inverseView` are gone, and a view attached with them no longer shows. Remove the triple from the property and name the classes on the view with `ldh:appliesTo`: those the property's `rdfs:domain` gave an `ldh:view`, and its `rdfs:range` an `ldh:inverseView`. A domain or range declared only to place a view can go too
-  - Forward: `schema:orderedItem rdfs:domain schema:Order ; ldh:view :OrderItems` becomes `:OrderItems ldh:appliesTo schema:Order`, with the query `SELECT DISTINCT ?item { GRAPH ?g { $about schema:orderedItem ?item } GRAPH ?h { ?item a schema:OrderItem } }`
-  - Inverse: `schema:customer rdfs:range schema:Person ; ldh:inverseView :OrdersFromCustomer` becomes `:OrdersFromCustomer ldh:appliesTo schema:Person`, with the query `SELECT DISTINCT ?order { GRAPH ?g { ?order a schema:Order ; schema:customer $about } }`
+  - Forward: `schema:orderedItem rdfs:domain schema:Order ; ldh:view :OrderLineItems` becomes `:OrderLineItems ldh:appliesTo schema:Order`, with the query `SELECT DISTINCT ?item { GRAPH ?g { $about schema:orderedItem ?item } GRAPH ?h { ?item a schema:OrderItem } }`
+  - Inverse: `schema:customer rdfs:range :Customer ; ldh:inverseView :OrdersFromCustomer` becomes `:OrdersFromCustomer ldh:appliesTo :Customer`, with the query `SELECT DISTINCT ?order { GRAPH ?g { ?order a schema:Order ; schema:customer $about } }`
 - The Create button of an attached view follows its query, not the property. A view keeps it when the query joins its first variable to `$about` with one constant property and says the class (`?order a schema:Order`); without the class, the results have to share exactly one, and an empty view has no button
 - An application's stored copy of a package ontology keeps the old attachments: once the package is published with `ldh:appliesTo`, delete the copy under `admin/ontologies/`, which the next request makes anew, or edit it
-
-### Added
-- `ldh:appliesTo` attaches a view or a chart to a class: it shows on the page of every instance of the class and of its subclasses, whether or not the ontology declares the class
-- The admin app shows an ontology's classes on the ontology's page; the view was attached so that no page got it
-
-### Changed
-- The views attached to a resource are sorted by title in the reader's language, those without a title last, and keep that order however late one loads
-
-### Fixed
-- Google and ORCID login: `varnish-frontend` passed the `LinkedDataHub.nonce` cookie on to the platform no more, so every login was refused with "OAuth 'LinkedDataHub.nonce' cookie not set". A deployment with its own compose file adds `LinkedDataHub\.nonce` to the cookies its Varnish keeps, as `docker-compose.yml` does
-- The HTTP tests offer both logins with placeholder clients and run a login's authorize and callback requests through nginx and Varnish (`tests/http/oauth/callback-cookies-through-varnish.sh`); the OAuth tests no longer skip for want of a client
-
-## [6.8.0] - 2026-12-20
-### Migration
 - Add `WEBALGEBRA_CALLER_SECRET` to `.env` (`make secrets` does it); a deployment with its own compose file also gives `web-algebra` the `webalgebra_caller_secret` secret and nginx's `/webalgebra` location `proxy_set_header Caller-Secret`, as `docker-compose.yml` does
 - `make secrets` creates empty `secrets/anthropic_api_key.txt` and `secrets/openai_api_key.txt`, which the `web-algebra` service now requires; without `make`, `touch` them before starting the `assistant` profile
 - A deployment with its own compose file mounts `./statistics` into `linkeddatahub` (`/var/www/linkeddatahub/statistics`) and `class-stats` (`/statistics`), and `config/fuseki/config.ttl` into `class-stats` (`/fuseki/config.ttl`)
@@ -28,6 +14,7 @@
 - Scripts can no longer read the ID token: the `LinkedDataHub.id_token` cookie is `HttpOnly` and the `#id_token=` fragment is gone
 - `SERVICE` endpoints of other deployments that should be queried with the asker's access are listed in `SERVICE_TRUSTED_ENDPOINTS` on the `linkeddatahub` service
 - A deployment with its own compose file adds `LDH_DELEGATION_PROXY_SECRET` to the `fuseki` service, and copies the Varnish ban changes from `docker-compose.yml`
+- A deployment with its own compose file adds `LinkedDataHub\.nonce` to the cookies its `varnish-frontend` keeps, as `docker-compose.yml` does
 - Chat turns stored before the upgrade keep their `ldh:execution` and `ldh:answer`; to remove them run `PREFIX ldh: <https://w3id.org/atomgraph/linkeddatahub#> DELETE { GRAPH ?g { ?turn ?p ?o } } WHERE { GRAPH ?g { ?turn a ldh:ChatTurn ; ?p ?o FILTER (?p IN (ldh:execution, ldh:answer)) } }` on each end-user store
 
 ### Security
@@ -49,6 +36,8 @@
 - `formal/http/`: the Graph Store Protocol store with the platform as layers over it, conditional reads, the SPARQL endpoint, blank nodes and form submissions
 - `formal/principles/` joins the model to the mechanized appendix of *First Principles of the Web*
 - `formal/dataspaces/` proves that a mount sends no credentials, follows no redirect and sets no cookie, and that each platform path owns its subtree
+- `ldh:appliesTo` attaches a view or a chart to a class: it shows on the page of every instance of the class and of its subclasses, whether or not the ontology declares the class
+- The admin app shows an ontology's classes on the ontology's page; the view was attached so that no page got it
 
 ### Changed
 - The assistant's model key is read from `secrets/anthropic_api_key.txt` or `secrets/openai_api_key.txt`, with `ANTHROPIC_MODEL` (`claude-haiku-5-5` by default) and `OPENAI_MODEL`
@@ -59,6 +48,7 @@
 - The seeded namespace ontology drops `owl:versionInfo "1.0-SNAPSHOT"`
 - Base image update: `atomgraph/letsencrypt-tomcat:10.1.63`
 - The entrypoint drops the `UDecoder.ALLOW_ENCODED_SLASH` property, which Tomcat 10 ignores; an encoded slash (`%2F`) in a path is still refused with `400`
+- The views attached to a resource are sorted by title in the reader's language, those without a title last, and keep that order however late one loads
 
 ### Fixed
 - Proxied documents of another dataspace load their views: the lookup is a `POST`, because its `GET` request line exceeded Tomcat's 8 KB limit
@@ -76,6 +66,7 @@
 - A request to an unknown host gets the platform's styled `404` page
 - A write the triplestore answers with an error yields a `502`, where it yielded a success (Core 5.1.3 via Web-Client 6.1.4), and an upload takes back the files it committed, unless the triplestore may have stored the graph that describes them (no answer, or a proxy's `502`, `503` or `504`)
 - A write reads the document's current graph from the triplestore, past the backend proxy, whose cached copy could be older than the last write
+- The HTTP tests offer both logins with placeholder clients and run a login's authorize and callback requests through nginx and Varnish (`tests/http/oauth/callback-cookies-through-varnish.sh`); the OAuth tests no longer skip for want of a client
 
 ## [6.7.1] - 2026-12-07
 ### Fixed
