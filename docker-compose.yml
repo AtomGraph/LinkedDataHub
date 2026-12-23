@@ -5,8 +5,16 @@ secrets:
     file: ./secrets/secretary_cert_password.txt
   client_truststore_password:
     file: ./secrets/client_truststore_password.txt
-  # openai_api_key:
-  #   file: ./secrets/openai_api_key.txt
+  # the value nginx sends the Web-Algebra server in Caller-Secret; it lives in .env because nginx's config below takes it
+  # too, and reaches the server as a file rather than in its environment
+  webalgebra_caller_secret:
+    environment: WEBALGEBRA_CALLER_SECRET
+  # the assistant's model keys (see web-algebra below): created empty by `make secrets`, so the assistant profile starts
+  # without them; write a key to one of the two files for the assistant to write plans
+  anthropic_api_key:
+    file: ./secrets/anthropic_api_key.txt
+  openai_api_key:
+    file: ./secrets/openai_api_key.txt
   # google_client_id:
   #   file: ./secrets/google/client_id.txt
   # google_client_secret:
@@ -74,6 +82,12 @@ services:
       # module) to make on their behalf where the target asks for a client certificate. Off with a stock Fuseki, which
       # would send the marker on as it is
       - SERVICE_DELEGATION=${SERVICE_DELEGATION:-true}
+      # how long after its login an OAuth session is in force, in seconds (a week when not set): from then on its ID token
+      # authenticates nothing and is not refreshed
+      - OIDC_SESSION_MAX_AGE=${OIDC_SESSION_MAX_AGE:-}
+      # the SPARQL endpoints, beside this deployment's own dataspaces and mounts, trusted with what its agents may read,
+      # separated by commas: a query naming any other SERVICE target is answered as an anonymous agent's
+      - SERVICE_TRUSTED_ENDPOINTS=${SERVICE_TRUSTED_ENDPOINTS:-}
       - ENABLE_SITEMAP=${ENABLE_SITEMAP:-} # opt-in: /sitemap.xml queries every public document of the dataspace
       - COMPOSE_PROFILES=${COMPOSE_PROFILES:-} # the "assistant" profile also makes the UI offer the assistant (entrypoint.sh)
       - EGRESS_PROXY=${EGRESS_PROXY:-egress:3128} # the platform's own SPARQL SERVICE (PATCH, imports) goes through egress too
@@ -118,6 +132,7 @@ services:
       - ./sef:/var/www/linkeddatahub/sef
       - ./packages:/var/www/linkeddatahub/packages
       - ./settings:/var/www/linkeddatahub/settings
+      - ./statistics:/var/www/linkeddatahub/statistics
       - ./config/dev.log4j.properties:/usr/local/tomcat/webapps/ROOT/WEB-INF/classes/log4j.properties:ro
       - ./config/dataspaces.trig:/var/linkeddatahub/datasets/dataspaces.trig
       - ./config/system.trig:/var/linkeddatahub/datasets/system.trig
@@ -159,6 +174,9 @@ services:
       - LDH_DELEGATION_HOST=${HOST}
       - LDH_DELEGATION_PROXY_HOST=nginx
       - LDH_DELEGATION_PROXY_PORT=9443
+      # a join across dataspaces is a SERVICE call per solution, each through that listener, which rate limits a
+      # client's queries: sent with these calls, the secret exempts them as it does the platform's own requests
+      - LDH_DELEGATION_PROXY_SECRET=${PROXY_SECRET:?set PROXY_SECRET in .env - make secrets generates it}
       - JAVA_OPTIONS=-Xmx2304m -Xms2304m # the former heaps combined: 768m admin + 1536m end-user
       # every outbound request (SPARQL SERVICE, LOAD) goes through egress, which only lets it reach public addresses.
       # JAVA_TOOL_OPTIONS rather than JAVA_OPTIONS, which an override setting the heap would replace. The empty
@@ -185,10 +203,15 @@ services:
     # there again after a restart; the datasets config.ttl declares are served beside it
     command: [ "--config", "/fuseki/config.ttl", "--adminArea", "/fuseki/run", "--shiro", "/fuseki/shiro.ini" ]
   # counts the instances per class of every dataset whose files changed since its last count, before fuseki opens them,
-  # into the statistics each dataspace's /.well-known/void serves. The platform keeps them current as documents are
-  # written; this repairs what went past it - `make load`'s bulk loader, an update sent straight to fuseki - and runs
-  # with no query timeout, so a large store is counted whole. A restart without writes skips every dataset. The script
-  # and its update are in the image: this file mounts nothing from the platform's source tree
+  # into the statistics each dataspace's /.well-known/void serves. The counts are files, not data in the store: one
+  # beside each dataset (fuseki/<dataset>/class-stats.ttl), copied to ./statistics under the dataset's name, where the
+  # platform reads them and keeps them current as documents are written. The count repairs what went past the
+  # platform - `make load`'s bulk loader, an update sent straight to fuseki - and runs with no query timeout, so a
+  # large store is counted whole. A restart without writes skips every dataset. Only the datasets fuseki serves are
+  # counted - those config.ttl declares and those created at runtime - not a folder kept beside them, such as a
+  # previous store. A store built beside the live one is counted before it is swapped in with
+  # `sh /class-stats.sh <dataset dir>` in this image, so that fuseki does not wait for its count. The script and its
+  # query are in the image: this file mounts nothing from the platform's source tree
   class-stats:
     build:
       context: .
@@ -198,7 +221,9 @@ services:
     environment:
       - JAVA_OPTIONS=-Xmx1024m
     volumes:
+      - ./config/fuseki/config.ttl:/fuseki/config.ttl:ro
       - ./fuseki:/fuseki/databases
+      - ./statistics:/statistics
     entrypoint: [ "sh", "/class-stats.sh" ]
   egress: # forward proxy for the triplestores' outbound requests: refuses loopback, private and link-local destinations
     image: ubuntu/squid:6.6-24.04_beta
@@ -223,6 +248,9 @@ services:
     expose:
       - 8080 # internal only: nginx is the sole client, and the server trusts the Client-Cert header only because nginx sets it
     environment:
+      # every request must carry this value in Caller-Secret, which only nginx sets, or it is refused 403 (GET /health
+      # aside): another container on the network cannot reach the server with a Client-Cert header of its choosing
+      - WEBALGEBRA_CALLER_SECRET_FILE=/run/secrets/webalgebra_caller_secret
       # the origin that receives an identity - this instance, with every dataspace subdomain under it. Its public name is
       # not a route to it from inside the network, so requests for it go to nginx's client-cert listener under that name
       - WEBALGEBRA_TRUSTED_ORIGIN=${PROTOCOL}://${HOST}:${HTTPS_PORT}
@@ -237,16 +265,21 @@ services:
       - WEBALGEBRA_KEYSTORE=/var/webalgebra/ssl/secretary/keystore.p12
       - WEBALGEBRA_KEYSTORE_PASSWORD_FILE=/run/secrets/secretary_cert_password
       - WEBALGEBRA_TRUSTSTORE=/var/webalgebra/ssl/server/server.crt # the self-signed server certificate, as PEM
-      # the model key is optional, like the OAuth secrets: a deployment that writes plans declares the openai_api_key
-      # secret and this variable in its override; without them the service runs plans and declines to write any
-      # - OPENAI_API_KEY_FILE=/run/secrets/openai_api_key
+      # the model the service writes plans with: an Anthropic or an OpenAI key, written to secrets/anthropic_api_key.txt or
+      # secrets/openai_api_key.txt; Anthropic's is used when both hold one. An empty file is no key: the service then runs
+      # plans and declines to write any. ANTHROPIC_MODEL and OPENAI_MODEL choose the model of each
+      - ANTHROPIC_API_KEY_FILE=/run/secrets/anthropic_api_key
+      - OPENAI_API_KEY_FILE=/run/secrets/openai_api_key
+      - ANTHROPIC_MODEL=${ANTHROPIC_MODEL:-claude-haiku-5-5}
       - OPENAI_MODEL=${OPENAI_MODEL:-gpt-4o}
       # public destinations (SPARQL endpoints a plan names, the model's API) go through egress like the platform's own; nginx
       # is reached directly, since egress refuses internal addresses
       - JAVA_TOOL_OPTIONS=-Dhttp.proxyHost=${EGRESS_PROXY_HOST:-egress} -Dhttp.proxyPort=3128 -Dhttps.proxyHost=${EGRESS_PROXY_HOST:-egress} -Dhttps.proxyPort=3128 -Dhttp.nonProxyHosts=nginx
     secrets:
       - secretary_cert_password
-      # - openai_api_key
+      - webalgebra_caller_secret
+      - anthropic_api_key
+      - openai_api_key
     volumes:
       - ./ssl/secretary:/var/webalgebra/ssl/secretary:ro
       - ./ssl/server:/var/webalgebra/ssl/server:ro
@@ -262,7 +295,7 @@ services:
     volumes:
       - varnish_frontend_cache:/var/lib/varnish
     entrypoint: varnishd
-    command: [ "-F", "-f", "/etc/varnish/default.vcl", "-a", "http=:6060,HTTP", "-a", "proxy=:8443,PROXY", "-p", "feature=+http2", "-s", "file,/var/lib/varnish/storage.bin,${VARNISH_FRONTEND_STORAGE:-3G}", "-t", "86400" ] # -F: foreground, -f: config, -a: listeners, -p: http2, -s: storage (keep it below the container's mem_limit, which the mapped file counts against), -t: TTL
+    command: [ "-F", "-f", "/etc/varnish/default.vcl", "-a", "http=:6060,HTTP", "-a", "proxy=:8443,PROXY", "-p", "feature=+http2", "-s", "file,/var/lib/varnish/storage.bin,${VARNISH_FRONTEND_STORAGE:-3G}", "-t", "86400", "-p", "nuke_limit=1000" ] # -F: foreground, -f: config, -a: listeners, -p: http2, -s: storage (keep it below the container's mem_limit, which the mapped file counts against), -t: TTL, -p: nuke_limit - the cached objects a fetch may evict to make room; at the default 50, a full store of small pages cut the icon font and the client stylesheet short
   varnish-admin:
     image: varnish:7.7.3
     user: root # otherwise the varnish user does not have permissions to the mounted folder which is owner by root
@@ -323,8 +356,9 @@ configs:
               server ${NGINX_UPSTREAM_SERVER:-varnish-frontend:6060};
           }
 
-          # the platform's requests to its own URLs carry the proxy secret in Rate-Limit-Exempt (ClientUriRewriteFilter) and
-          # are not rate limited; every other client is limited by its address. The exemption is by secret, not by a private
+          # the platform's requests to its own URLs carry the proxy secret in Rate-Limit-Exempt (ClientUriRewriteFilter), as
+          # do the triplestore's SERVICE calls to this deployment's dataspaces (fuseki-module), and are not rate limited;
+          # every other client is limited by its address. The exemption is by secret, not by a private
           # address: a request can arrive from one that is not the platform's - Docker relays IPv6 clients from the bridge
           # gateway, and a shared front proxy or a load balancer sends everyone from its own. Not Proxy-Secret, the header
           # nginx sends the platform: a browser cannot send a Proxy-* header, and the page-load test's exempt loads must
@@ -440,7 +474,9 @@ configs:
                   proxy_read_timeout 600s;
 
                   # repeats the server-level set, since it also clears On-Behalf-Of. Proxy-Secret is for the platform only and
-                  # is not sent to the sidecar, nor is Rate-Limit-Exempt
+                  # is not sent to the sidecar, nor is Rate-Limit-Exempt. The sidecar has a secret of its own instead,
+                  # Caller-Secret, which it requires of every request, so that it takes Client-Cert only from nginx; not a
+                  # Proxy-* name, which Java's HTTP client drops
                   proxy_set_header Host $$host;
                   proxy_set_header X-Forwarded-Host $$host;
                   proxy_set_header X-Forwarded-Proto $$scheme;
@@ -449,6 +485,7 @@ configs:
                   proxy_set_header Client-Cert $$ssl_client_escaped_cert;
                   proxy_set_header On-Behalf-Of '';
                   proxy_set_header Rate-Limit-Exempt '';
+                  proxy_set_header Caller-Secret "${WEBALGEBRA_CALLER_SECRET:?set WEBALGEBRA_CALLER_SECRET in .env - make secrets generates it}";
               }
 
               location / {
@@ -701,10 +738,11 @@ configs:
           }
 
           if (req.http.Cookie) {
-              # explicitly allow only cookies required by LDH server-side
+              # explicitly allow only cookies required by LDH server-side: the OAuth login's state and nonce (the callback
+              # refuses a login without either, tests/http/oauth/callback-cookies-through-varnish.sh) and the session's ID token
               set req.http.Cookie = ";" + req.http.Cookie;
               set req.http.Cookie = regsuball(req.http.Cookie, "; +", ";");
-              set req.http.Cookie = regsuball(req.http.Cookie, ";(LinkedDataHub\.state|LinkedDataHub\.id_token)=", "; \1=");
+              set req.http.Cookie = regsuball(req.http.Cookie, ";(LinkedDataHub\.state|LinkedDataHub\.nonce|LinkedDataHub\.id_token)=", "; \1=");
               set req.http.Cookie = regsuball(req.http.Cookie, ";[^ ][^;]*", "");
               set req.http.Cookie = regsuball(req.http.Cookie, "^[; ]+|[; ]+$", "");
 
@@ -731,6 +769,14 @@ configs:
       }
 
       sub vcl_backend_response {
+          # the request's URL and host kept on the cached object, so a ban can name them (obj.http.*) and Varnish's ban
+          # lurker can test it against the cache in the background and then drop it. A ban that names req.* can only be
+          # tested when a request looks the object up, so it stays on the ban list until every object older than it has
+          # expired (the TTL is a day): under a steady stream of writes the list grows by several bans per write, and each
+          # new ban walks it. Removed again on delivery (vcl_deliver)
+          set beresp.http.X-Url = bereq.url;
+          set beresp.http.X-Host = bereq.http.host;
+
           if (bereq.http.X-SPARQL-Query == "cache") {
               # an error is not kept; a result is kept for an hour at most, and dropped by any write (below)
               if (beresp.status != 200) {
@@ -755,7 +801,7 @@ configs:
           /* purge URLs after updates */
           if ((beresp.status == 200 || beresp.status == 201 || beresp.status == 204) && bereq.method ~ "POST|PUT|DELETE|PATCH") {
               set beresp.http.X-LinkedDataHub = "Banned";
-              ban("req.url == " + bereq.url + " && req.http.host == " + bereq.http.host);
+              ban("obj.http.X-Url == " + bereq.url + " && obj.http.X-Host == " + bereq.http.host);
               # a write can change any query's result
               ban("obj.http.X-SPARQL-Query == cached");
           }
@@ -779,6 +825,8 @@ configs:
       }
 
       sub vcl_deliver {
+          unset resp.http.X-Url; # the cache's own copies of the request (vcl_backend_response), not part of the representation
+          unset resp.http.X-Host;
           unset resp.http.X-SPARQL-Query;
           unset resp.http.xkey; # the cache's index, not part of the representation
       }
@@ -815,8 +863,8 @@ configs:
 
               set req.http.X-Escaped-Request-URI-1 = regsub(req.http.X-Escaped-Request-URI, ",.*$", ""); # remove header value after comma
               set req.http.X-Escaped-Request-URI-2 = regsub(req.http.X-Escaped-Request-URI, "^.*,", ""); # remove header value before comma
-              ban("req.url ~ " + req.http.X-Escaped-Request-URI-1);
-              ban("req.url ~ " + req.http.X-Escaped-Request-URI-2);
+              ban("obj.http.X-Url ~ " + req.http.X-Escaped-Request-URI-1);
+              ban("obj.http.X-Url ~ " + req.http.X-Escaped-Request-URI-2);
               return (synth(200, "Banned"));
           }
 
@@ -853,14 +901,22 @@ configs:
       }
 
       sub vcl_backend_response {
+          # the request's URL and host kept on the cached object, so a ban can name them (obj.http.*) and Varnish's ban
+          # lurker can test it against the cache in the background and then drop it. A ban that names req.* can only be
+          # tested when a request looks the object up, so it stays on the ban list until every object older than it has
+          # expired (the TTL is a day): under a steady stream of writes the list grows by several bans per write, and each
+          # new ban walks it. Removed again on delivery (vcl_deliver)
+          set beresp.http.X-Url = bereq.url;
+          set beresp.http.X-Host = bereq.http.host;
+
           /* purge URLs after updates */
           if ((beresp.status == 200 || beresp.status == 201 || beresp.status == 204) && bereq.method ~ "POST|PUT|DELETE|PATCH") {
               set beresp.http.X-LinkedDataHub = "Banned";
-              ban("req.url == " + bereq.url + " && req.http.host == " + bereq.http.host);
+              ban("obj.http.X-Url == " + bereq.url + " && obj.http.X-Host == " + bereq.http.host);
               /* SPARQL query results depend on dataset state — any write invalidates every cached query. xkey below
                  covers only the responses LDH stamps (ontology CONSTRUCTs); a client SELECT carries no key, so
                  without this it keeps its pre-write answer for the whole 24h TTL. */
-              ban("req.url ~ \?(query|default-graph-uri|named-graph-uri)=");
+              ban("obj.http.X-Url ~ \?(query|default-graph-uri|named-graph-uri)=");
           }
 
           /* promote outbound surrogate-key hint from LDH into the indexed xkey header on the cached response */
@@ -880,6 +936,11 @@ configs:
           }
 
           return (deliver);
+      }
+
+      sub vcl_deliver {
+          unset resp.http.X-Url; # the cache's own copies of the request (vcl_backend_response), not part of the representation
+          unset resp.http.X-Host;
       }
   varnish-end-user_vcl:
     content: |
@@ -913,8 +974,8 @@ configs:
 
               set req.http.X-Escaped-Request-URI-1 = regsub(req.http.X-Escaped-Request-URI, ",.*$", ""); # remove header value after comma
               set req.http.X-Escaped-Request-URI-2 = regsub(req.http.X-Escaped-Request-URI, "^.*,", ""); # remove header value before comma
-              ban("req.url ~ " + req.http.X-Escaped-Request-URI-1);
-              ban("req.url ~ " + req.http.X-Escaped-Request-URI-2);
+              ban("obj.http.X-Url ~ " + req.http.X-Escaped-Request-URI-1);
+              ban("obj.http.X-Url ~ " + req.http.X-Escaped-Request-URI-2);
               return (synth(200, "Banned"));
           }
 
@@ -939,12 +1000,20 @@ configs:
       }
 
       sub vcl_backend_response {
+          # the request's URL and host kept on the cached object, so a ban can name them (obj.http.*) and Varnish's ban
+          # lurker can test it against the cache in the background and then drop it. A ban that names req.* can only be
+          # tested when a request looks the object up, so it stays on the ban list until every object older than it has
+          # expired (the TTL is a day): under a steady stream of writes the list grows by several bans per write, and each
+          # new ban walks it. Removed again on delivery (vcl_deliver)
+          set beresp.http.X-Url = bereq.url;
+          set beresp.http.X-Host = bereq.http.host;
+
           /* purge URLs after updates */
           if ((beresp.status == 200 || beresp.status == 201 || beresp.status == 204) && bereq.method ~ "POST|PUT|DELETE|PATCH") {
               set beresp.http.X-LinkedDataHub = "Banned";
-              ban("req.url == " + bereq.url + " && req.http.host == " + bereq.http.host);
+              ban("obj.http.X-Url == " + bereq.url + " && obj.http.X-Host == " + bereq.http.host);
               /* SPARQL query results depend on dataset state — any write invalidates every cached query. */
-              ban("req.url ~ \?(query|default-graph-uri|named-graph-uri)=");
+              ban("obj.http.X-Url ~ \?(query|default-graph-uri|named-graph-uri)=");
           }
 
           /* SPARQL results get a store of their own, so a result too large for it ends the fetch there: a cached fetch runs
@@ -959,6 +1028,11 @@ configs:
           }
 
           return (deliver);
+      }
+
+      sub vcl_deliver {
+          unset resp.http.X-Url; # the cache's own copies of the request (vcl_backend_response), not part of the representation
+          unset resp.http.X-Host;
       }
   egress_squid_conf:
     content: |

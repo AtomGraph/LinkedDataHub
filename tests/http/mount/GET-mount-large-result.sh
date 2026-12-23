@@ -11,7 +11,8 @@ clear_ontology
 
 # A mounted body is streamed as it arrives, never read into memory: a result past the platform's response limit
 # (MAX_QUERY_RESPONSE_LENGTH, 5 MiB), which /sparql refuses with 502 (sparql-protocol/query/POST-sparql-response-too-large-502.sh),
-# passes whole through a mount
+# passes whole through a mount. The result is about twice the limit (10,000 rows of some 1.2 kB) and no more: the store's query
+# timeout (60 s) cancels a query still streaming, after the 200 has gone out, and 30,000 rows once ran past it
 
 mount_point="${END_USER_BASE_URL}mounted-sparql"
 limit=5242880
@@ -30,7 +31,7 @@ result=$(curl -k -w "%{http_code} %{size_download}" -o "$response" -s -G \
   -E "$AGENT_CERT_FILE":"$AGENT_CERT_PWD" \
   -H "Accept: application/sparql-results+xml" \
   "$mount_point" \
-  --data-urlencode "query=SELECT * { GRAPH ?g1 { ?a ?b ?c } GRAPH ?g2 { ?d ?e ?f } GRAPH ?g3 { ?h ?i ?j } } LIMIT 30000")
+  --data-urlencode "query=SELECT * { GRAPH ?g1 { ?a ?b ?c } GRAPH ?g2 { ?d ?e ?f } GRAPH ?g3 { ?h ?i ?j } } LIMIT 10000")
 status=${result% *}
 size=${result#* }
 

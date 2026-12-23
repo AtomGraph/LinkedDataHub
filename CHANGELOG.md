@@ -1,3 +1,73 @@
+## [6.8.0] - 2026-12-23
+### Migration
+- **BREAKING**: `ldh:view` and `ldh:inverseView` are gone, and a view attached with them no longer shows. Remove the triple from the property and name the classes on the view with `ldh:appliesTo`: those the property's `rdfs:domain` gave an `ldh:view`, and its `rdfs:range` an `ldh:inverseView`. A domain or range declared only to place a view can go too
+  - Forward: `schema:orderedItem rdfs:domain schema:Order ; ldh:view :OrderLineItems` becomes `:OrderLineItems ldh:appliesTo schema:Order`, with the query `SELECT DISTINCT ?item { GRAPH ?g { $about schema:orderedItem ?item } GRAPH ?h { ?item a schema:OrderItem } }`
+  - Inverse: `schema:customer rdfs:range :Customer ; ldh:inverseView :OrdersFromCustomer` becomes `:OrdersFromCustomer ldh:appliesTo :Customer`, with the query `SELECT DISTINCT ?order { GRAPH ?g { ?order a schema:Order ; schema:customer $about } }`
+- The Create button of an attached view follows its query, not the property. A view keeps it when the query joins its first variable to `$about` with one constant property and says the class (`?order a schema:Order`); without the class, the results have to share exactly one, and an empty view has no button
+- An application's stored copy of a package ontology keeps the old attachments: once the package is published with `ldh:appliesTo`, delete the copy under `admin/ontologies/`, which the next request makes anew, or edit it
+- Add `WEBALGEBRA_CALLER_SECRET` to `.env` (`make secrets` does it); a deployment with its own compose file also gives `web-algebra` the `webalgebra_caller_secret` secret and nginx's `/webalgebra` location `proxy_set_header Caller-Secret`, as `docker-compose.yml` does
+- `make secrets` creates empty `secrets/anthropic_api_key.txt` and `secrets/openai_api_key.txt`, which the `web-algebra` service now requires; without `make`, `touch` them before starting the `assistant` profile
+- A deployment with its own compose file mounts `./statistics` into `linkeddatahub` (`/var/www/linkeddatahub/statistics`) and `class-stats` (`/statistics`), and `config/fuseki/config.ttl` into `class-stats` (`/fuseki/config.ttl`)
+- A store that `class-stats` does not count keeps its `urn:linkeddatahub:statistics` graph until it is dropped by hand, and has counts only once `platform/class-stats.rq`'s result is saved as `statistics/<dataset>.ttl`
+- Scripts that ran `tdb2.tdbupdate --update=/class-stats.ru` run `sh /class-stats.sh <dataset dir>` instead, and queries can drop their `FILTER (?g != <urn:linkeddatahub:statistics>)`
+- Every OAuth login made before the upgrade ends and agents log in again; `OIDC_SESSION_MAX_AGE` sets the session length (a week by default)
+- Scripts can no longer read the ID token: the `LinkedDataHub.id_token` cookie is `HttpOnly` and the `#id_token=` fragment is gone
+- `SERVICE` endpoints of other deployments that should be queried with the asker's access are listed in `SERVICE_TRUSTED_ENDPOINTS` on the `linkeddatahub` service
+- A deployment with its own compose file adds `LDH_DELEGATION_PROXY_SECRET` to the `fuseki` service, and copies the Varnish ban changes from `docker-compose.yml`
+- A deployment with its own compose file adds `LinkedDataHub\.nonce` to the cookies its `varnish-frontend` keeps, as `docker-compose.yml` does
+- Chat turns stored before the upgrade keep their `ldh:execution` and `ldh:answer`; to remove them run `PREFIX ldh: <https://w3id.org/atomgraph/linkeddatahub#> DELETE { GRAPH ?g { ?turn ?p ?o } } WHERE { GRAPH ?g { ?turn a ldh:ChatTurn ; ?p ?o FILTER (?p IN (ldh:execution, ldh:answer)) } }` on each end-user store
+
+### Security
+- The plan service accepts requests only from nginx, which sends `WEBALGEBRA_CALLER_SECRET` in a `Caller-Secret` header; any other request gets `403`
+- An OAuth login is a server-side session that ends at logout (the `Log out` menu item, `POST oauth2/logout`) or after `OIDC_SESSION_MAX_AGE`; a copied token used to stay valid for as long as its subject kept logging in
+- The server sets the ID token cookie as `HttpOnly`, `Secure` and `SameSite=Lax`, through a one-time `ldh-session` code; the token no longer comes back in the URL fragment
+- A query whose `SERVICE` targets are not all dataspaces, mounts or `SERVICE_TRUSTED_ENDPOINTS` runs as the anonymous agent, so its author cannot send its openers' data elsewhere (found by `formal/federation/`)
+- An OAuth login checks the ID token's `nonce` against a `LinkedDataHub.nonce` cookie and answers `400` on a mismatch (found by `formal/auth/`)
+
+### Added
+- An Assistant plan card shows when a kept plan was approved (`<wa:kept accepted="…"/>`)
+- The Assistant underlines answer values the plan service could not find in the result, and names the `execution` in the answers request
+- Chat turns store the question, plan, creator, date and run facts (`ldh:outcome`, `ldh:resultCount`, `ldh:resultDigest`, `prov:generated`), without the rows or the answer, through `POST webalgebra/turns` when the plan service supports it
+- A stored turn runs nothing when the page opens; Replay runs its plan as the reader (`POST webalgebra/replays`) and says when the row count has changed
+- `ldh:resultCount`, `ldh:resultDigest` and `ldh:unmatchedValues` properties on `ldh:ChatTurn`
+- `class-stats.sh <dataset dir>…` in the `atomgraph/linkeddatahub-fuseki` image counts a store before it is swapped in
+- Versioned documents link `rel="last memento"` and Mementos link `rel="prev memento"` (RFC 7089)
+- `formal/federation/`: a Lean model of federated `SERVICE` queries
+- `formal/http/`: the Graph Store Protocol store with the platform as layers over it, conditional reads, the SPARQL endpoint, blank nodes and form submissions
+- `formal/principles/` joins the model to the mechanized appendix of *First Principles of the Web*
+- `formal/dataspaces/` proves that a mount sends no credentials, follows no redirect and sets no cookie, and that each platform path owns its subtree
+- `ldh:appliesTo` attaches a view or a chart to a class: it shows on the page of every instance of the class and of its subclasses, whether or not the ontology declares the class
+- The admin app shows an ontology's classes on the ontology's page; the view was attached so that no page got it
+
+### Changed
+- The assistant's model key is read from `secrets/anthropic_api_key.txt` or `secrets/openai_api_key.txt`, with `ANTHROPIC_MODEL` (`claude-haiku-5-5` by default) and `OPENAI_MODEL`
+- Instances per class are kept in `statistics/<dataset>.ttl` files, which replace the store's `urn:linkeddatahub:statistics` graph
+- `class-stats` counts only the datasets `fuseki` serves
+- The Assistant fetches a result graph named by the envelope's `wa:graph` from the result URL by `Accept`
+- The TimeGate answers `503` with `Retry-After` for a pending commit and `500` for a failed one
+- The seeded namespace ontology drops `owl:versionInfo "1.0-SNAPSHOT"`
+- Base image update: `atomgraph/letsencrypt-tomcat:10.1.63`
+- The entrypoint drops the `UDecoder.ALLOW_ENCODED_SLASH` property, which Tomcat 10 ignores; an encoded slash (`%2F`) in a path is still refused with `400`
+- The views attached to a resource are sorted by title in the reader's language, those without a title last, and keep that order however late one loads
+
+### Fixed
+- Proxied documents of another dataspace load their views: the lookup is a `POST`, because its `GET` request line exceeded Tomcat's 8 KB limit
+- The Assistant shows a plan service's refusal with its reason, such as a missing model key, where it said "The endpoint could not be reached"
+- Search for agents without full access no longer times out on large text-indexed stores: the access rewrite drops the patterns it empties
+- The Assistant waits up to 10 s for the document's ontology before it sends a question
+- Version commits that GitHub answers with `5xx` are retried up to three times
+- A spent GitHub API quota fails the request at once, where it was retried until the quota reset
+- The TimeGate with no `Accept-Datetime` selects the commit the platform just made, despite GitHub listing commits late
+- Writes that bypass the document resource (package ontology copies, OAuth agent documents, access requests, import provenance) are versioned
+- `/ns?version=…`, `/ns?timemap` and `/ns?timegate` answer `404`
+- `SERVICE` joins over a dataspace of the same deployment are exempt from nginx rate limiting (`Rate-Limit-Exempt`)
+- Varnish bans name the cached object (`obj.http.X-Url`, `obj.http.X-Host`), so the ban lurker retires them and writes stop slowing down
+- The frontend Varnish evicts up to 1000 objects (`nuke_limit`) for a large static file, so the icon font and client stylesheet are no longer cut short
+- A request to an unknown host gets the platform's styled `404` page
+- A write the triplestore answers with an error yields a `502`, where it yielded a success (Core 5.1.3 via Web-Client 6.1.4), and an upload takes back the files it committed, unless the triplestore may have stored the graph that describes them (no answer, or a proxy's `502`, `503` or `504`)
+- A write reads the document's current graph from the triplestore, past the backend proxy, whose cached copy could be older than the last write
+- The HTTP tests offer both logins with placeholder clients and run a login's authorize and callback requests through nginx and Varnish (`tests/http/oauth/callback-cookies-through-varnish.sh`); the OAuth tests no longer skip for want of a client
+
 ## [6.7.1] - 2026-12-07
 ### Fixed
 - The `class-stats` service runs its script and SPARQL update from the `atomgraph/linkeddatahub-fuseki` image; `docker-compose.yml` no longer mounts `platform/class-stats.sh` and `platform/class-stats.ru`, so a deployment with its own compose file drops its copies and pins that image for `class-stats`

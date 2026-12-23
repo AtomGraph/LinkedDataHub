@@ -333,11 +333,15 @@ export -f clear_ontology
 
 export HTTP_TEST_ROOT="$PWD"
 
-# purge_cache runs docker compose with this directory's .env, and compose requires PROXY_SECRET. Locally it lives in the
-# repository's .env (make secrets); CI puts it in the environment
+# purge_cache runs docker compose with this directory's .env, and compose requires PROXY_SECRET and
+# WEBALGEBRA_CALLER_SECRET. Locally they live in the repository's .env (make secrets); CI puts them in the environment
 if [ -z "$PROXY_SECRET" ] && [ -f "$HTTP_TEST_ROOT/../../.env" ]; then
     PROXY_SECRET=$(grep -m1 '^PROXY_SECRET=' "$HTTP_TEST_ROOT/../../.env" | cut -d= -f2-)
     [ -z "$PROXY_SECRET" ] || export PROXY_SECRET
+fi
+if [ -z "$WEBALGEBRA_CALLER_SECRET" ] && [ -f "$HTTP_TEST_ROOT/../../.env" ]; then
+    WEBALGEBRA_CALLER_SECRET=$(grep -m1 '^WEBALGEBRA_CALLER_SECRET=' "$HTTP_TEST_ROOT/../../.env" | cut -d= -f2-)
+    [ -z "$WEBALGEBRA_CALLER_SECRET" ] || export WEBALGEBRA_CALLER_SECRET
 fi
 
 # nginx rate-limits every client by its address, but for requests carrying the proxy secret in Rate-Limit-Exempt. The

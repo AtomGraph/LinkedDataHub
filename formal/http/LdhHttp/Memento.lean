@@ -239,6 +239,63 @@ theorem drained_is_current {G : Type} {store newest : Option G} {v : Versioning 
     | step e hs _ ih => exact fun _ => ih (Versioning.step_drained hs)
   exact this h (by intro hw; simp at hw)
 
+/-! ## Versions beside the store -/
+
+/-- **Versioning leaves the store as it is.** A write sets the document's graph whatever is queued, recorded or
+failed, and a reconcile, run or failed, does not touch it: with versioning or without, the store holds the same. -/
+theorem versioning_leaves_the_store {G : Type} {v v' : Versioning G} {e : VEvent G} (hs : v.step e = some v') :
+    v'.store = match e with
+      | .write g => g
+      | _ => v.store := by
+  cases e with
+  | write g =>
+    simp only [Versioning.step, Option.some.injEq] at hs; subst hs; rfl
+  | reconcile =>
+    simp only [Versioning.step] at hs
+    split at hs
+    · cases hs
+    · simp only [Option.some.injEq] at hs; subst hs; rfl
+  | reconcileFails =>
+    simp only [Versioning.step] at hs
+    split at hs
+    · cases hs
+    · simp only [Option.some.injEq] at hs; subst hs; rfl
+
+/-- The versions a document's events record, oldest first: the graph the store has at each reconcile that runs. The
+events are followed for as long as they can happen. -/
+def Versioning.recorded {G : Type} : Versioning G → List (VEvent G) → List (Option G)
+  | _, [] => []
+  | v, e :: es =>
+    match v.step e with
+    | none => []
+    | some v' =>
+      match e with
+      | .reconcile => v.store :: recorded v' es
+      | _ => recorded v' es
+
+/-- **A version, once recorded, stays.** Whatever events follow - writes, deletes, reconciles that run or fail - the
+versions recorded so far are the first of those recorded in the end, in the same order: nothing that happens later
+changes or removes a version. -/
+theorem recorded_stays {G : Type} : ∀ (es es' : List (VEvent G)) (v : Versioning G),
+    ∃ more, v.recorded (es ++ es') = v.recorded es ++ more
+  | [], es', v => ⟨v.recorded es', rfl⟩
+  | e :: es, es', v => by
+    simp only [List.cons_append, Versioning.recorded]
+    cases hstep : v.step e with
+    | none => exact ⟨[], rfl⟩
+    | some v' =>
+      obtain ⟨more, hm⟩ := recorded_stays es es' v'
+      cases e with
+      | write g => exact ⟨more, hm⟩
+      | reconcile => exact ⟨more, congrArg (v.store :: ·) hm⟩
+      | reconcileFails => exact ⟨more, hm⟩
+
+/-- So a version there at some point is there at every later one. -/
+theorem recorded_mem_stays {G : Type} (es es' : List (VEvent G)) (v : Versioning G) (g : Option G)
+    (h : g ∈ v.recorded es) : g ∈ v.recorded (es ++ es') := by
+  obtain ⟨more, hm⟩ := recorded_stays es es' v
+  rw [hm]; exact List.mem_append.mpr (Or.inl h)
+
 /-! ## The TimeGate's answer -/
 
 /-- What the TimeGate answers a request without a datetime, as `DocumentHierarchyGraphStoreImpl.get` does. -/
@@ -269,6 +326,40 @@ theorem timeGate_current {G : Type} {store newest : Option G} {v : Versioning G}
       have hf' : v.failed = false := by simpa using hf
       cases ha
       exact drained_is_current h hw hq hf'
+
+/-! ## The latest-version link -/
+
+/-- The `rel="last memento"` link `ResponseHeadersFilter.addLastMementoLink` puts on a read of the document (RFC 7089
+§2.2.4): none while a reconcile is queued or running or after the last one failed, else the newest version. The
+version it names is the commit the last reconcile made, which `GraphVersioningService` records when the reconcile
+ends, not the head of the history as `listCommits` lists it seconds later. -/
+def Versioning.lastMemento {G : Type} (v : Versioning G) : Option (Option G) :=
+  if v.queued ≠ 0 ∨ v.failed then none else some v.newest
+
+/-- **The latest-version link never names an older version.** From the state versioning begins in, whatever writes
+and reconciles follow, a read of a document written since then that links a latest version links its graph: a client
+that follows the link to cite the version it read cites the document as the store has it. -/
+theorem lastMemento_current {G : Type} {store newest : Option G} {v : Versioning G} {g : Option G}
+    (h : Versioning.Reach ⟨store, 0, newest, false, false⟩ v) (hw : v.written = true)
+    (hl : v.lastMemento = some g) : g = v.store := by
+  unfold Versioning.lastMemento at hl
+  by_cases hc : v.queued ≠ 0 ∨ v.failed = true
+  · simp only [hc, if_true] at hl; cases hl
+  · simp only [hc, if_false, Option.some.injEq] at hl
+    simp only [not_or, ne_eq, Decidable.not_not, Bool.not_eq_true] at hc
+    subst hl
+    exact drained_is_current h hw hc.1 hc.2
+
+/-- **The link and the TimeGate agree.** A read links a latest version exactly when the TimeGate redirects, and to
+the same version. -/
+theorem lastMemento_timeGate {G : Type} (v : Versioning G) (g : Option G) :
+    v.lastMemento = some g ↔ v.timeGate = .memento g := by
+  unfold Versioning.lastMemento Versioning.timeGate
+  by_cases hq : v.queued ≠ 0
+  · simp [hq]
+  · by_cases hf : v.failed = true
+    · simp [hq, hf]
+    · simp [hq, hf]
 
 /-! ## The version file -/
 

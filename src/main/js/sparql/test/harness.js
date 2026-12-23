@@ -17,8 +17,13 @@ const SaxonJS = require('saxonjs-he');
 const here = dirname(fileURLToPath(import.meta.url));
 const xsl = join(here, '../../../webapp/static/com/atomgraph/linkeddatahub/xsl');
 
-// the functions query-transforms.xsl calls from imports/default.xsl, which as a whole is the platform's library
-const BORROWED = [ 'ldh:typed-term-node', 'ldh:triple-node' ];
+// functions of other modules, copied by name: those query-transforms.xsl calls from imports/default.xsl, which as a
+// whole is the platform's library, and those of the view blocks that read results alone and are tested here
+const BORROWED = {
+  'imports/default.xsl': [ 'ldh:typed-term-node', 'ldh:triple-node' ],
+  'client/block.xsl': [ 'ldh:ordered-views' ],
+  'client/block/view.xsl': [ 'ldh:shared-class' ]
+};
 
 // a stylesheet with its internal DTD entities expanded and the DOCTYPE dropped
 function expandEntities(source) {
@@ -29,13 +34,15 @@ function expandEntities(source) {
 }
 
 function borrowed() {
-  const library = expandEntities(readFileSync(join(xsl, 'imports/default.xsl'), 'utf8'));
-  const functions = BORROWED.map(name => {
-    const match = library.match(new RegExp(`<xsl:function name="${name}"[\\s\\S]*?</xsl:function>`));
-    if (!match) throw new Error(`${name} not found in imports/default.xsl`);
-    return match[0];
+  const functions = Object.entries(BORROWED).flatMap(([ module, names ]) => {
+    const source = expandEntities(readFileSync(join(xsl, module), 'utf8'));
+    return names.map(name => {
+      const match = source.match(new RegExp(`<xsl:function name="${name}"[\\s\\S]*?</xsl:function>`));
+      if (!match) throw new Error(`${name} not found in ${module}`);
+      return match[0];
+    });
   });
-  return `<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:map="http://www.w3.org/2005/xpath-functions/map" xmlns:json="http://www.w3.org/2005/xpath-functions" xmlns:ldh="https://w3id.org/atomgraph/linkeddatahub#" exclude-result-prefixes="#all">\n${functions.join('\n')}\n</xsl:stylesheet>\n`;
+  return `<xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:map="http://www.w3.org/2005/xpath-functions/map" xmlns:json="http://www.w3.org/2005/xpath-functions" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:srx="http://www.w3.org/2005/sparql-results#" xmlns:ac="https://w3id.org/atomgraph/client#" xmlns:ldh="https://w3id.org/atomgraph/linkeddatahub#" exclude-result-prefixes="#all">\n${functions.join('\n')}\n</xsl:stylesheet>\n`;
 }
 
 export function compile() {

@@ -356,7 +356,7 @@ exclude-result-prefixes="#all"
         <xsl:param name="block" select="ancestor-or-self::div[contains-token(@class, 'block')][1]" as="element()"/>
         <xsl:param name="about" select="$block/@about" as="xs:anyURI"/>
         <!-- the resource the chart is shown about - the @about of the block it sits in, as a view's $about (block/view.xsl): for
-             a chart an ontology attaches with ldh:view or ldh:inverseView, the resource whose page it is on, which its own
+             a chart an ontology attaches (ldh:appliesTo), the resource whose page it is on, which its own
              @about (a fragment derived for the injected block, client/block.xsl) is not. None for a top-level block -->
         <xsl:param name="parent-about" select="$block/ancestor::*[@about][1]/@about" as="xs:anyURI?"/>
         <xsl:param name="container" select="." as="element()"/>

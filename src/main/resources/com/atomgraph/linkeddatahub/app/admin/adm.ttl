@@ -67,12 +67,11 @@ owl:Ontology spin:constructor [
     ] .
 #    spin:constraint :MissingRDFSLabel .
 
-rdfs:isDefinedBy ldh:inverseView :OntologyClassView .
-
 :OntologyClassView a ldh:View ;
     dct:title "Ontology classes" ;
     spin:query :SelectOntologyClasses ;
     ac:mode ac:TableMode ;
+    ldh:appliesTo owl:Ontology ;
     rdfs:isDefinedBy : .
 
 :SelectOntologyClasses a sp:Select ;
@@ -243,11 +242,10 @@ WHERE {
     rdfs:label "Hierarchy class access" ;
     rdfs:isDefinedBy : .
 
-acl:agent ldh:view :AuthorizationAgentView .
-
 :AuthorizationAgentView a ldh:View ;
     dct:title "Authorization agents" ;
     spin:query :SelectAuthorizationAgents ;
+    ldh:appliesTo acl:Authorization ;
     rdfs:isDefinedBy : .
 
 :SelectAuthorizationAgents a sp:Select ;

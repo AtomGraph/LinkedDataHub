@@ -96,8 +96,10 @@ public class SPARQLEndpointImpl extends com.atomgraph.core.model.impl.SPARQLEndp
         this.dataspace = dataspace;
         this.agentContext = agentContext;
         this.system = system;
-        String agent = system.isServiceDelegation() ? agentContext.map(AgentContext::getAgent).map(Agent::getURI).orElse(null) : null;
-        this.serviceTargets = new ServiceTargets(uri -> dataspaceOf(system, uri), uri -> system.matchMount(uri) != null, system.getURLValidator(), system.getBaseURI().getHost(), agent,
+        // the asker is given with delegation off too: whose access a query is run with does not depend on it
+        String agent = agentContext.map(AgentContext::getAgent).map(Agent::getURI).orElse(null);
+        this.serviceTargets = new ServiceTargets(uri -> dataspaceOf(system, uri), uri -> system.matchMount(uri) != null,
+            uri -> system.getTrustedServiceEndpoints().contains(ServiceTargets.withoutQuery(uri)), system.getURLValidator(), system.getBaseURI().getHost(), agent,
             system.isServiceDelegation() ? system.getSecretaryPrivateKey() : null, Clock.systemUTC());
     }
 
@@ -118,7 +120,8 @@ public class SPARQLEndpointImpl extends com.atomgraph.core.model.impl.SPARQLEndp
 
     /**
      * Answers the query over the documents the agent may read.
-     * Its <code>SERVICE</code> targets are decided and marked first ({@link ServiceTargets}), then the dataset description. The protocol's <code>default-graph-uri</code> and
+     * Its <code>SERVICE</code> targets are decided and marked first ({@link ServiceTargets}), then the dataset description. A query that
+     * names a target the deployment does not trust is answered over the documents everyone may read, whoever asked. The protocol's <code>default-graph-uri</code> and
      * <code>named-graph-uri</code> replace the query's <code>FROM</code> and <code>FROM NAMED</code>, as the protocol
      * specifies, so both are sent as protocol parameters and the query keeps neither. A default graph is kept only
      * from the listed graphs the agent may read, since the patterns over it are not checked graph by graph; named
@@ -134,14 +137,16 @@ public class SPARQLEndpointImpl extends com.atomgraph.core.model.impl.SPARQLEndp
     public Response.ResponseBuilder getResponseBuilder(Query query, List<URI> defaultGraphUris, List<URI> namedGraphUris)
     {
         if (query == null) throw new BadRequestException("Query string not provided");
-        query = getServiceTargets().rewrite(query);
+        // a query naming a SERVICE target that is not trusted is run as an anonymous agent's, here as at its targets
+        ServiceTargets.Decision decision = getServiceTargets().decide(query);
+        query = decision.query();
 
         boolean protocolDataset = !defaultGraphUris.isEmpty() || !namedGraphUris.isEmpty();
         List<URI> defaultGraphs = protocolDataset ? defaultGraphUris : query.getGraphURIs().stream().map(URI::create).toList();
         List<URI> namedGraphs = protocolDataset ? namedGraphUris : query.getNamedGraphURIs().stream().map(URI::create).toList();
 
         Authorizer authorizer = new Authorizer(getSystem(), getDataspace());
-        Grants grants = authorizer.getGrants(getAgentContext().map(AgentContext::getAgent).orElse(null), ACL.Read);
+        Grants grants = authorizer.getGrants(decision.asAsker() ? getAgentContext().map(AgentContext::getAgent).orElse(null) : null, ACL.Read);
         List<URI> readableDefaultGraphs = authorizer.readable(defaultGraphs, grants);
 
         Query datasetless = query.cloneQuery();

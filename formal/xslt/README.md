@@ -74,7 +74,8 @@ the editor opened.
 closed. Its S1 now takes elements out by local name in any namespace, and its S2 and S3 take attributes out by the
 renderer's rule (`dropAttr`), so the model proves the same of it as of rendering.
 
-**The chat allowlist** (`chat`) is `ldh:ChatAnswer` in `client/chat.xsl`.
+**The chat allowlist** (`chat`) is `ldh:ChatAnswer` in `client/chat.xsl`. It keeps `mark` as it keeps `em`: rebuilt in
+the XHTML namespace with no attribute, so `chat_inert` holds of it unchanged.
 
 **The bootstrap script** (`afterString`) reads a JavaScript double-quoted string from just after its opening quote:
 it ends at an unescaped `"`, fails at a line terminator, and skips the character after a backslash. `uriChar` is a

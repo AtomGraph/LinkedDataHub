@@ -18,9 +18,9 @@ package com.atomgraph.linkeddatahub.cli.command;
 
 import com.atomgraph.linkeddatahub.cli.BaseCommand;
 import com.atomgraph.linkeddatahub.cli.http.HttpException;
+import com.atomgraph.linkeddatahub.cli.http.Links;
 import com.atomgraph.linkeddatahub.cli.util.Mementos;
 import jakarta.ws.rs.core.HttpHeaders;
-import jakarta.ws.rs.core.Link;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.MultivaluedHashMap;
 import jakarta.ws.rs.core.MultivaluedMap;
@@ -149,8 +149,7 @@ public class Get extends BaseCommand
     {
         try (Response response = getClient().head(target, new MediaType[0]))
         {
-            Link link = response.getLink(rel);
-            return link == null ? Optional.empty() : Optional.of(target.resolve(link.getUri()));
+            return Links.targets(response, rel).stream().findFirst().map(target::resolve);
         }
     }
 

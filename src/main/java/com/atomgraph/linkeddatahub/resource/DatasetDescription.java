@@ -46,11 +46,13 @@ import org.apache.jena.query.QueryFactory;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.vocabulary.RDF;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * The dataspace's VoID description, at the well-known URI VoID registers (<code>/.well-known/void</code>): its dataset,
  * the SPARQL endpoint it is queried at, and its instances per class as class partitions, which the platform keeps
- * current as documents are written ({@link ClassStatistics}). Every response links to the dataset it describes
+ * in a file outside the store and current as documents are written ({@link ClassStatistics}). Every response links to the dataset it describes
  * (<code>Link: &lt;…/.well-known/void#dataset&gt;; rel="void:inDataset"</code>), and, like <code>/context</code>, it
  * answers a SPARQL query over itself: the drawer's class list asks it for the largest classes instead of counting every
  * typed resource in the store. Readable by whoever may query the endpoint, since that is who could count the classes
@@ -60,6 +62,8 @@ import org.apache.jena.vocabulary.RDF;
  */
 public class DatasetDescription
 {
+
+    private static final Logger log = LoggerFactory.getLogger(DatasetDescription.class);
 
     /** The fragment that identifies the dataset in its description */
     public static final String DATASET_FRAGMENT = "dataset";
@@ -133,14 +137,24 @@ public class DatasetDescription
     }
 
     /**
-     * Returns the description: the dataset, its endpoint and its class partitions as the store keeps them.
+     * Returns the description: the dataset, its endpoint and its class partitions as they are kept for its store. A
+     * store without counts, or whose counts cannot be read, is described without partitions.
      *
      * @return description model
      */
     public Model getDescription()
     {
         Resource dataset = org.apache.jena.rdf.model.ResourceFactory.createResource(getDatasetURI(getUriInfo().getBaseUriBuilder()).toString());
-        Model description = getSystem().getServiceContext(getDataspace().getService()).getUncachedSPARQLClient().loadModel(ClassStatistics.describe(dataset));
+        Model description;
+        try
+        {
+            description = getSystem().getClassStatistics().describe(ClassStatistics.key(getDataspace().getService().getSPARQLEndpoint().getURI()), dataset);
+        }
+        catch (java.io.IOException ex)
+        {
+            if (log.isWarnEnabled()) log.warn("Class statistics of <{}> not read: {}", getDataspace().getService().getSPARQLEndpoint(), ex.getMessage());
+            description = org.apache.jena.rdf.model.ModelFactory.createDefaultModel();
+        }
 
         description.add(dataset, RDF.type, VoID.Dataset).
             add(dataset, VoID.sparqlEndpoint, description.createResource(getUriInfo().getBaseUriBuilder().path(Dispatcher.class, "getSPARQLEndpoint").build().toString()));

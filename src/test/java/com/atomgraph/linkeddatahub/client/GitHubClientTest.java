@@ -40,6 +40,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -63,6 +64,9 @@ public class GitHubClientTest
     private String fileSha = null; // null = file does not exist on the fake server
     private byte[] fileContent = null;
     private int rateLimitResponses = 0; // number of upcoming requests to answer with 429
+    private int spentQuotaResponses = 0; // number of upcoming requests to answer with 403 for a spent quota
+    private long quotaReset = 0; // x-ratelimit-reset of those, in epoch seconds
+    private int serverErrorResponses = 0; // number of upcoming requests to answer with 500
     private int conflictResponses = 0; // number of upcoming writes to answer with 409
     private int commitCount = 2; // number of commits in the fake file history
 
@@ -79,13 +83,14 @@ public class GitHubClientTest
     @BeforeEach
     public void setUp() throws IOException
     {
-        server = HttpServer.create(new InetSocketAddress(0), 0);
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", this::handle);
         server.start();
 
         httpClient = ClientBuilder.newClient();
-        gitHubClient = new GitHubClient(httpClient, URI.create("http://localhost:" + server.getAddress().getPort()),
+        gitHubClient = new GitHubClient(httpClient, URI.create("http://127.0.0.1:" + server.getAddress().getPort()),
             "test-token", "acme", "graphs", "main");
+        gitHubClient.serverErrorRetryDelayMillis = 1;
     }
 
     @AfterEach
@@ -110,6 +115,25 @@ public class GitHubClientTest
             rateLimitResponses--;
             exchange.getResponseHeaders().set("Retry-After", "0");
             exchange.sendResponseHeaders(429, -1);
+            exchange.close();
+            return;
+        }
+
+        if (spentQuotaResponses > 0)
+        {
+            spentQuotaResponses--;
+            exchange.getResponseHeaders().set("x-ratelimit-limit", "5000");
+            exchange.getResponseHeaders().set("x-ratelimit-remaining", "0");
+            exchange.getResponseHeaders().set("x-ratelimit-reset", Long.toString(quotaReset));
+            exchange.sendResponseHeaders(403, -1);
+            exchange.close();
+            return;
+        }
+
+        if (serverErrorResponses > 0)
+        {
+            serverErrorResponses--;
+            exchange.sendResponseHeaders(500, -1);
             exchange.close();
             return;
         }
@@ -338,6 +362,30 @@ public class GitHubClientTest
     }
 
     @Test
+    public void testRequestGitHubFailsToServeIsRetried()
+    {
+        serverErrorResponses = 2;
+
+        GitHubClient.Commit commit = gitHubClient.putFile("graphs/doc.nt", "v1".getBytes(StandardCharsets.UTF_8), "PUT", "agent");
+
+        assertNotNull(commit.commitSha());
+        assertEquals(0, serverErrorResponses, "both failures were answered and asked again");
+    }
+
+    @Test
+    public void testRequestGitHubKeepsFailingToServeFailsWhenRetriesAreExhausted()
+    {
+        gitHubClient.putFile("graphs/doc.nt", "v1".getBytes(StandardCharsets.UTF_8), "PUT", "agent");
+        received.clear();
+        serverErrorResponses = 100;
+
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> gitHubClient.getFileAtCommit("graphs/doc.nt", "commit-2"));
+
+        assertTrue(ex.getMessage().contains("failed with status 500"), ex.getMessage());
+        assertEquals(1 + GitHubClient.MAX_SERVER_ERROR_RETRIES, received.size(), "the request, then a bounded number of retries");
+    }
+
+    @Test
     public void testRateLimitedRequestIsRetried()
     {
         gitHubClient.putFile("graphs/doc.nt", "v1".getBytes(StandardCharsets.UTF_8), "PUT", "agent");
@@ -348,6 +396,44 @@ public class GitHubClientTest
 
         assertTrue(content.isPresent());
         assertEquals(2, received.size()); // 429 response, then the retry
+    }
+
+    /**
+     * A spent quota (403, <code>x-ratelimit-remaining: 0</code>, no <code>Retry-After</code>) that resets in minutes
+     * fails the request at once: a retry seconds later is refused again, and waiting for it held up a document's GET
+     * (its Memento link) long enough for a WebID read during authentication to time out.
+     */
+    @Test
+    public void testSpentQuotaIsNotRetriedBeforeItsReset()
+    {
+        gitHubClient.putFile("graphs/doc.nt", "v1".getBytes(StandardCharsets.UTF_8), "PUT", "agent");
+        received.clear();
+        spentQuotaResponses = 100;
+        quotaReset = Instant.now().getEpochSecond() + 3600;
+
+        long start = System.nanoTime();
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> gitHubClient.getLatestCommit("graphs/doc.nt"));
+        long elapsedMillis = (System.nanoTime() - start) / 1_000_000;
+
+        assertTrue(ex.getMessage().contains("failed with status 403"), ex.getMessage());
+        assertEquals(1, received.size(), "the request is not sent again before the quota is reset");
+        assertTrue(elapsedMillis < 1000, "no wait for a reset an hour off, took " + elapsedMillis + "ms");
+    }
+
+    /**
+     * A spent quota that resets within {@link GitHubClient#MAX_RATE_LIMIT_RESET_WAIT_SECONDS} is waited for and the
+     * request retried.
+     */
+    @Test
+    public void testSpentQuotaResettingNowIsRetried()
+    {
+        gitHubClient.putFile("graphs/doc.nt", "v1".getBytes(StandardCharsets.UTF_8), "PUT", "agent");
+        received.clear();
+        spentQuotaResponses = 1;
+        quotaReset = Instant.now().getEpochSecond() - 1; // already reset
+
+        assertTrue(gitHubClient.getLatestCommit("graphs/doc.nt").isPresent());
+        assertEquals(2, received.size()); // 403 response, then the retry
     }
 
     @Test

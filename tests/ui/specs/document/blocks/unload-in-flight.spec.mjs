@@ -70,10 +70,10 @@ test.describe('leaving the page mid-flight', { tag: '@owner' }, () => {
         });
 
         // The view lookup of a resource block, dropped at the network: one per block, so one failure
-        // per block reports. The lookup is the GET; the POSTs to the same path are the document chain's
-        // metadata lookups, and dropping those would fail the document instead of its blocks.
-        await page.route(/\/ns\?query=/, route =>
-            route.request().method() === 'GET' ? route.abort('failed') : route.continue());
+        // per block reports. The lookup is told by its query; the other POSTs to the same path are the
+        // document chain's metadata lookups, and dropping those would fail the document instead of its blocks.
+        await page.route(/\/ns(\?|$)/, route =>
+            (route.request().postData() ?? '').includes('ldh:appliesTo') ? route.abort('failed') : route.continue());
 
         await goto(page, conceptPage('espresso'));
 

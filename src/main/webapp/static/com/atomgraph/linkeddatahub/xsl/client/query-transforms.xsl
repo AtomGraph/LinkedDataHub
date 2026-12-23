@@ -145,6 +145,132 @@ extension-element-prefixes="ixsl"
         <xsl:sequence select="$query//json:map[json:string[@key = 'type'] = 'pattern'][json:string[@key = 'subType'] = 'bgp']/json:array[@key = 'triples']/json:map[json:map[@key = 'subject'][json:string[@key = 'subType'] = 'variable'][json:string[@key = 'value'] = $var-name]]"/>
     </xsl:function>
 
+    <!-- What a new instance has to be, to belong in the list of a view shown about the resource $about: map{ 'property',
+         'inverse', 'class' }, read from the view's own query ($about already replaced with the resource's URI in it).
+         The property is the constant predicate that joins the resource to the listed variable, the first one projected:
+         inverse when the resource is the object, as in ?order schema:customer $about, so that the triple is the new
+         instance's own; otherwise the triple is the resource's, as in $about schema:orderedItem ?item. The class is the
+         constant one the pattern gives the variable, and is left out when it gives none.
+
+         A query can be satisfied in several ways (ldh:create-ways), and any one will do: one with the resource as
+         subject is preferred, then the first in the order of the query. Empty when no single triple between the two is
+         enough: the resource is reached over other resources, or it takes two triples -->
+    <xsl:function name="ldh:view-create" as="map(xs:string, item())?">
+        <xsl:param name="query" as="element(json:map)"/>
+        <xsl:param name="about" as="xs:anyURI"/>
+        <xsl:variable name="ways" select="ldh:create-ways($query, ldh:first-var-name($query), $about)[map:contains(., 'property')]" as="map(xs:string, item())*"/>
+
+        <xsl:sequence select="($ways[not(?inverse)], $ways)[1]"/>
+    </xsl:function>
+
+    <!-- The ways the solutions of a query or graph pattern can come to list a resource as $var-name, each a map of what the
+         pattern says of that resource: the link between it and $about ('property' and 'inverse') and its 'class'. A map
+         without a link or a class says nothing of it.
+
+         The patterns of a group hold together, so a way through the group is a way through every one of them; the branches
+         of a UNION are alternatives. A way that needs two links, or two classes, is none: Create writes one of each.
+         What does not have to hold for a resource to be listed says nothing: OPTIONAL, MINUS, FILTER NOT EXISTS. FILTER
+         EXISTS has to hold, and is read as the pattern in it. Other filters, BIND and VALUES are not evaluated. A
+         resource that SERVICE has to match is on another endpoint, where Create does not write: no way -->
+    <xsl:function name="ldh:create-ways" as="map(xs:string, item())*">
+        <xsl:param name="pattern" as="element(json:map)"/>
+        <xsl:param name="var-name" as="xs:string"/>
+        <xsl:param name="about" as="xs:anyURI"/>
+        <xsl:variable name="sub-type" select="$pattern/json:string[@key = 'subType']" as="xs:string?"/>
+        <xsl:variable name="patterns" select="$pattern/json:array[@key = 'patterns']/json:map" as="element(json:map)*"/>
+
+        <xsl:choose>
+            <!-- a variable is the subquery's own unless it is projected; one projected under another name goes by the
+                 name it has inside, and one projected from an expression is computed, so nothing is said of it -->
+            <xsl:when test="$pattern/json:string[@key = 'type'] = 'query'">
+                <xsl:variable name="projection" select="$pattern/json:array[@key = 'variables']/json:map" as="element(json:map)*"/>
+                <xsl:variable name="inner-var-name" as="xs:string?" select="
+                    if ($projection/json:string[@key = 'type'] = 'wildcard') then $var-name
+                    else ($projection[json:string[@key = 'subType'] = 'variable'][json:string[@key = 'value'] = $var-name],
+                        $projection[json:map[@key = 'variable']/json:string[@key = 'value'] = $var-name]/json:map[@key = 'expression'][json:string[@key = 'subType'] = 'variable'])[1]/json:string[@key = 'value']"/>
+
+                <xsl:sequence select="if ($inner-var-name) then ldh:create-ways($pattern/json:map[@key = 'where'], $inner-var-name, $about) else map{}"/>
+            </xsl:when>
+            <xsl:when test="$sub-type = 'bgp'">
+                <xsl:sequence select="ldh:join-create-ways(for $triple in $pattern/json:array[@key = 'triples']/json:map return array{ ldh:triple-create-ways($triple, $var-name, $about) })"/>
+            </xsl:when>
+            <xsl:when test="$sub-type = ('group', 'graph')">
+                <xsl:sequence select="ldh:join-create-ways(for $member in $patterns return array{ ldh:create-ways($member, $var-name, $about) })"/>
+            </xsl:when>
+            <xsl:when test="$sub-type = 'union'">
+                <xsl:sequence select="ldh:distinct-create-ways($patterns ! ldh:create-ways(., $var-name, $about))"/>
+            </xsl:when>
+            <xsl:when test="$sub-type = 'filter' and $pattern/json:map[@key = 'expression'][json:string[@key = 'subType'] = 'patternOperation'][json:string[@key = 'operator'] = 'exists']">
+                <xsl:sequence select="ldh:create-ways($pattern/json:map[@key = 'expression']/(json:map[@key = 'args'], json:array[@key = 'args']/json:map)[1], $var-name, $about)"/>
+            </xsl:when>
+            <xsl:when test="$sub-type = 'service' and $patterns/descendant-or-self::json:map[json:string[@key = 'subType'] = 'variable']/json:string[@key = 'value'] = $var-name"/>
+            <xsl:otherwise>
+                <xsl:sequence select="map{}"/>
+            </xsl:otherwise>
+        </xsl:choose>
+    </xsl:function>
+
+    <!-- what one triple pattern says of the resource listed as $var-name: its link to $about, its class, or nothing -->
+    <xsl:function name="ldh:triple-create-ways" as="map(xs:string, item())*">
+        <xsl:param name="triple" as="element(json:map)"/>
+        <xsl:param name="var-name" as="xs:string"/>
+        <xsl:param name="about" as="xs:anyURI"/>
+        <xsl:variable name="subject" select="$triple/json:map[@key = 'subject']" as="element(json:map)"/>
+        <xsl:variable name="predicate" select="$triple/json:map[@key = 'predicate']" as="element(json:map)"/>
+        <xsl:variable name="object" select="$triple/json:map[@key = 'object']" as="element(json:map)"/>
+
+        <xsl:choose>
+            <xsl:when test="$subject[json:string[@key = 'subType'] = 'namedNode']/json:string[@key = 'value'] = $about and $object[json:string[@key = 'subType'] = 'variable']/json:string[@key = 'value'] = $var-name">
+                <xsl:sequence select="ldh:path-create-ways($predicate, false())"/>
+            </xsl:when>
+            <xsl:when test="$subject[json:string[@key = 'subType'] = 'variable']/json:string[@key = 'value'] = $var-name and $object[json:string[@key = 'subType'] = 'namedNode']/json:string[@key = 'value'] = $about">
+                <xsl:sequence select="ldh:path-create-ways($predicate, true())"/>
+            </xsl:when>
+            <xsl:when test="$subject[json:string[@key = 'subType'] = 'variable']/json:string[@key = 'value'] = $var-name and $predicate[json:string[@key = 'subType'] = 'namedNode']/json:string[@key = 'value'] = '&rdf;type' and $object/json:string[@key = 'subType'] = 'namedNode'">
+                <xsl:sequence select="map{ 'class': xs:anyURI($object/json:string[@key = 'value']) }"/>
+            </xsl:when>
+            <xsl:otherwise>
+                <xsl:sequence select="map{}"/>
+            </xsl:otherwise>
+        </xsl:choose>
+    </xsl:function>
+
+    <!-- The links a predicate between the two resources stands for. ^ and | are read as the reversed triple and the UNION
+         they abbreviate; no other path (a sequence, +, *, ?, a negated set) or variable is a constant predicate -->
+    <xsl:function name="ldh:path-create-ways" as="map(xs:string, item())*">
+        <xsl:param name="predicate" as="element(json:map)"/>
+        <xsl:param name="inverse" as="xs:boolean"/>
+        <xsl:variable name="sub-type" select="$predicate/json:string[@key = 'subType']" as="xs:string?"/>
+        <xsl:variable name="items" select="$predicate/json:array[@key = 'items']/json:map" as="element(json:map)*"/>
+
+        <xsl:sequence select="
+            if ($sub-type = 'namedNode') then map{ 'property': xs:anyURI($predicate/json:string[@key = 'value']), 'inverse': $inverse }
+            else if ($sub-type = '^') then ldh:path-create-ways($items[1], not($inverse))
+            else if ($sub-type = '|') then ldh:distinct-create-ways($items ! ldh:path-create-ways(., $inverse))
+            else map{}"/>
+    </xsl:function>
+
+    <!-- the ways through patterns that all have to hold, given the ways through each: every combination that agrees on the
+         link and on the class. Distinct at every step, so there are never more than the links and classes of the query combine to -->
+    <xsl:function name="ldh:join-create-ways" as="map(xs:string, item())*">
+        <xsl:param name="members" as="array(map(xs:string, item()))*"/>
+
+        <xsl:sequence select="fold-left($members, map{}, function($left, $right) {
+            ldh:distinct-create-ways(
+                for $a in $left, $b in array:flatten($right) return
+                    if (every $key in map:keys($a)[map:contains($b, .)] satisfies $a($key) = $b($key)) then map:merge(($a, $b)) else ()
+            )
+        })"/>
+    </xsl:function>
+
+    <xsl:function name="ldh:distinct-create-ways" as="map(xs:string, item())*">
+        <xsl:param name="ways" as="map(xs:string, item())*"/>
+
+        <xsl:for-each-group select="$ways" group-by="string-join((?property, ?inverse, ?class), ' ')">
+            <xsl:sequence select="."/>
+        </xsl:for-each-group>
+    </xsl:function>
+
     <!-- Construct parser-independent RDF terms in the Traqula AST shape from a SPARQL token used by
          the query rewrites. Parsed terms are already typed objects and are copied unchanged. -->
     <xsl:function name="ldh:term-node" as="element(json:map)">

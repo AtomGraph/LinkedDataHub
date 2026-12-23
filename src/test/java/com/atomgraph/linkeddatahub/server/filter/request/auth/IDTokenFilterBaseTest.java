@@ -21,6 +21,7 @@ import com.atomgraph.linkeddatahub.dataspaces.model.AdminDataspace;
 import com.atomgraph.linkeddatahub.model.auth.Agent;
 import com.atomgraph.linkeddatahub.model.auth.impl.AgentImpl;
 import com.atomgraph.linkeddatahub.server.security.IDTokenSecurityContext;
+import com.atomgraph.linkeddatahub.server.util.Sessions;
 import org.apache.jena.enhanced.BuiltinPersonalities;
 import org.apache.jena.sys.JenaSystem;
 import com.atomgraph.linkeddatahub.vocabulary.FOAF;
@@ -43,7 +44,12 @@ import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
+import java.io.IOException;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
@@ -56,6 +62,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -95,6 +104,8 @@ public class IDTokenFilterBaseTest
     @Mock private AdminDataspace adminDataspace;
 
     private IDTokenFilterBase filter;
+    private Sessions sessions;
+    private Instant now; // what the sessions' clock reads
 
     @BeforeAll
     public static void initKeys() throws NoSuchAlgorithmException
@@ -109,7 +120,7 @@ public class IDTokenFilterBaseTest
     }
 
     @BeforeEach
-    public void setUp()
+    public void setUp() throws IOException
     {
         JsonObject jwk = Json.createObjectBuilder().
             add("kty", "RSA").
@@ -124,6 +135,15 @@ public class IDTokenFilterBaseTest
         // a refresh token is stored for every subject
         lenient().when(system.getRefreshToken(anyString())).thenReturn("stored-refresh-token");
         lenient().when(adminDataspace.getBaseURI()).thenReturn(ADMIN_BASE);
+        now = Instant.now();
+        Clock clock = new Clock()
+        {
+            @Override public ZoneId getZone() { return ZoneOffset.UTC; }
+            @Override public Clock withZone(ZoneId zone) { return this; }
+            @Override public Instant instant() { return now; }
+        };
+        sessions = new Sessions(null, Duration.ofDays(7), clock);
+        lenient().when(system.getSessions()).thenReturn(sessions);
 
         filter = new TestIDTokenFilter(system, adminDataspace);
     }
@@ -200,6 +220,76 @@ public class IDTokenFilterBaseTest
 
         SecurityContext context = filter.authenticate(request);
         assertEquals(refreshed, ((IDTokenSecurityContext) context).getJWTToken());
+    }
+
+    /** The control for the session tests: a verified token of a login in force is authenticated */
+    @Test
+    public void testTokenOfSessionInForceAuthenticated()
+    {
+        cacheAccount(ADMIN_BASE);
+        sendCookie(createToken(Instant.now().plusSeconds(3600), rsa(keyPair)));
+
+        assertNotNull(filter.authenticate(request));
+    }
+
+    /** A token no login was made with here is no credential, however well the provider signed it */
+    @Test
+    public void testTokenWithoutSessionNotAuthenticated()
+    {
+        sendCookieOfNoSession(createToken(Instant.now().plusSeconds(3600), rsa(keyPair)));
+
+        assertNull(filter.authenticate(request));
+    }
+
+    /** After logging out, the token authenticates nothing, in the browser that logged out or in a copy */
+    @Test
+    public void testTokenOfEndedSessionNotAuthenticated() throws IOException
+    {
+        String token = createToken(Instant.now().plusSeconds(3600), rsa(keyPair));
+        sendCookie(token);
+        sessions.end(token);
+
+        assertNull(filter.authenticate(request));
+    }
+
+    /** An expired token of an ended session is not refreshed: the refresh token stored for its subject is not read */
+    @Test
+    public void testExpiredTokenOfEndedSessionNotRefreshed() throws IOException
+    {
+        String token = createToken(Instant.now().minusSeconds(3600), rsa(keyPair));
+        sendCookie(token);
+        sessions.end(token);
+
+        assertNull(filter.authenticate(request));
+        verify(system, never()).getRefreshToken(anyString());
+    }
+
+    /** A session is in force for a limited time after its login, whether or not the provider would go on refreshing it */
+    @Test
+    public void testTokenOfSessionPastTheLimitNotRefreshed()
+    {
+        sendCookie(createToken(Instant.now().minusSeconds(3600), rsa(keyPair)));
+        now = now.plus(Duration.ofDays(7));
+
+        assertNull(filter.authenticate(request));
+        verify(system, never()).getRefreshToken(anyString());
+    }
+
+    /** The token a refresh returns is its session's: in force with it, and ended with it */
+    @Test
+    public void testRefreshedTokenIsItsSessions() throws IOException
+    {
+        String refreshed = createToken(Instant.now().plusSeconds(7200), rsa(keyPair));
+        ((TestIDTokenFilter) filter).refreshedToken = refreshed;
+        cacheAccount(ADMIN_BASE);
+        String token = createToken(Instant.now().minusSeconds(3600), rsa(keyPair));
+        sendCookie(token);
+
+        assertNotNull(filter.authenticate(request));
+        assertTrue(sessions.isLive(refreshed));
+
+        sessions.end(token);
+        assertFalse(sessions.isLive(refreshed));
     }
 
     /** An account cached for a token on another dataspace is not this one's: neither its admin dataset nor the root's has one, and the token is not authenticated */
@@ -319,7 +409,22 @@ public class IDTokenFilterBaseTest
         return model;
     }
 
+    /** Sends the token as the cookie of a login in force */
     private void sendCookie(String token)
+    {
+        try
+        {
+            sessions.start(token);
+        }
+        catch (IOException ex)
+        {
+            throw new IllegalStateException(ex);
+        }
+        sendCookieOfNoSession(token);
+    }
+
+    /** Sends the token as a cookie, without a login having been made with it */
+    private void sendCookieOfNoSession(String token)
     {
         when(request.getCookies()).thenReturn(Map.of(IDTokenFilterBase.COOKIE_NAME, new Cookie.Builder(IDTokenFilterBase.COOKIE_NAME).value(token).build()));
     }

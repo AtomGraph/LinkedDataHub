@@ -104,18 +104,13 @@
     rdfs:label "Series variable name" ;
     rdfs:isDefinedBy : .
 
-:view a owl:ObjectProperty ;
-    rdfs:domain rdf:Property ;
-    rdfs:range :View ;
-    rdfs:label "Property view" ;
-    rdfs:comment "Attaches a view to a property for forward relationships ($about property ?value)" ;
-    rdfs:isDefinedBy : .
-
-:inverseView a owl:ObjectProperty ;
-    rdfs:domain rdf:Property ;
-    rdfs:range :View ;
-    rdfs:label "Inverse property view" ;
-    rdfs:comment "Attaches a view to a property for inverse relationships (?value property $about)" ;
+:appliesTo a owl:ObjectProperty ;
+    rdfs:domain [ a owl:Class ;
+        owl:unionOf ( :View :Chart )
+    ] ;
+    rdfs:range rdfs:Class ;
+    rdfs:label "Applies to" ;
+    rdfs:comment "Attaches a view or a chart to a class: it is shown for every instance of the class or of a subclass, with $about in its query standing for the instance" ;
     rdfs:isDefinedBy : .
 
 :showWhenEmpty a owl:DatatypeProperty ;
@@ -158,6 +153,27 @@
     rdfs:range xsd:string ;
     rdfs:label "Outcome" ;
     rdfs:comment "How the turn went, in one line: rows or resources returned, documents written, no results, or the failure's message" ;
+    rdfs:isDefinedBy : .
+
+:resultCount a owl:DatatypeProperty ;
+    rdfs:domain :ChatTurn ;
+    rdfs:range xsd:long ;
+    rdfs:label "Result count" ;
+    rdfs:comment "How many rows (or resources) the execution's whole result held when the question was asked; a replay of the plan is compared with it" ;
+    rdfs:isDefinedBy : .
+
+:resultDigest a owl:DatatypeProperty ;
+    rdfs:domain :ChatTurn ;
+    rdfs:range xsd:string ;
+    rdfs:label "Result digest" ;
+    rdfs:comment "The plan service's fingerprint of the execution's whole result, by which a later run of the plan can be told to have returned the same or something else" ;
+    rdfs:isDefinedBy : .
+
+:unmatchedValues a owl:DatatypeProperty ;
+    rdfs:domain :ChatTurn ;
+    rdfs:range xsd:integer ;
+    rdfs:label "Unmatched values" ;
+    rdfs:comment "How many values in the answer (numbers, dates) the execution's result does not hold" ;
     rdfs:isDefinedBy : .
 
 # CLASSES

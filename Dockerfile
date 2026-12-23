@@ -91,17 +91,17 @@ FROM atomgraph/fuseki:6.1.0 AS fuseki
 
 COPY --from=maven /usr/src/fuseki-module/target/linkeddatahub-fuseki.jar /fuseki/extra/linkeddatahub-fuseki.jar
 
-# the script and the SPARQL update the class-stats service runs from this image, before the store opens
+# the script and the SPARQL query the class-stats service runs from this image, before the store opens
 
 COPY platform/class-stats.sh /class-stats.sh
-COPY platform/class-stats.ru /class-stats.ru
+COPY platform/class-stats.rq /class-stats.rq
 
 ENTRYPOINT [ "sh", "-c", "exec \"$JAVA_HOME/bin/java\" $JAVA_OPTIONS -Djdk.httpclient.allowRestrictedHeaders=host -cp \"$FUSEKI_DIR/$FUSEKI_JAR:/fuseki/extra/*\" org.apache.jena.fuseki.main.cmds.FusekiServerCmd \"$@\"", "--" ]
 
 
 # ==============================
 
-FROM atomgraph/letsencrypt-tomcat:10.1.52
+FROM atomgraph/letsencrypt-tomcat:10.1.63
 
 LABEL maintainer="martynas@atomgraph.com"
 
@@ -138,6 +138,10 @@ ARG PACKAGE_ROOT=/var/www/linkeddatahub/packages
 # applied over the context dataset as it loads
 ARG SETTINGS_ROOT=/var/www/linkeddatahub/settings
 
+# where the stores' instances per class are kept, a file per store, as the drawer's class list reads them. Outside
+# the stores, which hold documents only, and on a volume the class-stats service writes its counts to
+ARG STATISTICS_ROOT=/var/www/linkeddatahub/statistics
+
 ENV SOURCE_COMMIT=$SOURCE_COMMIT
 
 WORKDIR $CATALINA_HOME
@@ -156,6 +160,8 @@ ENV CLIENT_STYLESHEET=$CLIENT_STYLESHEET
 
 ENV PACKAGE_ROOT=$PACKAGE_ROOT
 ENV SETTINGS_ROOT=$SETTINGS_ROOT
+
+ENV STATISTICS_ROOT=$STATISTICS_ROOT
 
 ENV PROXY_HOST=
 
@@ -282,9 +288,9 @@ COPY platform/select-root-services.rq select-root-services.rq
 
 COPY platform/select-agent-metadata.rq select-agent-metadata.rq
 
-# copy the SPARQL update that counts a store's instances per class after seeding
+# copy the SPARQL query that counts a store's instances per class after seeding
 
-COPY platform/class-stats.ru class-stats.ru
+COPY platform/class-stats.rq class-stats.rq
 
 # copy the metadata of built-in agents
 
@@ -338,6 +344,8 @@ RUN useradd --no-log-init -U ldh && \
     chown -R ldh:ldh "$PACKAGE_ROOT" && \
     mkdir -p "$SETTINGS_ROOT" && \
     chown -R ldh:ldh "$SETTINGS_ROOT" && \
+    mkdir -p "$STATISTICS_ROOT" && \
+    chown -R ldh:ldh "$STATISTICS_ROOT" && \
     mkdir -p /etc/letsencrypt/staging && \
     chown -R ldh:ldh /etc/letsencrypt/staging
 
