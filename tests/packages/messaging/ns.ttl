@@ -497,16 +497,14 @@ WHERE {
   </ForEach>
 </Sequence>"""^^rdf:XMLLiteral .
 
-# A note's replies, under the note they answer: the notes whose as:inReplyTo it is. Attached as an inverse view
-# (ldh:inverseView, shown on the resources in the property's range), since the link is stated by the reply.
-
-as:inReplyTo rdfs:range as:Note ;
-    ldh:inverseView :Replies .
+# A note's replies, under the note they answer: the notes whose as:inReplyTo it is. The view names the class it is
+# shown on (ldh:appliesTo), so the package states nothing about as:inReplyTo, which is not its term.
 
 :Replies a ldh:View ;
     dct:title "Replies" ;
     spin:query :SelectReplies ;
     ac:mode ac:TableMode ;
+    ldh:appliesTo as:Note ;
     ldh:showWhenEmpty false ;
     rdfs:isDefinedBy : .
 
