@@ -83,12 +83,12 @@ public class GitHubClientTest
     @BeforeEach
     public void setUp() throws IOException
     {
-        server = HttpServer.create(new InetSocketAddress(0), 0);
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", this::handle);
         server.start();
 
         httpClient = ClientBuilder.newClient();
-        gitHubClient = new GitHubClient(httpClient, URI.create("http://localhost:" + server.getAddress().getPort()),
+        gitHubClient = new GitHubClient(httpClient, URI.create("http://127.0.0.1:" + server.getAddress().getPort()),
             "test-token", "acme", "graphs", "main");
         gitHubClient.serverErrorRetryDelayMillis = 1;
     }
