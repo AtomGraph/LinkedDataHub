@@ -1,3 +1,9 @@
+## [Unreleased]
+### Fixed
+- `GET ns/{slug}/` answers with the ontology that document describes again (`ns/sales/` with `<ns/sales/#>`), when the namespace imports it, and with `404` when it does not; since 5.1.0 it answered with the namespace ontology, so a view or class defined in an imported ontology named under `ns/` could not be read from its own document
+- `ns/{slug}/` is readable by whoever may read `ns`: it is authorized on the namespace's authorization, where it was refused to everyone but in a dataspace that allows all reads. No authorization data changes
+- Clearing an ontology also purges the frontend's copies of `ns` and of the `ns/{slug}/` documents of its imports closure
+
 ## [6.8.1] - 2026-12-25
 ### Fixed
 - A document changed right after it was created no longer loses its commit to the versioning host: a commit sends the blob SHA the graph's last commit returned, a write refused with `422` is read again and retried as a `409` is, and a commit that fails logs what the host answered (#659)

@@ -27,14 +27,19 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 import jakarta.annotation.Priority;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.container.ContainerRequestFilter;
 import jakarta.ws.rs.container.PreMatching;
+import jakarta.ws.rs.core.UriBuilder;
+import jakarta.ws.rs.core.UriBuilderException;
 import org.apache.jena.graph.Graph;
 import org.apache.jena.graph.Node;
 import org.apache.jena.graph.NodeFactory;
@@ -375,6 +380,38 @@ public class OntologyFilter implements ContainerRequestFilter
         }
     }
     
+    /**
+     * Returns the ontologies of an imports closure by the documents that describe them: the URI of each one's
+     * document, which is its ontology IRI without the fragment, mapped to the ontology IRI. This is the relation
+     * {@link #addDocumentModel} files a closure graph by, read from the closure itself rather than from the cache,
+     * which evicts idle graphs. A member without a header, or with an anonymous one, names no document and is left
+     * out; of two ontologies sharing a document, the one the closure reaches first is kept.
+     *
+     * @param closure the graph of the imports closure: a union of its members, or a single ontology graph
+     * @return ontology IRIs by document URI, in closure order
+     */
+    public static Map<URI, String> getOntologyDocuments(Graph closure)
+    {
+        Map<URI, String> documents = new LinkedHashMap<>();
+        Stream<Graph> members = closure instanceof UnionGraph union ? Graphs.flatHierarchy(union).map(UnionGraph::getBaseGraph) : Stream.of(closure);
+        members.map(Graphs::findOntologyNameNode).
+            flatMap(Optional::stream).
+            filter(Node::isURI).
+            map(Node::getURI).
+            forEach(ontologyURI ->
+            {
+                try
+                {
+                    documents.putIfAbsent(UriBuilder.fromUri(ontologyURI).fragment(null).build().normalize(), ontologyURI);
+                }
+                catch (IllegalArgumentException | UriBuilderException ex) // an ontology IRI that is not a URI names no document here
+                {
+                    if (log.isDebugEnabled()) log.debug("Ontology IRI '{}' has no document URI", ontologyURI, ex);
+                }
+            });
+        return documents;
+    }
+
     /**
      * Retrieves application from the container request context.
      *

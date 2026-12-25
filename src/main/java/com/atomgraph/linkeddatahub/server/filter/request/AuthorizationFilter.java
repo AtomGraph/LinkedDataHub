@@ -45,6 +45,7 @@ import jakarta.ws.rs.container.ContainerRequestFilter;
 import jakarta.ws.rs.container.PreMatching;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.PathSegment;
+import jakarta.ws.rs.core.UriInfo;
 import org.apache.jena.irix.IRIx;
 import java.util.Set;
 import org.apache.jena.rdf.model.Model;
@@ -140,11 +141,7 @@ public class AuthorizationFilter implements ContainerRequestFilter
      */
     public Model authorize(ContainerRequestContext request, Resource agent, Resource accessMode)
     {
-        Resource accessTo = ResourceFactory.createResource(request.getUriInfo().getAbsolutePath().toString());
-        // the VoID description counts what the SPARQL endpoint holds, which anyone who may query the endpoint could count
-        // there: it is read on the endpoint's authorization rather than on one of its own
-        if (accessTo.getURI().equals(request.getUriInfo().getBaseUriBuilder().path(Dispatcher.class, "getDatasetDescription").build().toString()))
-            accessTo = ResourceFactory.createResource(request.getUriInfo().getBaseUriBuilder().path(Dispatcher.class, "getSPARQLEndpoint").build().toString());
+        Resource accessTo = ResourceFactory.createResource(getAccessTo(request.getUriInfo()).toString());
 
         // special case for PUT requests: if the document does not exist, check access on the *parent* URI instead -
         // acl:Write for a plain PUT, acl:Append for a create-only one (see getAccessMode()). Whether it exists is the
@@ -168,6 +165,36 @@ public class AuthorizationFilter implements ContainerRequestFilter
         if (authorizations == null && ACL.Read.equals(accessMode)) return authorizeUpload(request, agent);
 
         return authorizations;
+    }
+
+    /**
+     * Returns the URI a request is authorized on: its own, unless it is for a resource that is read on the
+     * authorization of the endpoint it belongs to.
+     * The VoID description counts what the SPARQL endpoint holds, which anyone who may query the endpoint could count
+     * there: it is read on the endpoint's authorization rather than on one of its own.
+     * A second-level ontology document (<code>ns/{slug}/</code>) holds an ontology of the namespace's imports closure,
+     * which anyone who may query the namespace endpoint could read there: it is decided on the namespace's
+     * authorization. It is no document of the store, so it has no ancestors an <code>acl:default</code> could reach it
+     * through, and an authorization naming <code>ns</code> names it alone.
+     *
+     * @param uriInfo URI info of the request
+     * @return the URI whose authorizations decide the request
+     */
+    public static URI getAccessTo(UriInfo uriInfo)
+    {
+        URI absolutePath = uriInfo.getAbsolutePath();
+
+        if (absolutePath.equals(uriInfo.getBaseUriBuilder().path(Dispatcher.class, "getDatasetDescription").build()))
+            return uriInfo.getBaseUriBuilder().path(Dispatcher.class, "getSPARQLEndpoint").build();
+
+        // the route decides, not the look of the path: the request is for a second-level ontology document only if the
+        // route's own template, filled with the request's second segment, gives the request's URI back
+        List<PathSegment> segments = uriInfo.getPathSegments(false);
+        if (segments.size() == 3 && !segments.get(1).getPath().isEmpty() && segments.get(2).getPath().isEmpty() &&
+                absolutePath.equals(uriInfo.getBaseUriBuilder().path(Dispatcher.class, "getSubOntology").buildFromEncoded(segments.get(1).getPath())))
+            return uriInfo.getBaseUriBuilder().path(Dispatcher.class, "getNamespace").build();
+
+        return absolutePath;
     }
 
     /**
