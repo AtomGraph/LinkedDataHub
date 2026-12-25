@@ -1,3 +1,13 @@
+## [6.8.1] - 2026-12-25
+### Fixed
+- A document changed right after it was created no longer loses its commit to the versioning host: a commit sends the blob SHA the graph's last commit returned, a write refused with `422` is read again and retried as a `409` is, and a commit that fails logs what the host answered (#659)
+
+### Changed
+- Rewriting a versioned document costs one request to the versioning host, not two, when this service made the file's last commit
+
+### Added
+- A release publishes the CLI, `com.atomgraph:linkeddatahub-cli`, to Maven Central (#658)
+
 ## [6.8.0] - 2026-12-23
 ### Migration
 - **BREAKING**: `ldh:view` and `ldh:inverseView` are gone, and a view attached with them no longer shows. Remove the triple from the property and name the classes on the view with `ldh:appliesTo`: those the property's `rdfs:domain` gave an `ldh:view`, and its `rdfs:range` an `ldh:inverseView`. A domain or range declared only to place a view can go too
