@@ -291,6 +291,12 @@ The TimeGate is replayed twice:
 - **Which dataspaces are versioned:** the model takes a document's dataspace as versioned or not. Which ones are, and
   with which repository, `GraphVersioningService` reads from the dataspace descriptions as they are when asked
   (`lds:versioningRepository`), building a repository again only when its description changes.
+- **How a commit is written to the host:** the model has a write schedule a commit and the commit end, made or
+  failed. How `GraphVersioningService` and `GitHubClient.putFile` write it is not described: the blob SHA of the
+  graph's last commit is kept and sent with the next one, so the host is not asked for it; a write the host refuses
+  with 409 or 422 (a SHA that is not the file's, or none for a file that exists) is sent again with the SHA read
+  from the host, a bounded number of times; and a commit that fails says what the host answered. None of it changes
+  when a commit is pending, made or failed, which is all the model takes from it.
 - **Mounts:** a `PUT` that would create a document under a mount point (`lds:Mount`) is refused with `409` before
   anything is written, as a `PUT` whose container is gone is. A request for a mounted URI never reaches the graph
   store: it is forwarded to the mount's target, which this model does not describe.
