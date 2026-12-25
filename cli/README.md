@@ -76,6 +76,23 @@ platform runs on; `make cli-version-check` fails when the copy differs, and the 
 `ldh --version` reports the version the jar was built at, read back from its `Implementation-Version`
 manifest entry.
 
+## As a library
+
+From the release after 6.8.0, each LinkedDataHub release also publishes the CLI to Maven Central, at the
+platform's version, so that a Java program can reuse its client, its credential loading and its commands:
+
+```xml
+<dependency>
+    <groupId>com.atomgraph</groupId>
+    <artifactId>linkeddatahub-cli</artifactId>
+    <version><!-- the platform version --></version>
+</dependency>
+```
+
+The published jar holds the classes alone, with their dependencies declared in its pom; `ldh.jar`, the
+runnable jar the launcher and the release archive take, is built beside it and is not published. The CLI
+logs nothing (`slf4j-nop`), and leaves that choice to a program that depends on it: there it is optional.
+
 ## Authentication
 
 Commands authenticate with the agent's WebID client certificate, in either format it comes in:
