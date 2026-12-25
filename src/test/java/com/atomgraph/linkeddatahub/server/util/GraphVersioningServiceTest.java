@@ -285,7 +285,7 @@ public class GraphVersioningServiceTest
         URI doc = URI.create("https://localhost:4443/doc/");
         CountDownLatch started = new CountDownLatch(1), release = new CountDownLatch(1);
         GitHubClient client = mock(GitHubClient.class);
-        when(client.putFile(anyString(), any(byte[].class), anyString(), anyString())).thenAnswer(invocation ->
+        when(client.putFile(anyString(), any(byte[].class), anyString(), anyString(), any())).thenAnswer(invocation ->
         {
             started.countDown();
             release.await();
@@ -321,7 +321,7 @@ public class GraphVersioningServiceTest
     {
         URI doc = URI.create("https://localhost:4443/doc/");
         GitHubClient client = mock(GitHubClient.class);
-        when(client.putFile(anyString(), any(byte[].class), anyString(), anyString())).
+        when(client.putFile(anyString(), any(byte[].class), anyString(), anyString(), any())).
             thenThrow(new IllegalStateException("repository unreachable")).
             thenReturn(new GitHubClient.Commit("abc123", "def456"));
         GraphVersioningService service = new GraphVersioningService(Map.of("https://localhost:4443/", new GraphVersioningService.Repository(client, "graphs")));
@@ -344,7 +344,7 @@ public class GraphVersioningServiceTest
     {
         URI doc = URI.create("https://localhost:4443/doc/");
         GitHubClient client = mock(GitHubClient.class);
-        when(client.putFile(anyString(), any(byte[].class), anyString(), anyString())).
+        when(client.putFile(anyString(), any(byte[].class), anyString(), anyString(), any())).
             thenReturn(new GitHubClient.Commit("abc123", "def456")).
             thenThrow(new IllegalStateException("repository unreachable"));
         GraphVersioningService service = new GraphVersioningService(Map.of("https://localhost:4443/", new GraphVersioningService.Repository(client, "graphs")));
@@ -397,7 +397,7 @@ public class GraphVersioningServiceTest
         GitHubClient client = mock(GitHubClient.class);
         when(client.getLatestCommit("graphs/doc.nt")).thenReturn(Optional.of(new GitHubClient.CommitInfo("sha-1", T1, "agent")));
         when(client.getLatestCommit("graphs/other.nt")).thenReturn(Optional.of(new GitHubClient.CommitInfo("sha-0", T1, "agent")));
-        when(client.putFile(anyString(), any(byte[].class), anyString(), anyString())).thenReturn(new GitHubClient.Commit("sha-2", "blob", T2));
+        when(client.putFile(anyString(), any(byte[].class), anyString(), anyString(), any())).thenReturn(new GitHubClient.Commit("sha-2", "blob", T2));
         GraphVersioningService service = service(client);
 
         assertEquals("sha-1", service.getLatestMemento(APP, BASE, doc).orElseThrow().sha());
@@ -461,7 +461,7 @@ public class GraphVersioningServiceTest
         CountDownLatch release = new CountDownLatch(1);
         GitHubClient client = mock(GitHubClient.class);
         when(client.getLatestCommit("graphs/doc.nt")).thenReturn(Optional.of(new GitHubClient.CommitInfo("sha-1", T1, "agent")));
-        when(client.putFile(anyString(), any(byte[].class), anyString(), anyString())).thenAnswer(invocation ->
+        when(client.putFile(anyString(), any(byte[].class), anyString(), anyString(), any())).thenAnswer(invocation ->
         {
             release.await();
             throw new IllegalStateException("repository unreachable");
@@ -487,7 +487,7 @@ public class GraphVersioningServiceTest
         URI doc = URI.create("https://localhost:4443/doc/");
         GitHubClient client = mock(GitHubClient.class);
         when(client.listCommits("graphs/doc.nt")).thenReturn(List.of(new GitHubClient.CommitInfo("sha-1", T1, "agent"))); // lagging
-        when(client.putFile(anyString(), any(byte[].class), anyString(), anyString())).thenReturn(new GitHubClient.Commit("sha-2", "blob", T2));
+        when(client.putFile(anyString(), any(byte[].class), anyString(), anyString(), any())).thenReturn(new GitHubClient.Commit("sha-2", "blob", T2));
         GraphVersioningService service = service(client);
 
         service.commitAsync(serviceContext(doc), APP, BASE, doc, "https://localhost:4443/agent#this", "PUT");
@@ -509,7 +509,7 @@ public class GraphVersioningServiceTest
         List<GitHubClient.CommitInfo> lagging = List.of(new GitHubClient.CommitInfo("sha-1", T1, "agent"));
         List<GitHubClient.CommitInfo> caughtUp = List.of(new GitHubClient.CommitInfo("sha-2", T2, "agent"), new GitHubClient.CommitInfo("sha-1", T1, "agent"));
         when(client.listCommits("graphs/doc.nt")).thenReturn(lagging).thenReturn(caughtUp);
-        when(client.putFile(anyString(), any(byte[].class), anyString(), anyString())).thenReturn(new GitHubClient.Commit("sha-2", "blob", T2));
+        when(client.putFile(anyString(), any(byte[].class), anyString(), anyString(), any())).thenReturn(new GitHubClient.Commit("sha-2", "blob", T2));
         GraphVersioningService service = service(client);
 
         service.commitAsync(serviceContext(doc), APP, BASE, doc, "https://localhost:4443/agent#this", "PUT");
@@ -556,7 +556,7 @@ public class GraphVersioningServiceTest
     {
         URI doc = URI.create("https://localhost:4443/doc/");
         GitHubClient client = mock(GitHubClient.class);
-        when(client.putFile(anyString(), any(byte[].class), anyString(), anyString())).thenReturn(new GitHubClient.Commit("sha-1", "blob", T1));
+        when(client.putFile(anyString(), any(byte[].class), anyString(), anyString(), any())).thenReturn(new GitHubClient.Commit("sha-1", "blob", T1));
         GraphVersioningService service = service(client);
         com.atomgraph.linkeddatahub.model.Service store = mock(com.atomgraph.linkeddatahub.model.Service.class);
         com.atomgraph.linkeddatahub.Application system = mock(com.atomgraph.linkeddatahub.Application.class);
@@ -574,7 +574,36 @@ public class GraphVersioningServiceTest
 
         service.commitAsync(system, versioned, doc, "https://localhost:4443/agent#this", "PUT");
         awaitSettled(service, doc);
-        verify(client).putFile(org.mockito.ArgumentMatchers.eq("graphs/doc.nt"), any(byte[].class), org.mockito.ArgumentMatchers.eq("PUT " + doc), org.mockito.ArgumentMatchers.eq("https://localhost:4443/agent#this"));
+        verify(client).putFile(org.mockito.ArgumentMatchers.eq("graphs/doc.nt"), any(byte[].class), org.mockito.ArgumentMatchers.eq("PUT " + doc), org.mockito.ArgumentMatchers.eq("https://localhost:4443/agent#this"), org.mockito.ArgumentMatchers.isNull());
+    }
+
+    /**
+     * The next commit of a graph sends the blob SHA its last commit returned, so the host is not asked for it; after a
+     * commit that failed the SHA is not known, and none is sent.
+     */
+    @Test
+    public void testACommitSendsTheBlobOfTheOneBeforeIt() throws Exception
+    {
+        URI doc = URI.create("https://localhost:4443/doc/");
+        GitHubClient client = mock(GitHubClient.class);
+        when(client.putFile(anyString(), any(byte[].class), anyString(), anyString(), any())).
+            thenReturn(new GitHubClient.Commit("sha-1", "blob-1", T1)).
+            thenThrow(new RuntimeException("GitHub commit failed with status 500")).
+            thenReturn(new GitHubClient.Commit("sha-3", "blob-3", T2));
+        GraphVersioningService service = service(client);
+        ServiceContext context = serviceContext(doc);
+
+        service.commitAsync(context, APP, BASE, doc, "agent", "PUT");
+        awaitSettled(service, doc);
+        service.commitAsync(context, APP, BASE, doc, "agent", "PATCH");
+        awaitSettled(service, doc);
+        service.commitAsync(context, APP, BASE, doc, "agent", "PATCH");
+        awaitSettled(service, doc);
+
+        org.mockito.InOrder inOrder = org.mockito.Mockito.inOrder(client);
+        inOrder.verify(client).putFile(org.mockito.ArgumentMatchers.eq("graphs/doc.nt"), any(byte[].class), anyString(), anyString(), org.mockito.ArgumentMatchers.isNull());
+        inOrder.verify(client).putFile(org.mockito.ArgumentMatchers.eq("graphs/doc.nt"), any(byte[].class), anyString(), anyString(), org.mockito.ArgumentMatchers.eq("blob-1"));
+        inOrder.verify(client).putFile(org.mockito.ArgumentMatchers.eq("graphs/doc.nt"), any(byte[].class), anyString(), anyString(), org.mockito.ArgumentMatchers.isNull());
     }
 
     private static ServiceContext serviceContext(URI doc)

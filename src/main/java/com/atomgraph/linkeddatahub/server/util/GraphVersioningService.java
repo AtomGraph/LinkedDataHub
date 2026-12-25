@@ -110,6 +110,14 @@ public class GraphVersioningService
         expirationPolicy(ExpirationPolicy.ACCESSED).
         expiration(1, TimeUnit.HOURS).
         build();
+    // the blob SHA of each graph's file, as the commit this service last made of the graph returned it: sent with the next
+    // commit of the graph, which then needs no read of the file's SHA from the host. Bounded and idle-expiring: without
+    // an entry the SHA is read from the host, as before
+    private final Map<URI, String> blobs = ExpiringMap.builder().
+        maxSize(10000).
+        expirationPolicy(ExpirationPolicy.ACCESSED).
+        expiration(1, TimeUnit.HOURS).
+        build();
     private volatile java.util.function.Consumer<URI> commitEndedListener = graphURI -> { }; // told when a graph's commit ended
     private final AtomicLong commitsEnded = new AtomicLong(); // counts the commits that ended, so what is read from the host while one ended is not kept
 
@@ -250,6 +258,9 @@ public class GraphVersioningService
                         failed.add(graphURI);
                     }
                     else failed.remove(graphURI);
+                    // the file's blob, for the next commit of the graph; not known after a failure or a deletion
+                    if (ex == null && commit != null && commit.blobSha() != null) blobs.put(graphURI, commit.blobSha());
+                    else blobs.remove(graphURI);
                     // what is known of the graph's versions changed: replaced or dropped before the commit stops being
                     // pending, so that a read which sees no commit pending never sees what was known before it
                     commitsEnded.incrementAndGet();
@@ -348,7 +359,9 @@ public class GraphVersioningService
             return null;
         }
 
-        GitHubClient.Commit commit = repository.client().putFile(path, toSortedNTriples(model), message, agentWebID);
+        // the blob this service last committed for the graph is the file's, unless something else wrote the branch: the
+        // client then reads it from the host and sends the write again
+        GitHubClient.Commit commit = repository.client().putFile(path, toSortedNTriples(model), message, agentWebID, blobs.get(graphURI));
         if (log.isDebugEnabled()) log.debug("Committed graph <{}> as '{}': {}", graphURI, path, commit.commitSha());
         return commit;
     }

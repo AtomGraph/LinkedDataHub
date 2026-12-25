@@ -69,6 +69,8 @@ public class GitHubClient
     public static final long SERVER_ERROR_RETRY_DELAY_MILLIS = 1000;
     /** Maximum retries on conflicting writes */
     public static final int MAX_CONFLICT_RETRIES = 3;
+    /** Status of a write the host cannot apply to the file it holds (the Contents API's answer to a missing or wrong blob SHA) */
+    public static final int UNPROCESSABLE_CONTENT = 422;
     /** Delay before the first conflict retry, multiplied by the attempt number on subsequent ones */
     public static final long CONFLICT_RETRY_DELAY_MILLIS = 200;
     /** Commits requested per page when walking a file's history */
@@ -135,9 +137,30 @@ public class GitHubClient
      */
     public Commit putFile(String path, byte[] content, String message, String authorName)
     {
+        return putFile(path, content, message, authorName, null);
+    }
+
+    /**
+     * Creates or updates a file on the branch, as {@link #putFile(String, byte[], String, String)} does, by a caller
+     * that knows the blob SHA the file has: the one its own last commit of the path returned ({@link Commit#blobSha()}).
+     * The first attempt then sends that SHA without asking the host for it, which saves a request for every write and
+     * does not depend on the host's reading catching up with a commit made a moment before. If the host refuses the
+     * write as conflicting (409) or as not matching the file it holds (422: no SHA for a file that exists, or a SHA
+     * that is not the file's), the SHA is read from the host and the write sent again.
+     *
+     * @param path file path within the repository
+     * @param content file content
+     * @param message commit message
+     * @param authorName commit author name (the agent's WebID)
+     * @param knownSha blob SHA the file is known to have, or null when it is not known
+     * @return the commit that was created
+     */
+    public Commit putFile(String path, byte[] content, String message, String authorName, String knownSha)
+    {
         for (int attempt = 0; ; attempt++)
         {
-            Optional<String> sha = getFileSha(path); // re-probed on every attempt: a conflict means this SHA has moved
+            // re-probed on every retry: a refusal means the SHA sent is not the file's
+            Optional<String> sha = attempt == 0 && knownSha != null ? Optional.of(knownSha) : getFileSha(path);
 
             JsonObjectBuilder builder = Json.createObjectBuilder().
                 add("message", message).
@@ -162,13 +185,18 @@ public class GitHubClient
                     return new Commit(commit.getString("sha"), result.getJsonObject("content").getString("sha"), datetime);
                 }
 
-                if (response.getStatus() == Response.Status.CONFLICT.getStatusCode() && attempt < MAX_CONFLICT_RETRIES)
+                // 422: the SHA sent is not the file's, or none was sent for a file that exists - the host's reading of
+                // a file lags behind a commit made a moment before, so a probe right after a create can miss it
+                if ((response.getStatus() == Response.Status.CONFLICT.getStatusCode() || response.getStatus() == UNPROCESSABLE_CONTENT) &&
+                        attempt < MAX_CONFLICT_RETRIES)
                 {
                     backOff(attempt, path);
                     continue;
                 }
 
-                throw new RuntimeException("GitHub commit of '" + path + "' to " + owner + "/" + repo + " failed with status " + response.getStatus());
+                String reason = response.hasEntity() ? response.readEntity(String.class) : "";
+                throw new RuntimeException("GitHub commit of '" + path + "' to " + owner + "/" + repo + " failed with status " + response.getStatus() +
+                    (reason.isBlank() ? "" : ": " + reason));
             }
         }
     }
