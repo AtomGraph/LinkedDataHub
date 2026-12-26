@@ -41,7 +41,7 @@ public class ClearOntologyTest
 
     private static final URI BASE = URI.create("https://localhost:4443/");
     private static final String NS = "https://localhost:4443/ns#";
-    private static final String SALES = "https://localhost:4443/ns/sales/#";
+    private static final String SALES = "https://localhost:4443/ns/sales#";
     private static final String FOAF = "http://xmlns.com/foaf/0.1/";
     private static final String OTHER_DATASPACE = "https://other.localhost:4443/ns#";
 
@@ -68,7 +68,7 @@ public class ClearOntologyTest
 
         Set<URI> documents = ClearOntology.getOntologyDocuments(OntologyFilter.loadOntology(repository, NS), BASE);
 
-        assertEquals(List.of(BASE.resolve("ns"), BASE.resolve("ns/sales/")), List.copyOf(documents));
+        assertEquals(List.of(BASE.resolve("ns"), BASE.resolve("ns/sales")), List.copyOf(documents));
     }
 
 }

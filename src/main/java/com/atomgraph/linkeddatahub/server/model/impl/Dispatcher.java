@@ -110,7 +110,7 @@ public class Dispatcher
      *
      * @return namespace resource
      */
-    @Path("ns/{slug}/")
+    @Path("ns/{slug}")
     public Class getSubOntology()
     {
         return Namespace.class;

@@ -69,7 +69,7 @@ public class ClearOntology
      * Clears this application's cached graphs and every assembled imports closure from memory.
      *
      * With an ontology URI, the proxy caches for it are purged as well, with the frontend's copies of the other
-     * ontology documents this dataspace serves (<code>ns</code> and <code>ns/{slug}/</code>), and its closure is reassembled
+     * ontology documents this dataspace serves (<code>ns</code> and <code>ns/{slug}</code>), and its closure is reassembled
      * before the response returns, so the next request already reads the new version. Without one,
      * nothing is reassembled and the closures rebuild lazily - which is what a caller wanting only a
      * cold cache, such as a test harness, should ask for.
@@ -115,7 +115,7 @@ public class ClearOntology
         // set of what a closure resolved would be correct only as far as the set is, and an incomplete one
         // fails silently, which is the failure this replaces. A clear is explicit, owner-only and rare
         // The frontend holds a copy of every ontology document the namespace endpoint served: the namespace's own
-        // (ns) and the second-level ones (ns/{slug}/) of the ontologies it imports. Which those are is known only to
+        // (ns) and the second-level ones (ns/{slug}) of the ontologies it imports. Which those are is known only to
         // the closure about to be discarded, so they are read from it before it goes
         Set<URI> servedDocs = new LinkedHashSet<>();
         if (endUserApp.getOntology() != null)

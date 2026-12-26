@@ -9,8 +9,8 @@ purge_cache "$FRONTEND_VARNISH_SERVICE"
 reset_packages
 clear_ontology
 
-# An ontology the namespace imports can be named under it, <ns/sales/#>, and its terms are then described by the
-# document <ns/sales/>. That document answers with the ontology it describes, the way <ns> answers with the namespace
+# An ontology the namespace imports can be named under it, <ns/sales#>, and its terms are then described by the
+# document <ns/sales>. That document answers with the ontology it describes, the way <ns> answers with the namespace
 # ontology: a client that reads a term's definition from the term's own document (a view attached to a class, for one)
 # finds it there. Like <ns>, it is no stored document, so it is readable by whom an authorization names it for with
 # acl:accessTo, here anyone, and a second-level address that is the document of no ontology the namespace imports is
@@ -19,12 +19,12 @@ clear_ontology
 namespace_doc="${END_USER_BASE_URL}ns"
 namespace="${namespace_doc}#"
 namespace_ontology_doc="${ADMIN_BASE_URL}ontologies/namespace/"
-sales_doc="${namespace_doc}/sales/"
+sales_doc="${namespace_doc}/sales"
 sales="${sales_doc}#"
 class="${sales}Order"
 query="${sales}OrdersOfCustomer"
 view="${sales}OrdersOfCustomerView"
-unknown_doc="${namespace_doc}/unknown/"
+unknown_doc="${namespace_doc}/unknown"
 
 rdf_type="http://www.w3.org/1999/02/22-rdf-syntax-ns#type"
 owl_ontology="http://www.w3.org/2002/07/owl#Ontology"
@@ -80,6 +80,12 @@ ldh admin create authorization \
 anonymous_get "$sales_doc"
 echo "DEBUG: GET ${sales_doc} before the import. Expected: ${STATUS_NOT_FOUND}  Got: ${STATUS}"
 [ "$STATUS" = "$STATUS_NOT_FOUND" ]
+
+# nor is a query answered there: it is no endpoint of the namespace until an ontology has it as its document
+
+query_status=$(curl -k -s -o /dev/null -w '%{http_code}' -G -H 'Accept: application/sparql-results+xml' --data-urlencode 'query=ASK {}' "$sales_doc")
+echo "DEBUG: query on ${sales_doc} before the import. Expected: ${STATUS_NOT_FOUND}  Got: ${query_status}"
+[ "$query_status" = "$STATUS_NOT_FOUND" ]
 
 # the ontology, in an admin document of its own, with a class and a view attached to it
 

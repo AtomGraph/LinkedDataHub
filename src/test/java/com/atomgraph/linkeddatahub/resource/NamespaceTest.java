@@ -103,7 +103,7 @@ public class NamespaceTest
 
     private static final URI BASE = URI.create("https://localhost:4443/");
     private static final String NS = "https://localhost:4443/ns#";
-    private static final String SALES = "https://localhost:4443/ns/sales/#";
+    private static final String SALES = "https://localhost:4443/ns/sales#";
     private static final Triple NS_CLASS = Triple.create(NodeFactory.createURI(NS + "Thing"), RDF.type.asNode(), OWL.Class.asNode());
     private static final Triple SALES_CLASS = Triple.create(NodeFactory.createURI(SALES + "Order"), RDF.type.asNode(), OWL.Class.asNode());
 
@@ -117,7 +117,7 @@ public class NamespaceTest
 
     /**
      * The endpoint as a request for the given path sees it: an end-user dataspace whose namespace ontology imports
-     * the ontology <code>ns/sales/#</code>, with the raw graphs in the repository and their closure injected.
+     * the ontology <code>ns/sales#</code>, with the raw graphs in the repository and their closure injected.
      */
     private static Namespace namespace(String path)
     {
@@ -173,7 +173,7 @@ public class NamespaceTest
     @Test
     public void testSubOntologyDocumentReturnsItsOntology()
     {
-        Namespace namespace = namespace("ns/sales/");
+        Namespace namespace = namespace("ns/sales");
 
         assertEquals(Optional.of(SALES), namespace.getOntologyURI());
         Graph body = body(namespace);
@@ -185,7 +185,7 @@ public class NamespaceTest
 
     /** A second-level address that is the document of no ontology in the closure is not found. */
     @ParameterizedTest
-    @ValueSource(strings = { "ns/unknown/", "ns/sales" })
+    @ValueSource(strings = { "ns/unknown", "ns/sales/" })
     public void testUnknownSubOntologyDocumentIsNotFound(String path)
     {
         Namespace namespace = namespace(path);
@@ -193,6 +193,10 @@ public class NamespaceTest
         assertEquals(Optional.empty(), namespace.getOntologyURI());
         NotFoundException ex = assertThrows(NotFoundException.class, () -> namespace.get(null, List.of(), List.of()));
         assertEquals(404, ex.getResponse().getStatus());
+        // a query is not answered there either: the address is no endpoint of the namespace
+        org.apache.jena.query.Query query = org.apache.jena.query.QueryFactory.create("ASK {}");
+        assertThrows(NotFoundException.class, () -> namespace.get(query, List.of(), List.of()));
+        assertThrows(NotFoundException.class, () -> namespace.post("ASK {}", null, List.of(), List.of(), List.of(), List.of()));
     }
 
     @Test

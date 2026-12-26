@@ -1,7 +1,7 @@
 ## [Unreleased]
 ### Fixed
-- `GET ns/{slug}/` answers with the ontology that document describes again (`ns/sales/` with `<ns/sales/#>`), when the namespace imports it, and with `404` when it does not; since 5.1.0 it answered with the namespace ontology, so a view or class defined in an imported ontology named under `ns/` could not be read from its own document. Like `ns`, the address is no stored document: it is readable by whom an authorization names it for with `acl:accessTo`
-- Clearing an ontology also purges the frontend's copies of `ns` and of the `ns/{slug}/` documents of its imports closure
+- `GET ns/{slug}` answers with the ontology that document describes again (`ns/sales` with `<ns/sales#>`), when the namespace imports it, and with `404` when it does not; since 5.1.0 it answered with the namespace ontology, so a view or class defined in an imported ontology named under `ns/` could not be read from its own document. Like `ns`, the address is no stored document: it is readable by whom an authorization names it for with `acl:accessTo`
+- Clearing an ontology also purges the frontend's copies of `ns` and of the `ns/{slug}` documents of its imports closure
 
 ## [6.8.1] - 2026-12-25
 ### Fixed

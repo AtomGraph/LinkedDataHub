@@ -106,7 +106,8 @@ public class Namespace extends com.atomgraph.core.model.impl.SPARQLEndpointImpl
      * If query is not provided, returns the graph of the ontology this address is the document of (which is
      * standalone, i.e. <em>not</em> the full ontology imports closure): the dataspace's namespace ontology on the
      * endpoint itself, and on a second-level document the ontology of the namespace's imports closure that the
-     * document describes. A second-level address that is the document of no such ontology is not found.
+     * document describes. A second-level address that is the document of no such ontology is not found, with a
+     * query or without one.
      * A query is answered over the namespace's imports closure, whichever of the addresses it is sent to.
      * Constructor instances are instantiated client-side from the ontology's <code>spin:constructor</code>
      * queries (fetched with a SPARQL query on this endpoint).
@@ -126,14 +127,14 @@ public class Namespace extends com.atomgraph.core.model.impl.SPARQLEndpointImpl
             @QueryParam(DEFAULT_GRAPH_URI) List<URI> defaultGraphUris, @QueryParam(NAMED_GRAPH_URI) List<URI> namedGraphUris)
     {
         checkNotVersioned(getUriInfo());
+        String ontologyURI = getOntologyURI().
+            orElseThrow(() -> new NotFoundException("No ontology of the namespace's imports closure has this document"));
 
         // if query param is not provided and the app is end-user, return the namespace ontology associated with this document
         if (query == null)
         {
             if (getDataspace().canAs(EndUserDataspace.class))
             {
-                String ontologyURI = getOntologyURI().
-                    orElseThrow(() -> new NotFoundException("No ontology of the namespace's imports closure has this document"));
                 if (log.isDebugEnabled()) log.debug("Returning raw namespace ontology: {}", ontologyURI);
                 // not returning the injected in-memory ontology because it is the full imports closure (a union view);
                 // the shared repository serves the standalone raw ontology graph
@@ -157,6 +158,7 @@ public class Namespace extends com.atomgraph.core.model.impl.SPARQLEndpointImpl
     {
         checkNotVersioned(getUriInfo());
         if (updateString != null) throw updateNotAllowed();
+        if (getOntologyURI().isEmpty()) throw new NotFoundException("No ontology of the namespace's imports closure has this document");
 
         // re-parse query to set explicit fallback base URI
         queryString = QueryFactory.create(queryString, getUriInfo().getAbsolutePath().toString()).toString();
@@ -174,7 +176,7 @@ public class Namespace extends com.atomgraph.core.model.impl.SPARQLEndpointImpl
     /**
      * Returns the IRI of the ontology that this resource is the document of.
      * The endpoint itself (<code>ns</code>) is the document of the dataspace's namespace ontology, whatever that is
-     * named. A second-level document (<code>ns/{slug}/</code>) is the document of the ontology in the namespace's
+     * named. A second-level document (<code>ns/{slug}</code>) is the document of the ontology in the namespace's
      * imports closure whose IRI, without its fragment, is this resource's URI: the closure is asked which ontologies
      * it holds, and nothing is made out of the request URI.
      *
