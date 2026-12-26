@@ -225,11 +225,6 @@ The other two are facts about the platform rather than its data, and nothing a r
   `AuthorizationFilter.authorize` puts the endpoint's URI in place of the description's before it asks the decision,
   since the description counts what the endpoint holds. The decision is then this model's, over the endpoint, an
   `acl:accessTo` target like any other.
-- **Second-level ontology documents:** a request for `<base>ns/{slug}/` is decided as one for `<base>ns`, the same
-  way: `AuthorizationFilter.getAccessTo` puts the namespace endpoint's URI in place of the document's, since the
-  document holds an ontology of the namespace's imports closure, which a query on the endpoint reads too. Only the
-  route's own shape is replaced (`ns/sales/`, not `ns/sales` or `ns/sales/orders/`), and the decision is this model's,
-  over the endpoint.
 - **The store's failures:** the model's store always answers. When it answers the authorization filter's queries with
   an error instead, the request is refused with `502`, or `504` on a read timeout, before any decision.
 - **What the graph store model leaves out:** concurrency, validation and the rest of the server's work; see its

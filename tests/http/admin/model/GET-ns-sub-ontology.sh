@@ -12,8 +12,9 @@ clear_ontology
 # An ontology the namespace imports can be named under it, <ns/sales/#>, and its terms are then described by the
 # document <ns/sales/>. That document answers with the ontology it describes, the way <ns> answers with the namespace
 # ontology: a client that reads a term's definition from the term's own document (a view attached to a class, for one)
-# finds it there. It is readable by whoever may read <ns>, here anyone, and a second-level address that is the document
-# of no ontology the namespace imports is not found.
+# finds it there. Like <ns>, it is no stored document, so it is readable by whom an authorization names it for with
+# acl:accessTo, here anyone, and a second-level address that is the document of no ontology the namespace imports is
+# not found.
 
 namespace_doc="${END_USER_BASE_URL}ns"
 namespace="${namespace_doc}#"
@@ -56,6 +57,23 @@ assert_absent() { # <what> <text>
     exit 1
   fi
 }
+
+# the address is no stored document and no authorization names it: it is refused, as any such address is
+
+anonymous_get "$sales_doc"
+echo "DEBUG: GET ${sales_doc} with no authorization. Expected: ${STATUS_FORBIDDEN}  Got: ${STATUS}"
+[ "$STATUS" = "$STATUS_FORBIDDEN" ]
+
+# an authorization names it, as the seeded one names <ns>: anyone may read it
+
+ldh admin create authorization \
+  -c "$OWNER_CERT_KEYSTORE" \
+  -p "$OWNER_CERT_PWD" \
+  --label "Public sales ontology access" \
+  --agent-class 'http://xmlns.com/foaf/0.1/Agent' \
+  --to "$sales_doc" \
+  --read \
+  "$ADMIN_BASE_URL" > /dev/null
 
 # before the import, the address is the document of no ontology in the closure
 
@@ -119,7 +137,7 @@ ldh admin clear ontology \
   --ontology "$namespace" \
   "$ADMIN_BASE_URL"
 
-# its document answers anyone with the ontology it describes: the header, the class and the view
+# its document answers with the ontology it describes: the header, the class and the view
 
 anonymous_get "$sales_doc"
 echo "DEBUG: GET ${sales_doc} after the import. Expected: ${STATUS_OK}  Got: ${STATUS}"
@@ -133,11 +151,11 @@ assert_triple "the sub-ontology's document lacks the view's class" "<${view}> <$
 
 assert_absent "the sub-ontology's document carries the namespace ontology" "<${namespace}> "
 
-# a second-level address that is the document of no imported ontology is not found
+# another second-level address is named by no authorization: the one given reaches the one document it names
 
 anonymous_get "$unknown_doc"
-echo "DEBUG: GET ${unknown_doc}. Expected: ${STATUS_NOT_FOUND}  Got: ${STATUS}"
-[ "$STATUS" = "$STATUS_NOT_FOUND" ]
+echo "DEBUG: GET ${unknown_doc}. Expected: ${STATUS_FORBIDDEN}  Got: ${STATUS}"
+[ "$STATUS" = "$STATUS_FORBIDDEN" ]
 
 # the namespace's own document is the namespace ontology alone, as before: it names the import and holds none of it
 

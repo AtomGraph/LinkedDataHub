@@ -18,11 +18,6 @@ package com.atomgraph.linkeddatahub.server.filter.request;
 import com.atomgraph.linkeddatahub.server.util.Authorizer;
 import com.atomgraph.linkeddatahub.vocabulary.ACL;
 import jakarta.ws.rs.HttpMethod;
-import java.net.URI;
-import org.glassfish.jersey.internal.MapPropertiesDelegate;
-import org.glassfish.jersey.server.ContainerRequest;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.rdf.model.Resource;
@@ -40,49 +35,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
  */
 public class AuthorizationFilterTest
 {
-
-    // getAccessTo: the URI whose authorizations decide a request
-
-    private static final URI BASE = URI.create("https://localhost:4443/");
-
-    private static URI accessTo(String path)
-    {
-        return AuthorizationFilter.getAccessTo(new ContainerRequest(BASE, BASE.resolve(path), HttpMethod.GET, null, new MapPropertiesDelegate(), null).getUriInfo());
-    }
-
-    @Test
-    public void testDocumentIsAuthorizedOnItself()
-    {
-        assertEquals(BASE, accessTo(""));
-        assertEquals(BASE.resolve("docs/sales/"), accessTo("docs/sales/"));
-        assertEquals(BASE.resolve("sparql"), accessTo("sparql"));
-        assertEquals(BASE.resolve("ns"), accessTo("ns"));
-        assertEquals(BASE.resolve("ns"), accessTo("ns?query=ASK%20%7B%7D"));
-    }
-
-    @Test
-    public void testDatasetDescriptionIsAuthorizedOnSparqlEndpoint()
-    {
-        assertEquals(BASE.resolve("sparql"), accessTo(".well-known/void"));
-    }
-
-    /** A second-level ontology document is read by whoever may read the namespace: it is authorized on <code>ns</code>. */
-    @Test
-    public void testSubOntologyDocumentIsAuthorizedOnNamespace()
-    {
-        assertEquals(BASE.resolve("ns"), accessTo("ns/sales/"));
-        assertEquals(BASE.resolve("ns"), accessTo("ns/sales/?query=ASK%20%7B%7D"));
-        assertEquals(BASE.resolve("ns"), accessTo("ns/sales%20orders/"));
-    }
-
-    /** Only the route's own shape is a second-level ontology document: nothing else borrows the namespace's authorization. */
-    @ParameterizedTest
-    @ValueSource(strings = { "ns/", "ns/sales", "ns/sales/orders", "ns/sales/orders/", "ns//", "docs/ns/sales/", "nsx/sales/", "sparql/sales/", "ns/sales;v=1/" })
-    public void testOtherPathsAreAuthorizedOnThemselves(String path)
-    {
-        assertEquals(BASE.resolve(path), accessTo(path));
-    }
-
 
 
     // HTTP method -> ACL access mode: a security-critical contract (a regression here silently changes what each verb requires)

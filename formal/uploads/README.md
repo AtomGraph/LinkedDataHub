@@ -180,5 +180,3 @@ workflow diffs that copy against the model's output.
 - Class statistics: `AuthorizationFilter` decides a request for the dataset description (`.well-known/void`) as one
   for the SPARQL endpoint, and the graph store updates the class counts after a write; neither reads nor writes an
   upload.
-- Second-level ontology documents: `AuthorizationFilter` decides a request for `ns/{slug}/` as one for the namespace
-  endpoint (`ns`); an upload's path is never of that shape, so `authorizeUpload` sees the same requests as before.
