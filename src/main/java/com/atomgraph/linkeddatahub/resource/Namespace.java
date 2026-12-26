@@ -30,6 +30,8 @@ import static com.atomgraph.core.model.SPARQLEndpoint.USING_NAMED_GRAPH_URI;
 import com.atomgraph.core.model.impl.dataset.ServiceImpl;
 import com.atomgraph.linkeddatahub.dataspaces.model.Dataspace;
 import com.atomgraph.linkeddatahub.dataspaces.model.EndUserDataspace;
+import com.atomgraph.linkeddatahub.server.filter.request.OntologyFilter;
+import com.atomgraph.linkeddatahub.server.model.impl.Dispatcher;
 import com.atomgraph.linkeddatahub.server.model.impl.DocumentHierarchyGraphStoreImpl;
 import com.atomgraph.linkeddatahub.server.util.OntologyRepository;
 import java.net.URI;
@@ -101,8 +103,12 @@ public class Namespace extends com.atomgraph.core.model.impl.SPARQLEndpointImpl
 
     /**
      * If SPARQL query is provided, returns its result over the in-memory namespace ontology graph.
-     * If query is not provided, returns the namespace ontology graph (which is standalone, i.e.
-     * <em>not</em> the full ontology imports closure).
+     * If query is not provided, returns the graph of the ontology this address is the document of (which is
+     * standalone, i.e. <em>not</em> the full ontology imports closure): the dataspace's namespace ontology on the
+     * endpoint itself, and on a second-level document the ontology of the namespace's imports closure that the
+     * document describes. A second-level address that is the document of no such ontology is not found, with a
+     * query or without one.
+     * A query is answered over the namespace's imports closure, whichever of the addresses it is sent to.
      * Constructor instances are instantiated client-side from the ontology's <code>spin:constructor</code>
      * queries (fetched with a SPARQL query on this endpoint).
      * The endpoint is not versioned: a request for one of its Mementos, its TimeMap or its TimeGate is not found.
@@ -121,14 +127,14 @@ public class Namespace extends com.atomgraph.core.model.impl.SPARQLEndpointImpl
             @QueryParam(DEFAULT_GRAPH_URI) List<URI> defaultGraphUris, @QueryParam(NAMED_GRAPH_URI) List<URI> namedGraphUris)
     {
         checkNotVersioned(getUriInfo());
+        String ontologyURI = getOntologyURI().
+            orElseThrow(() -> new NotFoundException("No ontology of the namespace's imports closure has this document"));
 
         // if query param is not provided and the app is end-user, return the namespace ontology associated with this document
         if (query == null)
         {
             if (getDataspace().canAs(EndUserDataspace.class))
             {
-                // the application ontology MUST use a <ns> URI! This is the URI this ontology endpoint is deployed on by the Dispatcher class
-                String ontologyURI = getDataspace().getOntology().getURI();
                 if (log.isDebugEnabled()) log.debug("Returning raw namespace ontology: {}", ontologyURI);
                 // not returning the injected in-memory ontology because it is the full imports closure (a union view);
                 // the shared repository serves the standalone raw ontology graph
@@ -152,6 +158,7 @@ public class Namespace extends com.atomgraph.core.model.impl.SPARQLEndpointImpl
     {
         checkNotVersioned(getUriInfo());
         if (updateString != null) throw updateNotAllowed();
+        if (getOntologyURI().isEmpty()) throw new NotFoundException("No ontology of the namespace's imports closure has this document");
 
         // re-parse query to set explicit fallback base URI
         queryString = QueryFactory.create(queryString, getUriInfo().getAbsolutePath().toString()).toString();
@@ -166,6 +173,25 @@ public class Namespace extends com.atomgraph.core.model.impl.SPARQLEndpointImpl
         throw updateNotAllowed();
     }
     
+    /**
+     * Returns the IRI of the ontology that this resource is the document of.
+     * The endpoint itself (<code>ns</code>) is the document of the dataspace's namespace ontology, whatever that is
+     * named. A second-level document (<code>ns/{slug}</code>) is the document of the ontology in the namespace's
+     * imports closure whose IRI, without its fragment, is this resource's URI: the closure is asked which ontologies
+     * it holds, and nothing is made out of the request URI.
+     *
+     * @return ontology IRI, or empty if this is the document of no ontology in the closure
+     * @see com.atomgraph.linkeddatahub.server.filter.request.OntologyFilter#getOntologyDocuments(org.apache.jena.graph.Graph)
+     */
+    public Optional<String> getOntologyURI()
+    {
+        // the application ontology MUST use a <ns> URI! This is the URI this ontology endpoint is deployed on by the Dispatcher class
+        if (getURI().equals(getUriInfo().getBaseUriBuilder().path(Dispatcher.class, "getNamespace").build()))
+            return Optional.of(getDataspace().getOntology().getURI());
+
+        return Optional.ofNullable(OntologyFilter.getOntologyDocuments(getOntology().getGraph()).get(getURI().normalize()));
+    }
+
     /**
      * Refuses a request for a Memento, the TimeMap or the TimeGate of this endpoint. It is not a document and is not
      * versioned, and the parameters would otherwise be ignored: a request for an old version would be answered with

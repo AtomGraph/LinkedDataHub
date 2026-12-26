@@ -6,8 +6,8 @@ one or beneath one.
 `Dispatcher` has. Each of its own paths is a sub-resource locator, whose template JAX-RS matches followed by any
 suffix (`(/.*)?`, JAX-RS 3.1 §3.7.3), and which it prefers to the documents' `{path: .*}`, since that has no literal
 character. So a template claims its path, the path with a slash, and everything beneath it; the classes it returns
-declare no sub-path, so beneath it matching answers `404`. Jersey drops a template's trailing slash (`ns/{slug}/`
-matches `ns/foo`). A `PUT` beneath one is refused before matching: `AuthorizationFilter` is pre-matching and checks a
+declare no sub-path, so beneath it matching answers `404`. Jersey matches a template with or without a trailing slash (`ns/{slug}`
+matches `ns/foo/` too). A `PUT` beneath one is refused before matching: `AuthorizationFilter` is pre-matching and checks a
 missing document's parent, a platform path no authorization names, so the answer is `403`. Either way it is no
 document.
 
@@ -32,8 +32,8 @@ abbrev Template := List Tok
 
 def lits (s : String) : Template := s.toList.map .lit
 
-/-- `Dispatcher`'s own paths, decoded as Jersey matches them (`sign up`, not `sign%20up`), the trailing slash of
-`ns/{slug}/` dropped. -/
+/-- `Dispatcher`'s own paths, decoded as Jersey matches them (`sign up`, not `sign%20up`).
+-/
 def sparqlT : Template := lits "sparql"
 def nsT : Template := lits "ns"
 def subOntologyT : Template := lits "ns/" ++ [.var]

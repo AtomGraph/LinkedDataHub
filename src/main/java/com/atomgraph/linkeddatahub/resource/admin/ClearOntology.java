@@ -21,6 +21,8 @@ import com.atomgraph.linkeddatahub.dataspaces.model.EndUserDataspace;
 import com.atomgraph.linkeddatahub.server.filter.response.CacheInvalidationFilter;
 import com.atomgraph.linkeddatahub.server.util.OntologyRepository;
 import java.net.URI;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.FormParam;
@@ -30,6 +32,8 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.UriBuilder;
 import com.atomgraph.linkeddatahub.server.filter.request.OntologyFilter;
+import org.apache.jena.graph.Graph;
+import org.apache.jena.ontapi.UnionGraph;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -64,7 +68,8 @@ public class ClearOntology
     /**
      * Clears this application's cached graphs and every assembled imports closure from memory.
      *
-     * With an ontology URI, the proxy caches for it are purged as well and its closure is reassembled
+     * With an ontology URI, the proxy caches for it are purged as well, with the frontend's copies of the other
+     * ontology documents this dataspace serves (<code>ns</code> and <code>ns/{slug}</code>), and its closure is reassembled
      * before the response returns, so the next request already reads the new version. Without one,
      * nothing is reassembled and the closures rebuild lazily - which is what a caller wanting only a
      * cold cache, such as a test harness, should ask for.
@@ -109,6 +114,16 @@ public class ClearOntology
         // so a graph outlived the document it came from and kept answering until the JVM restarted. A tracked
         // set of what a closure resolved would be correct only as far as the set is, and an incomplete one
         // fails silently, which is the failure this replaces. A clear is explicit, owner-only and rare
+        // The frontend holds a copy of every ontology document the namespace endpoint served: the namespace's own
+        // (ns) and the second-level ones (ns/{slug}) of the ontologies it imports. Which those are is known only to
+        // the closure about to be discarded, so they are read from it before it goes
+        Set<URI> servedDocs = new LinkedHashSet<>();
+        if (endUserApp.getOntology() != null)
+        {
+            UnionGraph discarded = getSystem().getOntologyGraphs().get(endUserApp.getOntology().getURI());
+            if (discarded != null) servedDocs.addAll(getOntologyDocuments(discarded, endUserApp.getBaseURI()));
+        }
+
         if (log.isDebugEnabled()) log.debug("Clearing the graph cache of application <{}>", endUserApp.getURI());
         repository.clear();
         // the union graphs are keyed by ontology URI in a map the whole webapp shares, and an application
@@ -145,10 +160,18 @@ public class ClearOntology
             // the frontend tags every response with the absolute URI of the document requested (XkeyTaggingFilter), the query
             // string excluded, so this one key evicts the ontology document together with every query sent to it
             URI frontendProxy = getSystem().getFrontendProxy();
+            // and so do the keys of the other ontology documents of the closure: a change to one ontology changes what a
+            // query sent to any of them answers, and a document dropped from the closure is no longer found
+            Set<URI> purgedDocs = new LinkedHashSet<>();
+            purgedDocs.add(ontologyDocURI);
+            purgedDocs.addAll(servedDocs);
             if (frontendProxy != null)
             {
-                if (log.isDebugEnabled()) log.debug("XKEY-PURGE ontology document with URI '{}' from frontend proxy cache", ontologyDocURI);
-                xkeyPurge(frontendProxy, ontologyDocURI.toString());
+                for (URI purgedDoc : purgedDocs)
+                {
+                    if (log.isDebugEnabled()) log.debug("XKEY-PURGE ontology document with URI '{}' from frontend proxy cache", purgedDoc);
+                    xkeyPurge(frontendProxy, purgedDoc.toString());
+                }
             }
 
             // !!! we need to reload the ontology model before returning a response, to make sure the next request already gets the new version !!!
@@ -157,13 +180,48 @@ public class ClearOntology
             // its import set is stale. Re-read the app from the current (post-write) dataspace model -
             // getDataspaceModel reads the volatile contextDataset fresh, keyed by URI - so the rebuilt closure
             // reflects the persisted import set rather than the pre-write snapshot.
-            getSystem().getOntologyGraphs().put(ontologyURI, OntologyFilter.loadOntology(repository, ontologyURI, getSystem().getPackageService().getOntologies(currentApp)));
+            UnionGraph reloaded = OntologyFilter.loadOntology(repository, ontologyURI, getSystem().getPackageService().getOntologies(currentApp));
+            getSystem().getOntologyGraphs().put(ontologyURI, reloaded);
+
+            // an ontology the reloaded closure has gained was not in the discarded one, and the frontend may hold the
+            // answer its document gave before the import: not found
+            if (frontendProxy != null)
+            {
+                for (URI reloadedDoc : getOntologyDocuments(reloaded, endUserApp.getBaseURI()))
+                {
+                    if (purgedDocs.add(reloadedDoc))
+                    {
+                        if (log.isDebugEnabled()) log.debug("XKEY-PURGE ontology document with URI '{}' from frontend proxy cache", reloadedDoc);
+                        xkeyPurge(frontendProxy, reloadedDoc.toString());
+                    }
+                }
+            }
         }
         
         if (referer != null) return Response.seeOther(referer).build();
         else return Response.ok().build();
     }
     
+    /**
+     * Returns the documents of the ontologies of an imports closure that the dataspace itself serves: those under its
+     * base URI, which are the ones its frontend can hold a copy of. The ontologies of other origins (the platform's
+     * own, imported vocabularies) are left out.
+     *
+     * @param closure the graph of the imports closure
+     * @param base base URI of the end-user dataspace
+     * @return document URIs, in closure order
+     * @see OntologyFilter#getOntologyDocuments(org.apache.jena.graph.Graph)
+     */
+    public static Set<URI> getOntologyDocuments(Graph closure, URI base)
+    {
+        Set<URI> documents = new LinkedHashSet<>();
+        // relativize() gives a URI that is not under the base back as it is
+        OntologyFilter.getOntologyDocuments(closure).keySet().stream().
+            filter(document -> !base.relativize(document).isAbsolute()).
+            forEach(documents::add);
+        return documents;
+    }
+
     /**
      * Surrogate-key purge: surgically evicts every cached object the proxy indexed with the given xkey tag.
      * No URL parsing — xkey matches the tag byte-for-byte against {@code beresp.http.xkey} set in VCL.

@@ -19,6 +19,7 @@ package com.atomgraph.linkeddatahub.server.filter.request;
 import com.atomgraph.client.util.jena.PrefixGraphRepository;
 import java.net.URI;
 import java.util.List;
+import java.util.Map;
 import org.apache.jena.graph.Graph;
 import org.apache.jena.graph.Node;
 import org.apache.jena.graph.NodeFactory;
@@ -134,6 +135,45 @@ public class OntologyFilterTest
         UnionGraph union = OntologyFilter.loadOntology(repository, APP); // a rebuild over the same cache
 
         assertTrue(union.contains(LABELLED), "the imported document should be in the rebuilt closure");
+    }
+
+    /**
+     * The closure says which ontology each document describes: an imported ontology is found by the URI of its
+     * document, which is where a client asks for the terms it defines. A member without a header names no document.
+     */
+    @Test
+    public void testOntologyDocumentsOfClosure()
+    {
+        PrefixGraphRepository repository = new PrefixGraphRepository(null);
+        String sales = "http://example.org/ns/sales#";
+        Graph app = ontology(APP);
+        app.add(Triple.create(uri(APP), OWL.imports.asNode(), uri(sales)));
+        repository.put(APP, app);
+        // rdfs:Class makes the closure carry a member of promotions, which has no header
+        repository.put(sales, ontology(sales, Triple.create(uri("http://example.org/ns/sales#Order"), RDF.type.asNode(), RDFS.Class.asNode())));
+
+        Map<URI, String> documents = OntologyFilter.getOntologyDocuments(OntologyFilter.loadOntology(repository, APP));
+
+        assertEquals(Map.of(URI.create("http://example.org/app"), APP, URI.create("http://example.org/ns/sales"), sales), documents);
+        assertNull(documents.get(URI.create("http://example.org/ns/unknown")), "a document of no ontology in the closure should not be found");
+    }
+
+    /** An ontology imported by another import is in the closure too, and a graph that is no union is its own closure. */
+    @Test
+    public void testOntologyDocumentsOfTransitiveImportAndSingleGraph()
+    {
+        PrefixGraphRepository repository = new PrefixGraphRepository(null);
+        String sales = "http://example.org/ns/sales#";
+        String orders = "http://example.org/ns/orders#";
+        Graph app = ontology(APP);
+        app.add(Triple.create(uri(APP), OWL.imports.asNode(), uri(sales)));
+        repository.put(APP, app);
+        repository.put(sales, ontology(sales, Triple.create(uri(sales), OWL.imports.asNode(), uri(orders))));
+        repository.put(orders, ontology(orders));
+
+        assertEquals(orders, OntologyFilter.getOntologyDocuments(OntologyFilter.loadOntology(repository, APP)).get(URI.create("http://example.org/ns/orders")));
+        assertEquals(Map.of(URI.create("http://example.org/ns/orders"), orders), OntologyFilter.getOntologyDocuments(ontology(orders)));
+        assertTrue(OntologyFilter.getOntologyDocuments(ModelFactory.createDefaultModel().getGraph()).isEmpty());
     }
 
     private static final String APP = "http://example.org/app#";

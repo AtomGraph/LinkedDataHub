@@ -113,6 +113,7 @@ A versioned document's own response links its latest Memento, `Link: <doc?versio
 |---|---|---|---|
 | `/sparql` | `GET`/`POST` | `acl:AuthenticatedAgent` | Read-only SPARQL 1.1 Query over the dataspace |
 | `/ns` | `GET`/`POST` | public | A SPARQL endpoint over the in-memory application ontology. A plain `GET` returns the standalone namespace graph (not the full `owl:imports` closure) |
+| `/ns/{slug}` | `GET`/`POST` | an authorization naming it with `acl:accessTo`, as `/ns` has | The document of an ontology the namespace imports that is named under it (`/ns/sales#`). A plain `GET` returns that ontology's standalone graph, or `404` when the namespace's imports closure has no such ontology; a query is answered over the closure, as on `/ns` |
 | `/access?this=<doc URI>` | `GET` | public | The current agent's `acl:Authorization`s for that document |
 | `/access/request` | `POST` | public | Request access to a document |
 | `/settings` | `GET`, `PATCH` | owner | The running dataspace's settings; `PATCH` (`application/sparql-update`) is how an `ldh:import` is declared live |
