@@ -1,8 +1,9 @@
 @font-face {
   font-family: 'Material Symbols Rounded';
   font-style: normal;
-  font-weight: 100 700;
+  font-weight: 400;
   font-display: block;
+  /* a subset: the icons the platform names, at wght 400, GRAD 0, opsz 24 - see scripts/subset_icon_font.py */
   src: url(fonts/material-symbols-rounded.woff2) format('woff2');
 }
 .material-symbols-rounded {
