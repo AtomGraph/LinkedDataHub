@@ -1,8 +1,16 @@
 ## [Unreleased]
+### Added
+- The CLI library's `ClientFactory.builder()` builds a client that verifies the server's certificate and host name (`verifyServer`), has no certificate (an anonymous client), follows redirects (`followRedirects`) or has connect and read timeouts; `createClient` and `ldh` itself are unchanged
+- The CLI presents the whole certificate chain of a PEM file, not only its first certificate
+
 ### Changed
 - Reading a version (`?version=`) again costs no request to the versioning host: the datetime and the file content of a version are kept by document and commit SHA, the content up to 32 MiB in all, and a conditional request (`If-None-Match`) for a version whose datetime is kept is answered `304` without reading its file
 - Creating a versioned document costs one request to the versioning host, not two: the file of a document a write created (`201`) is committed without asking for its blob SHA
 - Writes of one document made in a burst no longer make a commit each: a queued commit leaves the work to a later one of the same document queued behind it, which commits the same state or a newer one. A write that leaves the document's graph as it was, such as a `PATCH` that changes nothing, makes no commit
+- A PEM file whose certificates are not a chain (the agent's own first, each next one the issuer of the one before) is refused; only its first certificate used to be read
+
+### Fixed
+- `Credentials.load` answers a PEM file with an encrypted key and no password with an `IllegalArgumentException` that says so, not a `NullPointerException`
 
 ## [6.8.1] - 2026-12-25
 ### Fixed
