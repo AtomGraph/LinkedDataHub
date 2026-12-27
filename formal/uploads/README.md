@@ -84,7 +84,8 @@ Of `DocumentHierarchyGraphStoreImpl` the model takes the staging and commit of f
 a document's graph (its types, containment and ownership) is `formal/http`'s, and a change there leaves this model as
 it stands: the document-only type rule of `patch()` is one such change. So is what `get()` answers for a version
 (`?version`, `?timemap`, `?timegate`), which is `formal/http`'s `Memento.lean`: a TimeGate after a failed commit
-answering `500` changes no staged or committed file. So is where a write's difference in the instances per class goes
+answering `500` changes no staged or committed file, and neither does a conditional request for a version answered
+`304` without reading the version's file from the repository host. So is where a write's difference in the instances per class goes
 after it (a file per store, `ClassStatistics`, in place of a graph in the store): it follows a write that went through,
 and stages, commits or discards no file.
 

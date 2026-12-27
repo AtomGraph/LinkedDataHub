@@ -157,10 +157,34 @@ public class GitHubClient
      */
     public Commit putFile(String path, byte[] content, String message, String authorName, String knownSha)
     {
+        return putFile(path, content, message, authorName, knownSha, false);
+    }
+
+    /**
+     * Creates a file on the branch, by a caller that knows the branch has no file at the path: the graph it holds
+     * was just created. The first attempt sends no blob SHA and does not ask the host for one, which saves a request
+     * for every file created. If the host refuses the write because a file is there after all (422), or as
+     * conflicting (409), the SHA is read from the host and the write sent again, as
+     * {@link #putFile(String, byte[], String, String, String)} does for a SHA that is not the file's.
+     *
+     * @param path file path within the repository
+     * @param content file content
+     * @param message commit message
+     * @param authorName commit author name (the agent's WebID)
+     * @return the commit that was created
+     */
+    public Commit createFile(String path, byte[] content, String message, String authorName)
+    {
+        return putFile(path, content, message, authorName, null, true);
+    }
+
+    private Commit putFile(String path, byte[] content, String message, String authorName, String knownSha, boolean knownAbsent)
+    {
         for (int attempt = 0; ; attempt++)
         {
-            // re-probed on every retry: a refusal means the SHA sent is not the file's
-            Optional<String> sha = attempt == 0 && knownSha != null ? Optional.of(knownSha) : getFileSha(path);
+            // re-probed on every retry: a refusal means the SHA sent is not the file's, or that there is a file
+            Optional<String> sha = attempt == 0 && knownSha != null ? Optional.of(knownSha) :
+                attempt == 0 && knownAbsent ? Optional.empty() : getFileSha(path);
 
             JsonObjectBuilder builder = Json.createObjectBuilder().
                 add("message", message).

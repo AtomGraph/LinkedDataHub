@@ -439,6 +439,26 @@ public class DocumentHierarchyGraphStoreImpl extends com.atomgraph.core.model.im
         // and the hex-only value seeds the ETag (the variant folding and the HTML writer add to it as a hex number)
         if (!version.matches("[0-9a-f]{4,64}")) throw new NotFoundException("Version '" + version + "' of graph <" + getURI() + "> not found");
 
+        // a version does not change, so a conditional request for one this service holds the datetime of is answered
+        // from its tag alone, which is derived from the SHA requested: the repository host is not asked for the file
+        if (getHttpHeaders().getHeaderString(HttpHeaders.IF_NONE_MATCH) != null &&
+                getHttpHeaders().getHeaderString(HttpHeaders.IF_MATCH) == null && getHttpHeaders().getHeaderString(HttpHeaders.IF_UNMODIFIED_SINCE) == null)
+        {
+            Optional<java.time.Instant> datetime = getSystem().getGraphVersioningService().
+                getKnownVersionDatetime(getDataspace().getURI(), getURI(), version);
+            if (datetime.isPresent())
+            {
+                // the graph is not part of the tag, so an empty one stands in for it
+                Response.ResponseBuilder notModified = getInternalResponse(ModelFactory.createDefaultModel(), null, new EntityTag(version)).
+                    evaluatePreconditions();
+                if (notModified != null)
+                    return notModified.
+                        cacheControl(new com.atomgraph.linkeddatahub.server.util.GraphVersioningService.Version(null, datetime.get()).getCacheControl()).
+                        header("Memento-Datetime", TimeMapWriter.RFC_1123_GMT.format(datetime.get().atZone(ZoneId.of("GMT")))).
+                        build();
+            }
+        }
+
         com.atomgraph.linkeddatahub.server.util.GraphVersioningService.Version graphVersion = getSystem().getGraphVersioningService().
             getVersion(getDataspace().getURI(), getDataspace().getBaseURI(), getURI(), version).
             orElseThrow(() -> new NotFoundException("Version '" + version + "' of graph <" + getURI() + "> not found"));
