@@ -1,0 +1,3 @@
+# Material Symbols icons kept in the subset font although the platform's own sources do not name them:
+# icons used by packages and deployments. One ligature name per line; see scripts/subset_icon_font.py.
+smart_display  # LinkedDataHub-Apps docs: video links
