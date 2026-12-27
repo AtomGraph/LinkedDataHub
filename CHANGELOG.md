@@ -11,6 +11,7 @@
 
 ### Fixed
 - `Credentials.load` answers a PEM file with an encrypted key and no password with an `IllegalArgumentException` that says so, not a `NullPointerException`
+- A literal that holds line breaks is drawn with them kept, long lines still wrapping; a newline used to read as a space
 
 ## [6.8.1] - 2026-12-25
 ### Fixed

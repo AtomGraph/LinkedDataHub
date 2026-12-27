@@ -12,7 +12,11 @@
 // documents, have both kinds.
 import { test, expect } from '../../lib/console.mjs';
 import { goto, settled } from '../../lib/settle.mjs';
-import { fixtures } from '../../lib/fixtures.mjs';
+import { fixtures, ldh } from '../../lib/fixtures.mjs';
+import { endUserBase } from '../../lib/stack.mjs';
+
+const TITLE = 'http://purl.org/dc/terms/title';
+const DESCRIPTION = 'http://purl.org/dc/terms/description';
 
 const grid = page => page.locator('dl.ldh-prop-form').first();
 const groups = page => grid(page).locator('div.ldh-prop-group');
@@ -47,4 +51,30 @@ test('groups a predicate once, however many values it carries', async ({ page })
     expect(predicates.length).toBeGreaterThan(0);
     expect(new Set(predicates).size, `a predicate was grouped twice: ${predicates.join(', ')}`)
         .toBe(predicates.length);
+});
+
+// A literal that holds line breaks - a description in paragraphs, an address - keeps them. HTML collapses a newline in text
+// into a space, so the value has to say otherwise or it reads as one run of words. innerText is the rendered text, which is
+// what tells the two apart: it keeps a newline only where the layout does.
+test('keeps the line breaks of a literal', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'owner', 'the seeded document is not granted to an anonymous reader');
+
+    const slug = `ui-fixtures-line-breaks-${Date.now()}`;
+    const { stdout: doc } = await ldh(['create', 'item', '--container', endUserBase, '--title', 'Fixture line breaks', '--slug', slug]);
+    try {
+        await ldh(['patch', doc], { stdin: `INSERT {\n  <${doc}#this> <${TITLE}> "Fixture lines" ; <${DESCRIPTION}> "First line\\nSecond line" .\n} WHERE {}` });
+
+        await goto(page, doc);
+        await settled(page);
+
+        const block = page.locator(`div.block.ldh-block[about="${doc}#this"]`);
+        const value = block.locator(`.ldh-prop-row > .value[property="${DESCRIPTION}"]`).first();
+        await expect(value).toBeVisible({ timeout: 30_000 });
+        expect(await value.innerText()).toBe('First line\nSecond line');
+
+        // and only that literal: the block's values of one line are left as they are
+        await expect(block.locator('.long')).toHaveCount(1);
+    } finally {
+        await ldh(['delete', doc], { allowFailure: true });
+    }
 });

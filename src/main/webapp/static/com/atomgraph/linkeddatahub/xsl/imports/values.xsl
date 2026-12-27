@@ -280,8 +280,21 @@ exclude-result-prefixes="#all"
         </span>
     </xsl:template>
 
+    <!-- a literal that holds line breaks: a paragraph of a description, a message, an address. HTML collapses a newline in
+         text into a space, so without a box of its own such a value read as one run of words. The .long span is the design
+         system's (app.css: white-space: pre-wrap), which keeps the breaks and still wraps a long line; not a <pre>, which
+         would set the value in a monospace block that scrolls instead of wrapping. The value itself is drawn by whatever
+         template would have drawn it, so a typed literal keeps its own rendering inside the span. RDFa is unaffected: the
+         span adds no text, so the cell's content is still the literal. Only the object of a statement is matched: the text
+         of an XML literal is markup, and its line breaks are the indentation of its source -->
+    <xsl:template match="*[@rdf:about or @rdf:nodeID]/*[not(@rdf:parseType)]/text()[contains(., '&#10;')]">
+        <span class="long">
+            <xsl:next-match/>
+        </span>
+    </xsl:template>
+
     <!-- ANCHOR -->
-    
+
     <!-- subject resource -->
     <xsl:template match="@rdf:about" mode="xhtml:Anchor">
 <!--        <xsl:param name="graph" as="xs:anyURI?" tunnel="yes"/>-->
