@@ -351,7 +351,9 @@ exclude-result-prefixes="#all">
                   //&lt;![CDATA[
                 </xsl:text>
                 <xsl:text disable-output-escaping="yes"><![CDATA[
-                    window.onload = function() {
+                    // start on DOMContentLoaded, not window load: load also waits for fonts and images (the icon font alone
+                    // is megabytes), and the transformation needs neither. Deferred scripts (SaxonJS) have run by then
+                    const startClient = function() {
                         const locationMapping = [
                             ]]></xsl:text>
                             <xsl:for-each select="map:keys($location-mapping)">
@@ -378,9 +380,14 @@ exclude-result-prefixes="#all">
                             "Q{http://www.w3.org/ns/auth/acl#}agent": agentUri
                             };
                         
+                        // the chart blocks call google.visualization.* directly: wait for its modules, which window load used to cover
+                        const chartsLoaded = (typeof google !== "undefined" && google.charts) ?
+                            new Promise(resolve => google.charts.setOnLoadCallback(resolve)) :
+                            Promise.resolve();
+
                         SaxonJS.setConfigurationProperty("nativeGetElementById", true);
-                        Promise.all(docPromises).
-                            then(resources => {
+                        Promise.all([Promise.all(docPromises), chartsLoaded]).
+                            then(([resources]) => {
                                 const cache = {};
                                 for (var i = 0; i < resources.length; i++) {
                                     cache[locationMapping[i].name] = resources[i]
@@ -394,7 +401,9 @@ exclude-result-prefixes="#all">
                                 }, "async");
                             }).
                             catch(err => console.log("Transformation failed: " + err));
-                    }
+                    };
+                    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startClient);
+                    else startClient();
                 ]]></xsl:text>
                 <xsl:text disable-output-escaping="yes">
                   //]]&gt;
