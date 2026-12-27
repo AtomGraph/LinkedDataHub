@@ -369,6 +369,43 @@ public class GitHubClientTest
     }
 
     /**
+     * A caller that knows the branch has no file at the path creates it with one request: the host is not asked for
+     * a blob SHA there cannot be.
+     */
+    @Test
+    public void testCreateFileMakesNoProbe()
+    {
+        GitHubClient.Commit commit = gitHubClient.createFile("graphs/doc.nt", "v1".getBytes(StandardCharsets.UTF_8), "PUT", "agent");
+
+        assertEquals(1, received.size()); // the PUT alone
+        assertEquals("PUT", received.get(0).method());
+        JsonObject sent = Json.createReader(new ByteArrayInputStream(received.get(0).body().getBytes(StandardCharsets.UTF_8))).readObject();
+        assertTrue(!sent.containsKey("sha"));
+        assertArrayEquals("v1".getBytes(StandardCharsets.UTF_8), fileContent);
+        assertEquals(fileSha, commit.blobSha());
+    }
+
+    /**
+     * A file that is there after all is not overwritten blindly: the host refuses the write without a SHA (422), the
+     * SHA is read and the write sent again.
+     */
+    @Test
+    public void testCreateFileThatExistsIsReadAndSentAgain()
+    {
+        gitHubClient.putFile("graphs/doc.nt", "v1".getBytes(StandardCharsets.UTF_8), "PUT", "agent");
+        received.clear();
+
+        GitHubClient.Commit commit = gitHubClient.createFile("graphs/doc.nt", "v2".getBytes(StandardCharsets.UTF_8), "PUT", "agent");
+
+        assertEquals(3, received.size()); // the refused PUT, a probe, the PUT that succeeds
+        assertEquals("PUT", received.get(0).method());
+        assertEquals("GET", received.get(1).method());
+        assertEquals("PUT", received.get(2).method());
+        assertArrayEquals("v2".getBytes(StandardCharsets.UTF_8), fileContent);
+        assertEquals(fileSha, commit.blobSha());
+    }
+
+    /**
      * A known SHA that is no longer the file's (something else wrote the branch) is refused; the SHA is then read from
      * the host and the write sent again.
      */
