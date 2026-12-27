@@ -1,3 +1,14 @@
+## [Unreleased]
+### Added
+- The CLI library's `ClientFactory.builder()` builds a client that verifies the server's certificate and host name (`verifyServer`), has no certificate (an anonymous client), follows redirects (`followRedirects`) or has connect and read timeouts; `createClient` and `ldh` itself are unchanged
+- The CLI presents the whole certificate chain of a PEM file, not only its first certificate
+
+### Changed
+- A PEM file whose certificates are not a chain (the agent's own first, each next one the issuer of the one before) is refused; only its first certificate used to be read
+
+### Fixed
+- `Credentials.load` answers a PEM file with an encrypted key and no password with an `IllegalArgumentException` that says so, not a `NullPointerException`
+
 ## [6.8.1] - 2026-12-25
 ### Fixed
 - A document changed right after it was created no longer loses its commit to the versioning host: a commit sends the blob SHA the graph's last commit returned, a write refused with `422` is read again and retried as a `409` is, and a commit that fails logs what the host answered (#659)
