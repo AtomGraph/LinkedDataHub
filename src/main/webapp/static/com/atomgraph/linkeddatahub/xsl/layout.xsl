@@ -87,7 +87,9 @@ exclude-result-prefixes="#all">
     <!-- no doctype declaration here: XSLTWriterBase overrides both doctype properties for either negotiated media type, so
          these only ever misled a reader - and XHTML 1.0 Strict does not admit @about/@property/@typeof, so a page that did
          carry that doctype would be invalid by it -->
-    <xsl:output method="xhtml" encoding="UTF-8" indent="yes" omit-xml-declaration="yes" media-type="application/xhtml+xml"/>
+    <!-- no indentation inside a span: the indenter starts every line of a text node after its first at the indentation of
+         its element, which a value drawn with its line breaks kept (span.long, white-space: pre-wrap) shows as space -->
+    <xsl:output method="xhtml" encoding="UTF-8" indent="yes" suppress-indentation="span" omit-xml-declaration="yes" media-type="application/xhtml+xml"/>
 
     <xsl:param name="lds:origin" as="xs:anyURI?"/>
     <xsl:param name="ldh:requestUri" as="xs:anyURI"/>
