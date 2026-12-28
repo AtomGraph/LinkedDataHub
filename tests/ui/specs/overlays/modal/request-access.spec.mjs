@@ -42,6 +42,7 @@ async function signUp() {
         ['sb', 'agent'],
         ['pu', 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type'], ['ou', 'http://xmlns.com/foaf/0.1/Person'],
         ['pu', 'http://xmlns.com/foaf/0.1/primaryTopic'], ['ob', 'agent'],
+        ['pu', 'http://xmlns.com/foaf/0.1/based_near'], ['ou', 'http://www.wikidata.org/entity/Q35'],
         ['pu', 'http://xmlns.com/foaf/0.1/mbox'], ['ol', `${agentSlug}@example.com`],
         ['pu', 'http://xmlns.com/foaf/0.1/familyName'], ['ol', 'Agent'], ['lt', 'http://www.w3.org/2001/XMLSchema#string'],
         ['pu', 'http://xmlns.com/foaf/0.1/givenName'], ['ol', 'Fixture'], ['lt', 'http://www.w3.org/2001/XMLSchema#string'],
