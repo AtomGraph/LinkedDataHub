@@ -380,9 +380,11 @@ exclude-result-prefixes="#all">
                             "Q{http://www.w3.org/ns/auth/acl#}agent": agentUri
                             };
                         
-                        // the chart blocks call google.visualization.* directly: wait for its modules, which window load used to cover
+                        // the chart blocks call google.visualization.* directly, so wait for its modules, which window load used to
+                        // cover. Or for window load itself: a blocked module never calls back, and the page must still start, as it did
+                        const windowLoaded = new Promise(resolve => document.readyState === "complete" ? resolve() : window.addEventListener("load", resolve));
                         const chartsLoaded = (typeof google !== "undefined" && google.charts) ?
-                            new Promise(resolve => google.charts.setOnLoadCallback(resolve)) :
+                            Promise.race([ new Promise(resolve => google.charts.setOnLoadCallback(resolve)), windowLoaded ]) :
                             Promise.resolve();
 
                         SaxonJS.setConfigurationProperty("nativeGetElementById", true);
