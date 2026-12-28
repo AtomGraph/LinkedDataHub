@@ -331,6 +331,10 @@ exclude-result-prefixes="#all"
                         </button>
 
                         <button type="button" class="it btn-acl btn-access-form">
+                            <!-- the document's types, which the access dialog reads to tell a container that holds documents -->
+                            <xsl:for-each select="key('resources', $base-uri)/rdf:type/@rdf:resource">
+                                <input type="hidden" name="type" value="{.}"/>
+                            </xsl:for-each>
                             <span class="msi sm" aria-hidden="true">lock_person</span>
                             <span class="it-txt">
                                 <xsl:apply-templates select="key('resources', '&acl;Access', document(ac:document-uri('&acl;')))" mode="ac:label"/>

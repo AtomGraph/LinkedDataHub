@@ -98,4 +98,7 @@ public class ACL
     /** <code>acl:accessToClass</code> property */
     public static final Property accessToClass = m_model.createObjectProperty( NS + "accessToClass" );
 
+    /** <code>acl:default</code> property: the container whose descendants are accessed */
+    public static final Property default_ = m_model.createObjectProperty( NS + "default" );
+
 }
