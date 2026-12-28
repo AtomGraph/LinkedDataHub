@@ -11,6 +11,7 @@
 
 ### Fixed
 - `Credentials.load` answers a PEM file with an encrypted key and no password with an `IllegalArgumentException` that says so, not a `NullPointerException`
+- A chart block no longer logs "ixsl:remove-property: 'chart-page' not found" when its chart type changes or its query answers and no page of rows is set (every chart type but Table): the page is removed only where it is set
 
 ## [6.8.1] - 2026-12-25
 ### Fixed
