@@ -18,6 +18,8 @@ package com.atomgraph.linkeddatahub.server.util;
 
 import com.atomgraph.core.vocabulary.A;
 import com.atomgraph.linkeddatahub.client.GitHubClient;
+import com.atomgraph.linkeddatahub.client.GitRepositoryClient;
+import com.atomgraph.linkeddatahub.client.LocalGitClient;
 import com.atomgraph.linkeddatahub.model.ServiceContext;
 import com.atomgraph.linkeddatahub.vocabulary.GitHub;
 import com.atomgraph.linkeddatahub.vocabulary.LDS;
@@ -67,7 +69,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Mirrors named graphs of versioning-enabled applications into GitHub repositories.
+ * Mirrors named graphs of versioning-enabled applications into git repositories: on GitHub, or bare repositories on the
+ * platform's file system ({@link GitRepositoryClient}).
  * The unit of work is reconciliation: a task re-reads the graph from the application's
  * SPARQL service at execution time and makes the repository file match — including deleting
  * the file when the graph is gone. Tasks for the same repository branch are chained sequentially:
@@ -96,7 +99,7 @@ public class GraphVersioningService
     public static final Property authToken = ResourceFactory.createProperty(A.NS + "authToken");
 
     /** Per-repository client and file path prefix */
-    public record Repository(GitHubClient client, String pathPrefix) { }
+    public record Repository(GitRepositoryClient client, String pathPrefix) { }
 
     private final java.util.function.Function<String, Optional<Repository>> repositories; // by application URI
     private final Map<String, CompletableFuture<Void>> commitChains = new ConcurrentHashMap<>(); // keyed by repository branch
@@ -114,7 +117,7 @@ public class GraphVersioningService
         expiration(1, TimeUnit.HOURS).
         build();
     // the commit histories of graphs, most recent first, as last read from the host; dropped when a commit of the graph ends
-    private final Map<URI, List<GitHubClient.CommitInfo>> histories = ExpiringMap.builder().
+    private final Map<URI, List<GitRepositoryClient.CommitInfo>> histories = ExpiringMap.builder().
         maxSize(10000).
         expirationPolicy(ExpirationPolicy.ACCESSED).
         expiration(1, TimeUnit.HOURS).
@@ -143,7 +146,7 @@ public class GraphVersioningService
     private final AtomicLong commitsEnded = new AtomicLong(); // counts the commits that ended, so what is read from the host while one ended is not kept
 
     /** The most recent commit of a graph, or null when it has none: a map cannot hold an absent value. */
-    private record Latest(GitHubClient.CommitInfo commit) { }
+    private record Latest(GitRepositoryClient.CommitInfo commit) { }
 
     /** A version of a graph: the graph and the full commit SHA. */
     private record VersionKey(URI graphURI, String sha) { }
@@ -162,7 +165,7 @@ public class GraphVersioningService
     }
 
     /** What a reconcile did, with the commit it made, if it made one. */
-    private record Reconciled(Outcome outcome, GitHubClient.Commit commit) { }
+    private record Reconciled(Outcome outcome, GitRepositoryClient.Commit commit) { }
 
     /** A repository built from a description: the statements about the repository node, and what they made (empty when they do not make one). */
     private record Resolved(Set<Statement> description, Optional<Repository> repository) { }
@@ -228,13 +231,38 @@ public class GraphVersioningService
 
     private Repository repository(Resource app, Resource repo, Client client)
     {
-        if (!repo.hasProperty(DOAP.location) || !repo.hasProperty(authToken))
+        if (!repo.hasProperty(DOAP.location))
         {
-            if (log.isWarnEnabled()) log.warn("Versioning repository of application <{}> is missing doap:location or a:authToken, versioning disabled for it", app.getURI());
+            if (log.isWarnEnabled()) log.warn("Versioning repository of application <{}> is missing doap:location, versioning disabled for it", app.getURI());
             return null;
         }
 
         URI location = URI.create(repo.getPropertyResourceValue(DOAP.location).getURI());
+        String branch = repo.hasProperty(GitHub.branch) ? repo.getProperty(GitHub.branch).getString() : "main";
+        String pathPrefix = repo.hasProperty(GitHub.pathPrefix) ? repo.getProperty(GitHub.pathPrefix).getString() : "graphs";
+
+        // a file: location is a bare repository on the platform's own file system, which needs no token and no host
+        if ("file".equalsIgnoreCase(location.getScheme()))
+        {
+            try
+            {
+                LocalGitClient local = new LocalGitClient(java.nio.file.Path.of(location), branch);
+                if (log.isInfoEnabled()) log.info("Graph versioning enabled for application <{}> into local repository {} (branch '{}', path prefix '{}')", app.getURI(), location, branch, pathPrefix);
+                return new Repository(local, pathPrefix);
+            }
+            catch (RuntimeException ex)
+            {
+                if (log.isErrorEnabled()) log.error("Versioning repository <{}> of application <{}> cannot be opened, versioning disabled for it", location, app.getURI(), ex);
+                return null;
+            }
+        }
+
+        if (!repo.hasProperty(authToken))
+        {
+            if (log.isWarnEnabled()) log.warn("Versioning repository of application <{}> is missing a:authToken, versioning disabled for it", app.getURI());
+            return null;
+        }
+
         String[] segments = location.getPath().substring(1).split("/");
         if (segments.length != 2)
         {
@@ -243,8 +271,6 @@ public class GraphVersioningService
         }
 
         String token = repo.getProperty(authToken).getString();
-        String branch = repo.hasProperty(GitHub.branch) ? repo.getProperty(GitHub.branch).getString() : "main";
-        String pathPrefix = repo.hasProperty(GitHub.pathPrefix) ? repo.getProperty(GitHub.pathPrefix).getString() : "graphs";
 
         if (log.isInfoEnabled()) log.info("Graph versioning enabled for application <{}> into {} (branch '{}', path prefix '{}')", app.getURI(), location, branch, pathPrefix);
         return new Repository(new GitHubClient(client, GitHubClient.API_BASE, token, segments[0], segments[1], branch), pathPrefix);
@@ -331,7 +357,7 @@ public class GraphVersioningService
                         return null;
                     }
 
-                    GitHubClient.Commit commit = ex == null ? reconciled.commit() : null;
+                    GitRepositoryClient.Commit commit = ex == null ? reconciled.commit() : null;
                     created.remove(graphURI); // the file is there now, or what the repository holds is not known
                     // the outcome is recorded before the commit stops being pending, so the TimeGate never sees a
                     // failed commit as neither pending nor failed
@@ -349,7 +375,7 @@ public class GraphVersioningService
                     commitsEnded.incrementAndGet();
                     histories.remove(graphURI);
                     if (ex == null && commit != null && commit.datetime() != null)
-                        latest.put(graphURI, new Latest(new GitHubClient.CommitInfo(commit.commitSha(), commit.datetime(), agentWebID)));
+                        latest.put(graphURI, new Latest(new GitRepositoryClient.CommitInfo(commit.commitSha(), commit.datetime(), agentWebID)));
                     else if (ex == null && commit == null) latest.put(graphURI, new Latest(null)); // the file was deleted
                     else latest.remove(graphURI); // read from the host again when asked
                     pending.computeIfPresent(graphURI, (graph, count) -> count == 1 ? null : count - 1);
@@ -417,7 +443,7 @@ public class GraphVersioningService
 
     private static String branchKey(Repository repository)
     {
-        return repository.client().getOwner() + "/" + repository.client().getRepo() + "/" + repository.client().getBranch();
+        return repository.client().getRepositoryId() + "/" + repository.client().getBranch();
     }
 
     /**
@@ -470,7 +496,7 @@ public class GraphVersioningService
         // the blob this service last committed for the graph is the file's, unless something else wrote the branch: the
         // client then reads it from the host and sends the write again
         // without it, the file of a graph just created is not there to have one, and the host is not asked either
-        GitHubClient.Commit commit = knownSha == null && created.contains(graphURI) ?
+        GitRepositoryClient.Commit commit = knownSha == null && created.contains(graphURI) ?
             repository.client().createFile(path, content, message, agentWebID) :
             repository.client().putFile(path, content, message, agentWebID, knownSha);
         if (log.isDebugEnabled()) log.debug("Committed graph <{}> as '{}': {}", graphURI, path, commit.commitSha());
@@ -543,7 +569,7 @@ public class GraphVersioningService
      * @param graphURI graph (document) URI
      * @return the commit, or empty if there is none or the application is not versioned
      */
-    public Optional<GitHubClient.CommitInfo> getLatestMemento(String appURI, URI appBase, URI graphURI)
+    public Optional<GitRepositoryClient.CommitInfo> getLatestMemento(String appURI, URI appBase, URI graphURI)
     {
         if (isCommitPending(graphURI) || isCommitFailed(graphURI)) return Optional.empty();
 
@@ -551,7 +577,7 @@ public class GraphVersioningService
     }
 
     /** The most recent commit of a graph, whatever the state of its commits. */
-    private Optional<GitHubClient.CommitInfo> getLatestCommit(String appURI, URI appBase, URI graphURI)
+    private Optional<GitRepositoryClient.CommitInfo> getLatestCommit(String appURI, URI appBase, URI graphURI)
     {
         Repository repository = repositories.apply(appURI).orElse(null);
         if (repository == null) return Optional.empty();
@@ -560,7 +586,7 @@ public class GraphVersioningService
         if (known != null) return Optional.ofNullable(known.commit());
 
         long ended = commitsEnded.get();
-        Optional<GitHubClient.CommitInfo> commit = repository.client().getLatestCommit(path(repository.pathPrefix(), appBase, graphURI));
+        Optional<GitRepositoryClient.CommitInfo> commit = repository.client().getLatestCommit(path(repository.pathPrefix(), appBase, graphURI));
         if (commitsEnded.get() == ended) latest.putIfAbsent(graphURI, new Latest(commit.orElse(null)));
 
         return commit;
@@ -577,12 +603,12 @@ public class GraphVersioningService
      * @param graphURI graph (document) URI
      * @return the history, or empty if the application is not versioned
      */
-    public Optional<List<GitHubClient.CommitInfo>> getHistory(String appURI, URI appBase, URI graphURI)
+    public Optional<List<GitRepositoryClient.CommitInfo>> getHistory(String appURI, URI appBase, URI graphURI)
     {
         Repository repository = repositories.apply(appURI).orElse(null);
         if (repository == null) return Optional.empty();
 
-        List<GitHubClient.CommitInfo> history = histories.get(graphURI);
+        List<GitRepositoryClient.CommitInfo> history = histories.get(graphURI);
         if (history != null) return Optional.of(history);
 
         long ended = commitsEnded.get();
@@ -605,7 +631,7 @@ public class GraphVersioningService
      * @return the previous commit; empty for the first Memento of the graph, for a commit the history does not list
      * (see {@link #isListed}) and for an application that is not versioned
      */
-    public Optional<GitHubClient.CommitInfo> getPriorMemento(String appURI, URI appBase, URI graphURI, String sha)
+    public Optional<GitRepositoryClient.CommitInfo> getPriorMemento(String appURI, URI appBase, URI graphURI, String sha)
     {
         return getHistory(appURI, appBase, graphURI).flatMap(history -> getPrior(history, sha));
     }
@@ -635,7 +661,7 @@ public class GraphVersioningService
      * @param sha commit SHA, possibly abbreviated
      * @return the previous commit; empty for the first commit and for a commit that is not in the history
      */
-    public static Optional<GitHubClient.CommitInfo> getPrior(List<GitHubClient.CommitInfo> history, String sha)
+    public static Optional<GitRepositoryClient.CommitInfo> getPrior(List<GitRepositoryClient.CommitInfo> history, String sha)
     {
         if (history == null) throw new IllegalArgumentException("History cannot be null");
         if (sha == null) throw new IllegalArgumentException("Commit SHA cannot be null");
@@ -798,7 +824,7 @@ public class GraphVersioningService
      * @param datetime the requested datetime, or null for the most recent Memento
      * @return the selected commit, or empty if the application is not versioned or the graph has no history
      */
-    public Optional<GitHubClient.CommitInfo> getMemento(String appURI, URI appBase, URI graphURI, Instant datetime)
+    public Optional<GitRepositoryClient.CommitInfo> getMemento(String appURI, URI appBase, URI graphURI, Instant datetime)
     {
         Repository repository = repositories.apply(appURI).orElse(null);
         if (repository == null) return Optional.empty();
@@ -820,7 +846,7 @@ public class GraphVersioningService
      * @param datetime the requested datetime, or null for the most recent commit
      * @return the selected commit, or empty if there is no history
      */
-    public static Optional<GitHubClient.CommitInfo> selectMemento(List<GitHubClient.CommitInfo> commits, Instant datetime)
+    public static Optional<GitRepositoryClient.CommitInfo> selectMemento(List<GitRepositoryClient.CommitInfo> commits, Instant datetime)
     {
         if (commits.isEmpty()) return Optional.empty();
         if (datetime == null) return Optional.of(commits.get(0));
@@ -859,7 +885,7 @@ public class GraphVersioningService
      * @param commits commit history, most recent first
      * @return TimeMap model
      */
-    public static Model toTimeMap(URI graphURI, List<GitHubClient.CommitInfo> commits)
+    public static Model toTimeMap(URI graphURI, List<GitRepositoryClient.CommitInfo> commits)
     {
         Model model = ModelFactory.createDefaultModel();
         Resource original = model.createResource(graphURI.toString());
@@ -867,7 +893,7 @@ public class GraphVersioningService
             addProperty(RDF.type, PROV.Collection);
 
         Resource successor = null; // the memento of the next-more-recent commit that touched this file
-        for (GitHubClient.CommitInfo commit : commits)
+        for (GitRepositoryClient.CommitInfo commit : commits)
         {
             Resource memento = model.createResource(graphURI + "?version=" + commit.sha()).
                 addProperty(RDF.type, PROV.Entity).

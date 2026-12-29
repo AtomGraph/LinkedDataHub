@@ -83,6 +83,11 @@ function run_tests()
     local suite_name="$1"
     shift
 
+    # HTTP_TEST_SUITES, when set, names the suites to run (space-separated); signup runs always, the others depend on it
+    if [ -n "${HTTP_TEST_SUITES:-}" ] && [ "$suite_name" != "signup" ] && [[ " $HTTP_TEST_SUITES " != *" $suite_name "* ]]; then
+        return 0
+    fi
+
     local suite_start_ms suite_end_ms
     suite_start_ms=$(now_ms)
 
@@ -308,6 +313,100 @@ function purge_cache()
     fi
 }
 
+# The graph versioning repository, as the versioning tests read it. VERSIONING_BACKEND says where the stack versions to:
+# "git" is a bare repository on this host (VERSIONING_GIT_DIR), which the stack's container writes through a bind mount,
+# read with git; "github" is a GitHub repository (VERSIONING_TEST_REPO, "owner/repo"), read with gh and GITHUB_TOKEN.
+# Unset, versioning is not configured and the versioning tests skip. VERSIONING_TEST_BRANCH is the branch, main by default
+
+function versioning_enabled()
+{
+    case "${VERSIONING_BACKEND:-}" in
+        git) [ -n "${VERSIONING_GIT_DIR:-}" ] && command -v git > /dev/null ;;
+        github) [ -n "${VERSIONING_TEST_REPO:-}" ] && [ -n "${GITHUB_TOKEN:-}" ] && command -v gh > /dev/null ;;
+        *) return 1 ;;
+    esac
+}
+
+# git on the bare repository; the container writes it as another user, which git would otherwise refuse to read
+function versioning_git()
+{
+    git -c safe.directory='*' --git-dir="$VERSIONING_GIT_DIR" "$@"
+}
+
+# the SHA of the latest commit of a file on the branch, or nothing when it has none
+function versioning_latest_sha()
+{
+    local path="$1"
+
+    if [ "$VERSIONING_BACKEND" = "github" ]; then
+        gh api "repos/${VERSIONING_TEST_REPO}/commits?path=${path}&sha=${VERSIONING_TEST_BRANCH:-main}&per_page=1" --jq '.[0].sha' 2> /dev/null || true
+    else
+        versioning_git log -1 --format=%H "${VERSIONING_TEST_BRANCH:-main}" -- "$path" 2> /dev/null || true
+    fi
+}
+
+# the author name of the latest commit of a file on the branch (the agent's WebID), or nothing when it has none
+function versioning_latest_author()
+{
+    local path="$1"
+
+    if [ "$VERSIONING_BACKEND" = "github" ]; then
+        gh api "repos/${VERSIONING_TEST_REPO}/commits?path=${path}&sha=${VERSIONING_TEST_BRANCH:-main}&per_page=1" --jq '.[0].commit.author.name' 2> /dev/null || true
+    else
+        versioning_git log -1 --format=%an "${VERSIONING_TEST_BRANCH:-main}" -- "$path" 2> /dev/null || true
+    fi
+}
+
+# the commits of a file on the branch, most recent first, one per line: the SHA and the author datetime in epoch seconds, tab-separated
+function versioning_history()
+{
+    local path="$1"
+
+    if [ "$VERSIONING_BACKEND" = "github" ]; then
+        gh api "repos/${VERSIONING_TEST_REPO}/commits?path=${path}&sha=${VERSIONING_TEST_BRANCH:-main}&per_page=100" \
+            --jq '.[] | "\(.sha)\t\(.commit.author.date | fromdateiso8601)"' 2> /dev/null || true
+    else
+        versioning_git log --format='%H%x09%at' "${VERSIONING_TEST_BRANCH:-main}" -- "$path" 2> /dev/null || true
+    fi
+}
+
+# the author datetime of a commit, ISO 8601 in UTC (2026-12-19T10:00:00Z)
+function versioning_commit_date()
+{
+    local sha="$1"
+
+    if [ "$VERSIONING_BACKEND" = "github" ]; then
+        gh api "repos/${VERSIONING_TEST_REPO}/commits/${sha}" --jq '.commit.author.date'
+    else
+        TZ=UTC versioning_git log -1 --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%ad "$sha"
+    fi
+}
+
+# a file's content at a commit, the branch's head by default; fails when the file is not there
+function versioning_file()
+{
+    local path="$1"
+    local ref="${2:-${VERSIONING_TEST_BRANCH:-main}}"
+
+    if [ "$VERSIONING_BACKEND" = "github" ]; then
+        gh api "repos/${VERSIONING_TEST_REPO}/contents/${path}?ref=${ref}" -H "Accept: application/vnd.github.raw"
+    else
+        versioning_git show "${ref}:${path}"
+    fi
+}
+
+# whether a file is on the branch's head
+function versioning_file_exists()
+{
+    local path="$1"
+
+    if [ "$VERSIONING_BACKEND" = "github" ]; then
+        gh api "repos/${VERSIONING_TEST_REPO}/contents/${path}?ref=${VERSIONING_TEST_BRANCH:-main}" > /dev/null 2>&1
+    else
+        versioning_git cat-file -e "${VERSIONING_TEST_BRANCH:-main}:${path}" 2> /dev/null
+    fi
+}
+
 export OWNER_URI="$(webid-uri.sh "$OWNER_CERT_FILE")"
 if [ -z "$OWNER_URI" ]; then
     echo "Failed to extract the owner's WebID URI from the cert file: $OWNER_CERT_FILE"
@@ -330,8 +429,18 @@ export -f initialize_dataset
 export -f purge_cache
 export -f reset_packages
 export -f clear_ontology
+export -f versioning_enabled
+export -f versioning_git
+export -f versioning_latest_sha
+export -f versioning_latest_author
+export -f versioning_history
+export -f versioning_commit_date
+export -f versioning_file
+export -f versioning_file_exists
 
 export HTTP_TEST_ROOT="$PWD"
+# the tests read the bare versioning repository from their own folders
+[ -z "${VERSIONING_GIT_DIR:-}" ] || export VERSIONING_GIT_DIR="$(realpath "$VERSIONING_GIT_DIR")"
 
 # purge_cache runs docker compose with this directory's .env, and compose requires PROXY_SECRET and
 # WEBALGEBRA_CALLER_SECRET. Locally they live in the repository's .env (make secrets); CI puts them in the environment

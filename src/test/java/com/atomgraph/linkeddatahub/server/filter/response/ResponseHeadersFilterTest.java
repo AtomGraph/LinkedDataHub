@@ -576,7 +576,7 @@ public class ResponseHeadersFilterTest
         versioned();
         when(request.getMethod()).thenReturn("GET");
         when(versioningService.getLatestMemento(APP_URI, BASE_URI, DOCUMENT_URI)).
-            thenReturn(Optional.of(new com.atomgraph.linkeddatahub.client.GitHubClient.CommitInfo("abc123", COMMITTED, "agent")));
+            thenReturn(Optional.of(new com.atomgraph.linkeddatahub.client.GitRepositoryClient.CommitInfo("abc123", COMMITTED, "agent")));
         when(application.getBaseURI()).thenReturn(BASE_URI);
 
         filter.filter(request, response);
@@ -644,7 +644,7 @@ public class ResponseHeadersFilterTest
         headers.putSingle(HttpHeaders.CACHE_CONTROL, "max-age=31536000, immutable");
         when(versioningService.isListed(APP_URI, BASE_URI, DOCUMENT_URI, "def456")).thenReturn(true);
         when(versioningService.getPriorMemento(APP_URI, BASE_URI, DOCUMENT_URI, "def456")).
-            thenReturn(Optional.of(new com.atomgraph.linkeddatahub.client.GitHubClient.CommitInfo("abc123", COMMITTED, "agent")));
+            thenReturn(Optional.of(new com.atomgraph.linkeddatahub.client.GitRepositoryClient.CommitInfo("abc123", COMMITTED, "agent")));
 
         filter.filter(request, response);
 

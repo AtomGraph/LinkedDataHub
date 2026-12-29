@@ -1,0 +1,33 @@
+
+# Graph versioning into a bare git repository on the platform's file system: appended to system.trig by CI, with
+# docker-compose.versioning-git.yml mounting the repository's folder. The two dataspaces share the repository and its
+# branch, each under its own path prefix, so that the same slug in the two lands in two files
+
+@prefix doap:	<http://usefulinc.com/ns/doap#> .
+@prefix github:	<https://w3id.org/atomgraph/linkeddatahub/services/github#> .
+
+<urn:linkeddatahub:apps/end-user>
+{
+    <urn:linkeddatahub:apps/end-user> lds:versioningRepository <urn:linkeddatahub:versioning/end-user> .
+}
+
+<urn:linkeddatahub:versioning/end-user>
+{
+    <urn:linkeddatahub:versioning/end-user> a doap:GitRepository ;
+        doap:location <file:///var/linkeddatahub/versions/graphs.git> ;
+        github:branch "main" ;
+        github:pathPrefix "graphs" .
+}
+
+<urn:linkeddatahub:apps/admin>
+{
+    <urn:linkeddatahub:apps/admin> lds:versioningRepository <urn:linkeddatahub:versioning/admin> .
+}
+
+<urn:linkeddatahub:versioning/admin>
+{
+    <urn:linkeddatahub:versioning/admin> a doap:GitRepository ;
+        doap:location <file:///var/linkeddatahub/versions/graphs.git> ;
+        github:branch "main" ;
+        github:pathPrefix "graphs-admin" .
+}

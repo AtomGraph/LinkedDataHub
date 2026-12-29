@@ -87,7 +87,8 @@ it stands: the document-only type rule of `patch()` is one such change. So is wh
 answering `500` changes no staged or committed file, and neither does a conditional request for a version answered
 `304` without reading the version's file from the repository host. So is where a write's difference in the instances per class goes
 after it (a file per store, `ClassStatistics`, in place of a graph in the store): it follows a write that went through,
-and stages, commits or discards no file.
+and stages, commits or discards no file. So is the type of the commit a TimeGate reads (`GitRepositoryClient.CommitInfo`, the
+versioning repository's, whichever host holds it), which names a version and nothing of a file.
 
 The decision `uploadReadable` transcribes moved from `AuthorizationFilter` into `Authorizer` when the SPARQL endpoint
 started answering from the graphs an agent may read (#570), unchanged: the ACL query never read the `$this` binding

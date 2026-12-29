@@ -23,6 +23,8 @@ sources=(
   src/main/java/com/atomgraph/linkeddatahub/server/filter/response/VersioningFilter.java
   src/main/java/com/atomgraph/linkeddatahub/server/filter/response/ResponseHeadersFilter.java
   src/main/java/com/atomgraph/linkeddatahub/client/GitHubClient.java
+  src/main/java/com/atomgraph/linkeddatahub/client/GitRepositoryClient.java
+  src/main/java/com/atomgraph/linkeddatahub/client/LocalGitClient.java
   src/main/java/com/atomgraph/linkeddatahub/server/model/impl/SPARQLEndpointImpl.java
   src/main/java/com/atomgraph/linkeddatahub/server/util/Skolemizer.java
 )
