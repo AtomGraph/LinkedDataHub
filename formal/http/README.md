@@ -301,7 +301,9 @@ The TimeGate is replayed twice:
   document a write created (`201`) is committed without a SHA and without asking the host for one, and is sent again
   in the same way if the host holds a file after all. A reconcile that finds the file holding the graph already (the
   git blob SHA of what it would commit is the one kept) makes no commit: it is the model's `reconcile` of a graph that
-  is the newest version already, which leaves the newest version what it was. None of it changes
+  is the newest version already, which leaves the newest version what it was. The SHA kept and the file known to be
+  absent are hints of `GitRepositoryClient` that `LocalGitClient` does without: it reads its own tree, so it writes the
+  same file with or without them, and its blob SHA is git's as GitHub's is. None of it changes
   when a commit is pending, made or failed, which is all the model takes from it.
 - **What is kept of a version:** a version's graph and datetime are a function of its commit, so the model's Memento
   is the same however it is read. `GraphVersioningService` keeps the datetime and the file content of the versions
