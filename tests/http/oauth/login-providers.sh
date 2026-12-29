@@ -138,10 +138,11 @@ echo "DEBUG: sign-in buttons: ${order}"
 grep -q 'Mock A' <<< "$page" || { echo "The sign-in page does not label mock-a's button"; exit 1; }
 grep -q 'Mock B' <<< "$page" || { echo "The sign-in page does not label mock-b's button"; exit 1; }
 
-# an unknown provider has no sign-in: no one may read its address (403), and there is no resource (404)
+# an unknown provider has no sign-in: authorization comes before the resources, and no authorization lets anyone read the
+# address of a provider the deployment does not configure, so it is answered 403 as any address without a grant
 
 status=$(curl -k -s -o /dev/null -w "%{http_code}" "${END_USER_BASE_URL}oauth2/authorize/unknown")
-[ "$status" = "$STATUS_FORBIDDEN" ] || [ "$status" = "$STATUS_NOT_FOUND" ] || { echo "An unknown provider's authorize was answered ${status}, not ${STATUS_FORBIDDEN} or ${STATUS_NOT_FOUND}"; exit 1; }
+[ "$status" = "$STATUS_FORBIDDEN" ] || { echo "An unknown provider's authorize was answered ${status}, not ${STATUS_FORBIDDEN}"; exit 1; }
 
 suffix="$(date +%s)-${RANDOM}"
 subject="subject-${suffix}"
