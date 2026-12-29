@@ -349,6 +349,8 @@ insert_document_metadata()
     local auth_token="$4"
     local owner_uri="$5"
     local graphs="${6:-}" # optional: the graphs to consider, as SPARQL IRIs separated by spaces; every graph by default
+    local values=""
+    [ -n "$graphs" ] && values="VALUES ?g { $graphs }"
 
     local now
     now=$(date -u +"%Y-%m-%dT%H:%M:%S.000Z")
@@ -369,7 +371,7 @@ INSERT
 }
 WHERE
 {
-    ${graphs:+VALUES ?g { ${graphs} }}
+    ${values}
     { SELECT DISTINCT ?g WHERE { GRAPH ?g { ?s ?p ?o } } }
     FILTER NOT EXISTS { GRAPH ?g { ?g dct:created ?created } }
 }"
