@@ -348,6 +348,7 @@ insert_document_metadata()
     local auth_pwd="$3"
     local auth_token="$4"
     local owner_uri="$5"
+    local graphs="${6:-}" # optional: the graphs to consider, as SPARQL IRIs separated by spaces; every graph by default
 
     local now
     now=$(date -u +"%Y-%m-%dT%H:%M:%S.000Z")
@@ -368,6 +369,7 @@ INSERT
 }
 WHERE
 {
+    ${graphs:+VALUES ?g { ${graphs} }}
     { SELECT DISTINCT ?g WHERE { GRAPH ?g { ?s ?p ?o } } }
     FILTER NOT EXISTS { GRAPH ?g { ?g dct:created ?created } }
 }"
@@ -455,8 +457,13 @@ append_quads()
     fi
 }
 
-gsp_append_quads()
+# sends each named graph of an N-Quads file to a graph store with the Graph Store Protocol, one request per graph: the
+# method POST appends the graph's triples, PUT replaces the graph with them
+
+gsp_send_graphs()
 {
+    local method="$1"
+    shift
     local graph_store_url="$1"
     local auth_user="$2"
     local auth_pwd="$3"
@@ -501,6 +508,7 @@ EOF
             if [ -n "$auth_token" ]; then
                 curl \
                     -f \
+                    -X "$method" \
                     --url-query "graph=$graph_uri" \
                     "$graph_store_url" \
                     -H "Authorization: Bearer $auth_token" \
@@ -511,6 +519,7 @@ EOF
                     -f \
                     --basic \
                     --user "$auth_user":"$auth_pwd" \
+                    -X "$method" \
                     --url-query "graph=$graph_uri" \
                     "$graph_store_url" \
                     -H "Content-Type: application/n-triples" \
@@ -518,6 +527,7 @@ EOF
             else
                 curl \
                     -f \
+                    -X "$method" \
                     --url-query "graph=$graph_uri" \
                     "$graph_store_url" \
                     -H "Content-Type: application/n-triples" \
@@ -528,6 +538,16 @@ EOF
             rm -f "$temp_file" "$extract_query"
         fi
     done <<< "$graph_uris"
+}
+
+gsp_append_quads()
+{
+    gsp_send_graphs POST "$@"
+}
+
+gsp_replace_graphs()
+{
+    gsp_send_graphs PUT "$@"
 }
 
 generate_cert()
@@ -863,6 +883,18 @@ for app in "${apps[@]}"; do
         fi
     fi
 
+    # the variables the templates below are rendered with. The end-user origin is the admin origin without its leading
+    # 'admin.'; the login providers' sign-in addresses, which anyone may read, are Google's, ORCID's and those
+    # LOGIN_PROVIDERS names (one not made of a-z, 0-9 and - is left out, and stops the start further down)
+    end_user_origin=$(echo "$app_origin" | sed 's|://admin\.|://|')
+    login_access_to="<${end_user_origin}/oauth2/login/google>, <${end_user_origin}/oauth2/authorize/google>, <${end_user_origin}/oauth2/login/orcid>, <${end_user_origin}/oauth2/authorize/orcid>"
+    for login_provider in $LOGIN_PROVIDERS; do
+        if echo "$login_provider" | grep -q -E '^[a-z0-9-]+$'; then
+            login_access_to="${login_access_to}, <${end_user_origin}/oauth2/login/${login_provider}>, <${end_user_origin}/oauth2/authorize/${login_provider}>"
+        fi
+    done
+    export end_user_origin login_access_to
+
     # Check if this specific app's datasets should be loaded
     if [ "$load_datasets_for_app" = true ]; then
         printf "\n### Loading datasets for app: %s\n" "$app_uri"
@@ -914,21 +946,8 @@ for app in "${apps[@]}"; do
             printf "\n### Loading admin dataset into the triplestore...\n"
             "$app_store_fn" "$app_store_url" "$app_service_auth_user" "$app_service_auth_pwd" "/var/linkeddatahub/based-datasets/${app_folder}/admin.nq" "$app_store_content_type" "$app_service_auth_token"
 
-            # derive the corresponding end-user origin by stripping the leading 'admin.' from the hostname
-            end_user_origin=$(echo "$app_origin" | sed 's|://admin\.|://|')
-
             namespace_ontology_dataset_path="/var/linkeddatahub/datasets/${app_folder}/namespace-ontology.trig"
             mkdir -p "$(dirname "$namespace_ontology_dataset_path")"
-            # the login providers' sign-in addresses, which anyone may read: Google's, ORCID's and those LOGIN_PROVIDERS
-            # names (one whose name is not made of a-z, 0-9 and - is left out, and stops the start further down)
-            login_access_to="<${end_user_origin}/oauth2/login/google>, <${end_user_origin}/oauth2/authorize/google>, <${end_user_origin}/oauth2/login/orcid>, <${end_user_origin}/oauth2/authorize/orcid>"
-            for login_provider in $LOGIN_PROVIDERS; do
-                if echo "$login_provider" | grep -q -E '^[a-z0-9-]+$'; then
-                    login_access_to="${login_access_to}, <${end_user_origin}/oauth2/login/${login_provider}>, <${end_user_origin}/oauth2/authorize/${login_provider}>"
-                fi
-            done
-            export login_access_to
-            export end_user_origin
             envsubst < namespace-ontology.trig.template > "$namespace_ontology_dataset_path"
 
             trig --base="${app_origin}/" --output=nq "$namespace_ontology_dataset_path" > "/var/linkeddatahub/based-datasets/${app_folder}/namespace-ontology.nq"
@@ -984,6 +1003,42 @@ for app in "${apps[@]}"; do
         count_classes "$app_endpoint_url" "$app_service_auth_user" "$app_service_auth_pwd" "$app_service_auth_token"
 
         touch "$seeded_marker"
+    fi
+
+    # the documents the configuration owns, re-applied on every start whether or not the datasets were loaded above:
+    # each graph of config-documents/<admin|end-user>/*.trig.template, rendered with the variables above, replaces the
+    # graph of the same URI in this dataspace's graph store. A person's edits to such a document do not outlive a
+    # restart; nothing else in the store is touched
+    case "$app_type" in
+        "https://w3id.org/atomgraph/linkeddatahub/dataspaces#AdminDataspace") config_documents_dir="config-documents/admin" ;;
+        "https://w3id.org/atomgraph/linkeddatahub/dataspaces#EndUserDataspace") config_documents_dir="config-documents/end-user" ;;
+        *) config_documents_dir="" ;;
+    esac
+    config_documents=()
+    if [ -n "$config_documents_dir" ] && [ -d "$config_documents_dir" ]; then
+        for config_document_template in "$config_documents_dir"/*.trig.template; do
+            [ -f "$config_document_template" ] && config_documents+=("$config_document_template")
+        done
+    fi
+    if [ ${#config_documents[@]} -gt 0 ]; then
+        printf "\n### Waiting for %s...\n" "$app_graph_store_url"
+        wait_for_url "$app_graph_store_url" "$app_service_auth_user" "$app_service_auth_pwd" "$TIMEOUT" "application/n-triples" "$app_service_auth_token"
+
+        config_documents_folder="/var/linkeddatahub/based-datasets/${app_folder}/config-documents"
+        mkdir -p "$config_documents_folder"
+        for config_document_template in "${config_documents[@]}"; do
+            config_document_name=$(basename "$config_document_template" .trig.template)
+            envsubst < "$config_document_template" > "${config_documents_folder}/${config_document_name}.trig"
+            trig --base="${app_origin}/" --output=nq "${config_documents_folder}/${config_document_name}.trig" > "${config_documents_folder}/${config_document_name}.nq"
+
+            printf "\n### Replacing the documents of %s in the graph store of <%s>\n" "$config_document_template" "$app_uri"
+            gsp_replace_graphs "$app_graph_store_url" "$app_service_auth_user" "$app_service_auth_pwd" "${config_documents_folder}/${config_document_name}.nq" "application/n-triples" "$app_service_auth_token"
+
+            # a replaced document is new to the store: it gets the install metadata a seeded one has
+            echo 'SELECT DISTINCT ?g WHERE { GRAPH ?g { ?s ?p ?o } }' > "${config_documents_folder}/graphs.rq"
+            config_document_graphs=$(sparql --data="${config_documents_folder}/${config_document_name}.nq" --query="${config_documents_folder}/graphs.rq" --results=CSV | tail -n +2 | tr -d '\r' | sed 's/.*/<&>/' | tr '\n' ' ')
+            insert_document_metadata "$app_endpoint_url" "$app_service_auth_user" "$app_service_auth_pwd" "$app_service_auth_token" "$OWNER_URI" "$config_document_graphs"
+        done
     fi
 done
 

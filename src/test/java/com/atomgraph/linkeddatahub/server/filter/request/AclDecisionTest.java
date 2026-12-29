@@ -120,10 +120,11 @@ public class AclDecisionTest
         contextQuery = param(webXml, LDHC.documentContextQuery.getURI());
         aclQuery = param(webXml, LDHC.aclQuery.getURI());
 
-        // the admin dataset of a fresh install: admin.trig and the namespace ontology, as the entrypoint loads them
+        // the admin dataset of a fresh install: admin.trig, the namespace ontology and the configuration documents, as the entrypoint loads them
         admin = DatasetFactory.create();
         parse(admin, Files.readString(Path.of("platform/datasets/admin.trig")), ADMIN);
         parse(admin, Files.readString(Path.of("platform/namespace-ontology.trig.template")).replace("${end_user_origin}", END_USER.substring(0, END_USER.length() - 1)), ADMIN);
+        parse(admin, Files.readString(Path.of("platform/config-documents/admin/login-access.trig.template")).replace("${login_access_to}", "<" + END_USER + "oauth2/login/google>, <" + END_USER + "oauth2/authorize/google>"), ADMIN);
         parse(admin, String.format("""
             <%1$s> { <%1$s#this> <http://xmlns.com/foaf/0.1/member> <%4$s> . }
             <%2$s> { <%2$s#this> <http://xmlns.com/foaf/0.1/member> <%5$s> . }

@@ -129,6 +129,19 @@ agent_description()
       "${1%%#*}"
 }
 
+# the authorization that lets anyone read the sign-in addresses is written from the configuration on every start: its
+# addresses are exactly Google's, ORCID's and those of the LOGIN_PROVIDERS of this stack (mock-a mock-b)
+
+end_user_origin="${END_USER_BASE_URL%/}"
+expected=$(for provider in google orcid mock-a mock-b; do
+    printf '%s\n' "<${end_user_origin}/oauth2/login/${provider}>" "<${end_user_origin}/oauth2/authorize/${provider}>"
+done | sort)
+actual=$(curl -s -f -G -H "Accept: application/n-triples" \
+  --data-urlencode "graph=${ADMIN_BASE_URL}acl/authorizations/oauth2/" \
+  "$ADMIN_ENDPOINT_URL" | grep "<${ADMIN_BASE_URL}acl/authorizations/oauth2/#this> <http://www.w3.org/ns/auth/acl#accessTo> " | awk '{ print $3 }' | sort)
+echo "DEBUG: sign-in addresses anyone may read: $(echo $actual)"
+[ "$actual" = "$expected" ] || { echo "The sign-in access authorization does not list the configured providers' addresses"; exit 1; }
+
 # the sign-in page offers every provider, in order, with its label
 
 page=$(curl -k -s -H "Accept: text/html" "$END_USER_BASE_URL")

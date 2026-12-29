@@ -273,7 +273,15 @@ _:warning: Do not use blank nodes to identify applications or services. We recom
 
   Google and ORCID are login providers too, configured by their `google_client_*` and `orcid_client_*` secrets (and `ORCID_ISSUER`); their buttons come first. An account is keyed by its provider's issuer and its subject, so the same subject of two providers is two accounts.
 
-  Anyone may read the sign-in addresses of the providers configured when a dataspace's datasets are first loaded: its admin dataset's "OAuth2 login access" authorization lists them. A provider added to `LOGIN_PROVIDERS` later needs its two addresses added to that authorization (`acl:accessTo`), or its sign-in is answered `403`.
+  Anyone may read the configured providers' sign-in addresses: the "OAuth2 login access" authorization of each admin dataspace lists them, and it is a [configuration document](#configuration-documents), written on every start. A provider added to `LOGIN_PROVIDERS` can be signed in with after a restart, and a provider taken out of it can no longer be (`403`).
+
+  ### Configuration documents
+
+  A few documents follow the configuration rather than being seeded once: the platform writes them on every start, whether or not the dataspace's datasets are loaded on that start (`LOAD_DATASETS`). Each graph of `platform/config-documents/admin/*.trig.template` (or `end-user/` for end-user dataspaces), filled in from the configuration, replaces the graph of the same URI in the dataspace's graph store; nothing else in the store is touched. Such a document is owned by the configuration: **an edit made to it through the platform does not outlive a restart**. Change the configuration instead.
+
+  | Document | Written from |
+  |----------|--------------|
+  | `acl/authorizations/oauth2/` of each admin dataspace, "OAuth2 login access" | the sign-in addresses of Google, ORCID and `LOGIN_PROVIDERS` |
 
   ### Environment
 

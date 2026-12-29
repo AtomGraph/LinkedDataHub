@@ -306,6 +306,10 @@ COPY platform/root-owner-authorization.trig.template root-owner-authorization.tr
 
 COPY platform/namespace-ontology.trig.template namespace-ontology.trig.template
 
+# copy the templates of the documents the configuration owns, written on every start
+
+COPY platform/config-documents config-documents
+
 # copy default datasets
 
 COPY platform/datasets/admin.trig /var/linkeddatahub/datasets/admin.trig
