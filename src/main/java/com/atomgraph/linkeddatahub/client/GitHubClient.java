@@ -59,12 +59,16 @@ public class GitHubClient implements GitRepositoryClient
     public static final String GITHUB_RAW = "application/vnd.github.raw+json";
     /** Maximum retries on rate-limited requests */
     public static final int MAX_RETRIES = 2;
+    /** Longest wait for a spent quota to be reset (<code>x-ratelimit-reset</code>) before retrying; a reset further off fails the request at once */
+    public static final long MAX_RATE_LIMIT_RESET_WAIT_SECONDS = 5;
     /** Maximum retries on requests GitHub fails to serve (a <code>5xx</code> response) */
     public static final int MAX_SERVER_ERROR_RETRIES = 3;
     /** Delay before the first retry of a request GitHub failed to serve, multiplied by the attempt number on subsequent ones */
     public static final long SERVER_ERROR_RETRY_DELAY_MILLIS = 1000;
     /** Maximum retries on conflicting writes */
     public static final int MAX_CONFLICT_RETRIES = 3;
+    /** Status of a write the host cannot apply to the file it holds (the Contents API's answer to a missing or wrong blob SHA) */
+    public static final int UNPROCESSABLE_CONTENT = 422;
     /** Delay before the first conflict retry, multiplied by the attempt number on subsequent ones */
     public static final long CONFLICT_RETRY_DELAY_MILLIS = 200;
     /** Commits requested per page when walking a file's history */
@@ -109,9 +113,56 @@ public class GitHubClient implements GitRepositoryClient
     @Override
     public Commit putFile(String path, byte[] content, String message, String authorName)
     {
+        return putFile(path, content, message, authorName, null);
+    }
+
+    /**
+     * Creates or updates a file on the branch, as {@link #putFile(String, byte[], String, String)} does, by a caller
+     * that knows the blob SHA the file has: the one its own last commit of the path returned ({@link Commit#blobSha()}).
+     * The first attempt then sends that SHA without asking the host for it, which saves a request for every write and
+     * does not depend on the host's reading catching up with a commit made a moment before. If the host refuses the
+     * write as conflicting (409) or as not matching the file it holds (422: no SHA for a file that exists, or a SHA
+     * that is not the file's), the SHA is read from the host and the write sent again.
+     *
+     * @param path file path within the repository
+     * @param content file content
+     * @param message commit message
+     * @param authorName commit author name (the agent's WebID)
+     * @param knownSha blob SHA the file is known to have, or null when it is not known
+     * @return the commit that was created
+     */
+    @Override
+    public Commit putFile(String path, byte[] content, String message, String authorName, String knownSha)
+    {
+        return putFile(path, content, message, authorName, knownSha, false);
+    }
+
+    /**
+     * Creates a file on the branch, by a caller that knows the branch has no file at the path: the graph it holds
+     * was just created. The first attempt sends no blob SHA and does not ask the host for one, which saves a request
+     * for every file created. If the host refuses the write because a file is there after all (422), or as
+     * conflicting (409), the SHA is read from the host and the write sent again, as
+     * {@link #putFile(String, byte[], String, String, String)} does for a SHA that is not the file's.
+     *
+     * @param path file path within the repository
+     * @param content file content
+     * @param message commit message
+     * @param authorName commit author name (the agent's WebID)
+     * @return the commit that was created
+     */
+    @Override
+    public Commit createFile(String path, byte[] content, String message, String authorName)
+    {
+        return putFile(path, content, message, authorName, null, true);
+    }
+
+    private Commit putFile(String path, byte[] content, String message, String authorName, String knownSha, boolean knownAbsent)
+    {
         for (int attempt = 0; ; attempt++)
         {
-            Optional<String> sha = getFileSha(path); // re-probed on every attempt: a conflict means this SHA has moved
+            // re-probed on every retry: a refusal means the SHA sent is not the file's, or that there is a file
+            Optional<String> sha = attempt == 0 && knownSha != null ? Optional.of(knownSha) :
+                attempt == 0 && knownAbsent ? Optional.empty() : getFileSha(path);
 
             JsonObjectBuilder builder = Json.createObjectBuilder().
                 add("message", message).
@@ -136,13 +187,18 @@ public class GitHubClient implements GitRepositoryClient
                     return new Commit(commit.getString("sha"), result.getJsonObject("content").getString("sha"), datetime);
                 }
 
-                if (response.getStatus() == Response.Status.CONFLICT.getStatusCode() && attempt < MAX_CONFLICT_RETRIES)
+                // 422: the SHA sent is not the file's, or none was sent for a file that exists - the host's reading of
+                // a file lags behind a commit made a moment before, so a probe right after a create can miss it
+                if ((response.getStatus() == Response.Status.CONFLICT.getStatusCode() || response.getStatus() == UNPROCESSABLE_CONTENT) &&
+                        attempt < MAX_CONFLICT_RETRIES)
                 {
                     backOff(attempt, path);
                     continue;
                 }
 
-                throw new RuntimeException("GitHub commit of '" + path + "' to " + owner + "/" + repo + " failed with status " + response.getStatus());
+                String reason = response.hasEntity() ? response.readEntity(String.class) : "";
+                throw new RuntimeException("GitHub commit of '" + path + "' to " + owner + "/" + repo + " failed with status " + response.getStatus() +
+                    (reason.isBlank() ? "" : ": " + reason));
             }
         }
     }
@@ -392,8 +448,8 @@ public class GitHubClient implements GitRepositoryClient
     }
 
     /**
-     * Invokes a request, retrying a bounded number of times when GitHub rate-limits it (429, or 403 with <code>Retry-After</code>)
-     * and when GitHub fails to serve it (a <code>5xx</code> response, which is the server's fault and usually passes).
+     * Invokes a request, retrying a bounded number of times when GitHub rate-limits it (429, or 403 with <code>Retry-After</code>),
+     * unless the quota is spent until a reset too far off to wait for (see {@link #retryAfter(Response)}), and when GitHub fails to serve it (a <code>5xx</code> response, which is the server's fault and usually passes).
      * A write that GitHub applied before failing to answer is sent again with the SHA it has replaced, which GitHub
      * answers with a conflict: the caller's conflict handling then re-reads the SHA.
      */
@@ -406,7 +462,13 @@ public class GitHubClient implements GitRepositoryClient
             long delayMillis;
             if (isRateLimited(response) && rateLimited < MAX_RETRIES)
             {
-                delayMillis = retryAfter(response) * 1000;
+                Optional<Long> retryAfter = retryAfter(response);
+                if (retryAfter.isEmpty())
+                {
+                    if (log.isWarnEnabled()) log.warn("GitHub rate limit of {}/{} spent until {}, not retrying", owner, repo, response.getHeaderString("x-ratelimit-reset"));
+                    return response;
+                }
+                delayMillis = retryAfter.get() * 1000;
                 rateLimited++;
                 if (log.isWarnEnabled()) log.warn("GitHub rate limit hit on {}/{}, retrying after {}s", owner, repo, delayMillis / 1000);
             }
@@ -466,17 +528,38 @@ public class GitHubClient implements GitRepositoryClient
         }
     }
 
-    private long retryAfter(Response response)
+    /**
+     * Returns how long to wait before retrying a rate-limited request: the <code>Retry-After</code> GitHub sent (a
+     * secondary rate limit), or, when the quota is spent (<code>x-ratelimit-remaining: 0</code>), the time until
+     * <code>x-ratelimit-reset</code>, as GitHub asks not to retry before then. A reset further off than
+     * {@link #MAX_RATE_LIMIT_RESET_WAIT_SECONDS} is not waited for: the primary quota resets hourly, so a retry
+     * seconds later is refused again, and the wait would hold up the request it serves - a document's GET waits for
+     * its Memento link, and a WebID document read for authentication would time out.
+     *
+     * @param response rate-limited response
+     * @return seconds to wait, or empty if the request is not to be retried
+     */
+    private Optional<Long> retryAfter(Response response)
     {
         String retryAfter = response.getHeaderString("Retry-After");
         if (retryAfter != null)
             try
             {
-                return Math.min(Long.parseLong(retryAfter), 60);
+                return Optional.of(Math.min(Long.parseLong(retryAfter), 60));
             }
             catch (NumberFormatException ex) { }
 
-        return 5;
+        String reset = response.getHeaderString("x-ratelimit-reset");
+        if ("0".equals(response.getHeaderString("x-ratelimit-remaining")) && reset != null)
+            try
+            {
+                long seconds = Math.max(Long.parseLong(reset) - Instant.now().getEpochSecond(), 0) + 1; // the reset second itself may still be refused
+                if (seconds > MAX_RATE_LIMIT_RESET_WAIT_SECONDS) return Optional.empty();
+                return Optional.of(seconds);
+            }
+            catch (NumberFormatException ex) { }
+
+        return Optional.of(5L);
     }
 
 }

@@ -12,12 +12,12 @@
 import { test, expect } from '../../../../lib/console.mjs';
 import { goto } from '../../../../lib/settle.mjs';
 import { concept, conceptPage } from '../../../../lib/taxonomy.mjs';
-import { BROADER, NARROWER, rowFor, rows, viewBlock } from '../../../../lib/view.mjs';
+import { BROADER_VIEW, NARROWER_VIEW, rowFor, rows, viewBlock } from '../../../../lib/view.mjs';
 
 // Installed before any of the page's own script runs, so the first injected block is seen.
 const watchInjectedViews = page => page.addInitScript(() => {
     const SELECTOR = 'div.block[data-show-when-empty]';
-    const properties = block => block.getAttribute('data-property');
+    const viewOf = block => block.getAttribute('data-view');
 
     window.__insertions = [];
     new MutationObserver(records => {
@@ -27,7 +27,7 @@ const watchInjectedViews = page => page.addInitScript(() => {
                 const blocks = [...(node.matches(SELECTOR) ? [node] : []), ...node.querySelectorAll(SELECTOR)];
                 for (const block of blocks) {
                     window.__insertions.push({
-                        property: properties(block),
+                        view: viewOf(block),
                         showWhenEmpty: block.getAttribute('data-show-when-empty'),
                         display: getComputedStyle(block).display,
                         height: block.offsetHeight,
@@ -41,15 +41,15 @@ const watchInjectedViews = page => page.addInitScript(() => {
     window.__tallest = {};
     const sample = () => {
         for (const block of document.querySelectorAll(SELECTOR)) {
-            const property = properties(block);
-            window.__tallest[property] = Math.max(window.__tallest[property] ?? 0, block.offsetHeight);
+            const view = viewOf(block);
+            window.__tallest[view] = Math.max(window.__tallest[view] ?? 0, block.offsetHeight);
         }
         requestAnimationFrame(sample);
     };
     requestAnimationFrame(sample);
 });
 
-const insertionOf = (insertions, property) => insertions.find(insertion => insertion.property === property);
+const insertionOf = (insertions, view) => insertions.find(insertion => insertion.view === view);
 
 test.describe('a view declared not to show when empty', { tag: '@owner' }, () => {
     // The declaration is the package's and the results are the query's, and neither depends on
@@ -65,14 +65,14 @@ test.describe('a view declared not to show when empty', { tag: '@owner' }, () =>
         // have a result, so a build that simply hid every declared view would not pass this.
         await goto(page, conceptPage('espresso'));
 
-        await expect(rowFor(viewBlock(page, BROADER), concept('coffee'))).toHaveCount(1);
-        await expect(viewBlock(page, NARROWER)).toBeHidden();
+        await expect(rowFor(viewBlock(page, BROADER_VIEW), concept('coffee'))).toHaveCount(1);
+        await expect(viewBlock(page, NARROWER_VIEW)).toBeHidden();
 
         const insertions = await page.evaluate(() => window.__insertions);
-        const narrower = insertionOf(insertions, NARROWER);
+        const narrower = insertionOf(insertions, NARROWER_VIEW);
 
         // The block does arrive - this is about how it arrives, not about it being withheld.
-        expect(narrower, `no ${NARROWER} block was injected at all`).toBeDefined();
+        expect(narrower, `no ${NARROWER_VIEW} block was injected at all`).toBeDefined();
         expect(narrower.showWhenEmpty).toBe('false');
         // The two ways of saying the same thing at the moment of insertion, before any paint.
         expect(narrower.display).toBe('none');
@@ -80,9 +80,9 @@ test.describe('a view declared not to show when empty', { tag: '@owner' }, () =>
 
         // And no frame of the load ever gave it one, which is the flash itself.
         const tallest = await page.evaluate(() => window.__tallest);
-        expect(tallest[NARROWER]).toBe(0);
+        expect(tallest[NARROWER_VIEW]).toBe(0);
         // The control: the view with a result did take a box.
-        expect(tallest[BROADER]).toBeGreaterThan(0);
+        expect(tallest[BROADER_VIEW]).toBeGreaterThan(0);
     });
 
     test('is shown once its results say it has something to show', async ({ page }) => {
@@ -90,13 +90,13 @@ test.describe('a view declared not to show when empty', { tag: '@owner' }, () =>
         // here - the hide is only correct while the reveal that answers it still fires.
         await goto(page, conceptPage('hot-drinks'));
 
-        const narrower = viewBlock(page, NARROWER);
+        const narrower = viewBlock(page, NARROWER_VIEW);
         await expect(narrower).toBeVisible();
         await expect(rows(narrower)).toHaveCount(2);
 
         // It was hidden on arrival here too: the reveal is what made it visible, not a different
         // insertion path.
         const insertions = await page.evaluate(() => window.__insertions);
-        expect(insertionOf(insertions, NARROWER).display).toBe('none');
+        expect(insertionOf(insertions, NARROWER_VIEW).display).toBe('none');
     });
 });

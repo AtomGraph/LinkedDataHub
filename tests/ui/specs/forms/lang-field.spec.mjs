@@ -21,7 +21,7 @@ import { test, expect } from '../../lib/console.mjs';
 import { goto } from '../../lib/settle.mjs';
 import { fieldFor } from '../../lib/form.mjs';
 import { conceptBlock, conceptPage } from '../../lib/taxonomy.mjs';
-import { NARROWER, createButton, viewBlock } from '../../lib/view.mjs';
+import { NARROWER_VIEW, createButton, viewBlock } from '../../lib/view.mjs';
 import { constructorModal } from '../../lib/modal.mjs';
 
 const PREF_LABEL = 'http://www.w3.org/2004/02/skos/core#prefLabel';
@@ -103,7 +103,7 @@ test('wears a tag at rest and a field once the row is live', { tag: '@owner' }, 
 // this guards against.
 test('stays whole in a modal, where the strip is short', { tag: '@owner' }, async ({ page }) => {
     await goto(page, conceptPage('cold-drinks'));
-    const create = createButton(viewBlock(page, NARROWER));
+    const create = createButton(viewBlock(page, NARROWER_VIEW));
     await expect(create).toBeVisible({ timeout: 60_000 });
     await create.click();
     const modal = constructorModal(page);

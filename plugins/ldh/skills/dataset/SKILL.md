@@ -1,6 +1,6 @@
 ---
 name: dataset
-description: Model and load data into a LinkedDataHub dataspace with the ldh CLI — write the namespace ontology (classes, constructors, constraints, property views), import vocabulary packages, and map CSV or RDF into documents with SPARQL CONSTRUCT imports, or build a large CSV, JSON or XML dataset standalone (CSV2RDF, JSON2RDF, Saxon XSLT, then a quad CONSTRUCT) and bulk-load it. Use when the task is to define a domain model or get data into an existing dataspace. For the documents, views and charts that present it use ldh:app; for a new dataspace use ldh:dataspace.
+description: Model and load data into a LinkedDataHub dataspace with the ldh CLI — write the namespace ontology (classes, constructors, constraints, views of related resources), import vocabulary packages, and map CSV or RDF into documents with SPARQL CONSTRUCT imports, or build a large CSV, JSON or XML dataset standalone (CSV2RDF, JSON2RDF, Saxon XSLT, then a quad CONSTRUCT) and bulk-load it. Use when the task is to define a domain model or get data into an existing dataspace. For the documents, views and charts that present it use ldh:app; for a new dataspace use ldh:dataspace.
 ---
 
 # Model and load data into a LinkedDataHub dataspace
@@ -9,7 +9,7 @@ A dataspace's data is a set of **documents**, each a named graph whose name is t
 resource is described in the document about it: the document `https://host/products/42/` describes
 `https://host/products/42/#this` and names it with `foaf:primaryTopic`. Its **model** is the
 namespace ontology served at `${LDH_BASE}ns#`. The ontology drives the create/edit forms
-(constructors), the validation (constraints) and the related-resource panels (property views).
+(constructors), the validation (constraints) and the related-resource panels (views attached to classes).
 
 References:
 - HTTP API for agents: https://github.com/AtomGraph/LinkedDataHub/blob/master/AGENTS.md
@@ -105,12 +105,9 @@ schema:Product spin:constructor :ProductConstructor ;
     sp:arg1 schema:name ;
     rdfs:isDefinedBy : .
 
-# inverse property view: on a category page, list the products pointing at it. The view shows on the
-# types in the property's rdfs:range, so the range is what puts it on a category's page
-schema:category rdfs:range schema:ProductGroup ;
-    ldh:inverseView :ProductsInCategory .
-
+# a view on every category's page: the products in the category
 :ProductsInCategory a ldh:View ;
+    ldh:appliesTo schema:ProductGroup ;
     dct:title "Products in this category" ;
     spin:query :SelectProductsInCategory ;
     ac:mode ac:TableMode ;
@@ -121,33 +118,42 @@ schema:category rdfs:range schema:ProductGroup ;
     sp:text """
         PREFIX schema: <https://schema.org/>
         SELECT DISTINCT ?product
-        WHERE { GRAPH ?g { ?product schema:category $about } }""" ;
+        WHERE { GRAPH ?g { ?product a schema:Product ; schema:category $about } }""" ;
     rdfs:isDefinedBy : .
 ```
 
 - `$this` in a constructor is the new instance; `$about` in a view query is the resource whose page
-  shows it. `ldh:view` attaches a view to a property for forward links, `ldh:inverseView` for
-  backlinks.
-- **A property view shows only on the types the property declares.** An `ldh:inverseView` appears on
-  pages whose resource has a type in the property's `rdfs:range`. An `ldh:view` appears on those with a
-  type in its `rdfs:domain`. A domain or range that is an `owl:unionOf` counts each of its classes.
-  Declare the range or domain in `ns.ttl`, even for a reused term like `schema:author`, since the
-  dataspace does not import schema.org. Without it the view never appears.
-  Its query can be correct and still never be run, so check which views a type gets, not only the query.
-  The page looks them up in the browser with a query against the installed ontology at `${LDH_BASE}ns`,
-  and the same query answers without one. List the page's types in `VALUES ?type`:
+  shows it.
+- **A view shows on the classes it names.** `ldh:appliesTo` puts a view, or a chart, on the page of every
+  instance of the class and of its subclasses. Name several classes to show it on each. The class needs no
+  declaration, so a reused one like `schema:Person` works as it is. A page's views are sorted by `dct:title`.
+  `ldh:showWhenEmpty false` hides a view that finds nothing.
+- **The query decides what the view's Create button writes.** The first projected variable is what the view
+  lists. Join it to `$about` with one constant property, and Create makes an instance with that link:
+
+  | The query says | Create writes |
+  |---|---|
+  | `GRAPH ?g { ?product a schema:Product ; schema:category $about }` | a `schema:Product` with `schema:category` to the page's resource |
+  | `GRAPH ?g { $about schema:orderedItem ?item } GRAPH ?h { ?item a schema:OrderItem }` | a `schema:OrderItem`, and `schema:orderedItem` to it in the page's document |
+  | `?order schema:orderDelivery ?delivery . ?delivery schema:provider $about` | nothing: there is no button, since no single property links the two |
+
+  Give the class with `?x a <Class>`. Without it, the class is the one all listed resources share, and an
+  empty view has no button. In the forward direction put the class in a graph of its own, as above: a new
+  instance is described in its own document, not in the one that links to it.
+- Check which views a type gets, not only that their queries are correct. The page looks them up in the
+  browser with a query against the installed ontology at `${LDH_BASE}ns`, and the same query answers without
+  one. List the page's types in `VALUES ?type`:
 
   ```bash
   q='PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-  PREFIX owl: <http://www.w3.org/2002/07/owl#>
-  PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+  PREFIX dct: <http://purl.org/dc/terms/>
   PREFIX ldh: <https://w3id.org/atomgraph/linkeddatahub#>
-  SELECT ?property ?view ?inverse
+  SELECT DISTINCT ?view ?title
   WHERE {
-    { ?property ldh:view ?view ; rdfs:subPropertyOf*/rdfs:domain/(owl:unionOf/rdf:rest*/rdf:first)? ?type BIND(false AS ?inverse) }
-    UNION
-    { ?property ldh:inverseView ?view ; rdfs:subPropertyOf*/rdfs:range/(owl:unionOf/rdf:rest*/rdf:first)? ?type BIND(true AS ?inverse) }
-    VALUES ?type { <https://localhost:4443/ns#Category> }
+    ?view ldh:appliesTo ?class .
+    ?type rdfs:subClassOf* ?class
+    OPTIONAL { ?view dct:title ?title }
+    VALUES ?type { <https://schema.org/ProductGroup> }
   }'
   ldh get --accept text/csv "${LDH_BASE}ns?query=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$q")"
   ```

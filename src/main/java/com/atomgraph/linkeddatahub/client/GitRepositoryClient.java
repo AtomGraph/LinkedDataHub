@@ -80,6 +80,41 @@ public interface GitRepositoryClient
     Commit putFile(String path, byte[] content, String message, String authorName);
 
     /**
+     * Creates or updates a file on the branch, as {@link #putFile(String, byte[], String, String)} does, by a caller
+     * that knows the blob SHA the file has: the one its own last commit of the path returned ({@link Commit#blobSha()}).
+     * The SHA is a hint that saves a client the read of the file's SHA from its host; the file written is the same
+     * either way, and a SHA that turns out not to be the file's is read again by the client, not an error. A client
+     * that reads its repository at no cost ignores it, as this default does.
+     *
+     * @param path file path within the repository
+     * @param content file content
+     * @param message commit message
+     * @param authorName commit author name (the agent's WebID)
+     * @param knownSha blob SHA the file is known to have, or null when it is not known
+     * @return the commit that was created
+     */
+    default Commit putFile(String path, byte[] content, String message, String authorName, String knownSha)
+    {
+        return putFile(path, content, message, authorName);
+    }
+
+    /**
+     * Creates a file on the branch, by a caller that knows the branch has no file at the path: the graph it holds was
+     * just created. As with {@link #putFile(String, byte[], String, String, String)}, that is a hint: a file there after
+     * all is replaced, as {@link #putFile(String, byte[], String, String)} would. This default ignores it.
+     *
+     * @param path file path within the repository
+     * @param content file content
+     * @param message commit message
+     * @param authorName commit author name (the agent's WebID)
+     * @return the commit that was created
+     */
+    default Commit createFile(String path, byte[] content, String message, String authorName)
+    {
+        return putFile(path, content, message, authorName);
+    }
+
+    /**
      * Deletes a file from the branch. A no-op if the file does not exist.
      *
      * @param path file path within the repository

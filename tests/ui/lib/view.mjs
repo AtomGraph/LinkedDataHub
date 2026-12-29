@@ -1,22 +1,27 @@
 // Locating an ontology-defined view block, and the constructor modal its Create button opens.
 //
-// A view declared in the ontology (`?property ldh:view ?block`) is injected into the page
-// client-side and carries the attachment on the block element itself, so the property is
+// A view declared in the ontology (`?view ldh:appliesTo ?class`) is injected into the page
+// client-side and carries the view's URI on the block element itself (@data-view), which is
 // what addresses it - there is no stored block in the document to name. The Create button
 // arrives later still: the view renders its results, asks which container a new solution
 // would be stored in, checks the access it has there, and only then decides on a button.
 // Every locator here is therefore used with an auto-retrying assertion, never counted.
 import { fixtures } from './fixtures.mjs';
+import { packageOntology } from './taxonomy.mjs';
 
 const SKOS = 'http://www.w3.org/2004/02/skos/core#';
 
-export const BROADER = `${SKOS}broader`;
-export const NARROWER = `${SKOS}narrower`;
 export const PREF_LABEL = `${SKOS}prefLabel`;
 export const IN_SCHEME = `${SKOS}inScheme`;
 
-export const viewBlock = (page, property) =>
-    page.locator(`div.block.ldh-block[data-property="${property}"]`);
+// the views the taxonomy package attaches to a concept and to a scheme
+export const BROADER_VIEW = `${packageOntology}BroaderConcepts`;
+export const NARROWER_VIEW = `${packageOntology}NarrowerConcepts`;
+export const SCHEME_VIEW = `${packageOntology}ConceptScheme`;
+export const CONCEPTS_IN_SCHEME_VIEW = `${packageOntology}ConceptsInScheme`;
+
+export const viewBlock = (page, view) =>
+    page.locator(`div.block.ldh-block[data-view="${view}"]`);
 
 // The rows a view opens with, and the size its pager resizes from. The fixture seeds 25 children
 // against it so that there is a second page at all - which is what four specs each wrote out for

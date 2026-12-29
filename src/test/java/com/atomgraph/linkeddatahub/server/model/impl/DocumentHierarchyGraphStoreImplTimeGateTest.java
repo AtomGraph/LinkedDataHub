@@ -66,7 +66,9 @@ public class DocumentHierarchyGraphStoreImplTimeGateTest
     public void setUp()
     {
         ServiceContext serviceContext = mock(ServiceContext.class);
-        when(serviceContext.getGraphStoreClient()).thenReturn(mock(GraphStoreClient.class));
+        GraphStoreClient store = mock(GraphStoreClient.class);
+        when(serviceContext.getGraphStoreClient()).thenReturn(store);
+        when(serviceContext.getUncachedGraphStoreClient()).thenReturn(store);
         Service service = mock(Service.class);
 
         versioning = mock(GraphVersioningService.class);

@@ -111,7 +111,8 @@ formal/http/tracks-code.sh origin/develop
   more recent of two as close, and the most recent with none. The TimeMap lists the history, each Memento a
   `prov:wasRevisionOf` the next one down. Every write that succeeds queues a reconcile (`VersioningFilter`), a
   branch's reconciles run one at a time, and each commits the graph the store has when it runs: a version is a
-  snapshot then, not one per write. A reconcile can fail and leave the file as it was. The TimeGate answers `503`
+  snapshot then, not one per write. A reconcile with another of the document queued behind it leaves the commit to
+  that one (`reconcileSuperseded`). A reconcile can fail and leave the file as it was. The TimeGate answers `503`
   with `Retry-After` while a reconcile of the document is queued or running and `500` when the last one failed, so a
   redirect without a datetime is always to the document's graph. Its newest version is the commit the last reconcile
   made, as `GraphVersioningService` records it when the reconcile ends, not the head of `listCommits`, which GitHub
@@ -279,13 +280,34 @@ The TimeGate is replayed twice:
 - **Versioning's failures and limits:** why a reconcile fails (the model has that it can, and what the TimeGate then
   answers), a write whose response fails after the store has changed (no reconcile is queued for it), and a history longer than `listCommits` pages through. The history's order
   is the repository's: GitHub's listing, or `git log -- <path>` on a local repository, which are the same order. How often a request is asked again before a reconcile counts as failed (`GitHubClient.invoke`: a rate limit, and a
-  `5xx` response, each a bounded number of times) is within "why a reconcile fails": the model has only that it can.
+  `5xx` response, each a bounded number of times; a spent quota whose reset is more than a few seconds off, not at all)
+  is within "why a reconcile fails": the model has only that it can. A read of the history that fails leaves the
+  Memento link out of a document's response, which the model does not describe either.
 - **The store's failures:** the model's store always answers. When it answers with an error instead, the child lookup
   (`childQuery`), like the platform's other reads, answers `502`, or `504` on a read timeout, and the request changes
-  nothing.
+  nothing. A write of the graph the store answers with an error fails with `502` as well, as if refused: the store
+  did not take the write, and a multipart write takes back the files it committed. When the answer is lost, or a proxy
+  gives one in the store's place, the write fails too, but the store may have taken it, so the files stay. The reads a write makes of the
+  document under its lock go to the store past the backend proxy (`ServiceContext.getUncachedGraphStoreClient`), so
+  the graph the model's `Write` starts from is the store's, not a cached copy.
 - **Which dataspaces are versioned:** the model takes a document's dataspace as versioned or not. Which ones are, and
   with which repository, `GraphVersioningService` reads from the dataspace descriptions as they are when asked
   (`lds:versioningRepository`), building a repository again only when its description changes.
+- **How a commit is written to the host:** the model has a write schedule a commit and the commit end, made or
+  failed. How `GraphVersioningService` and `GitHubClient.putFile` write it is not described: the blob SHA of the
+  graph's last commit is kept and sent with the next one, so the host is not asked for it; a write the host refuses
+  with 409 or 422 (a SHA that is not the file's, or none for a file that exists) is sent again with the SHA read
+  from the host, a bounded number of times; and a commit that fails says what the host answered. The file of a
+  document a write created (`201`) is committed without a SHA and without asking the host for one, and is sent again
+  in the same way if the host holds a file after all. A reconcile that finds the file holding the graph already (the
+  git blob SHA of what it would commit is the one kept) makes no commit: it is the model's `reconcile` of a graph that
+  is the newest version already, which leaves the newest version what it was. None of it changes
+  when a commit is pending, made or failed, which is all the model takes from it.
+- **What is kept of a version:** a version's graph and datetime are a function of its commit, so the model's Memento
+  is the same however it is read. `GraphVersioningService` keeps the datetime and the file content of the versions
+  it has read or committed, by document and full commit SHA, and `DocumentHierarchyGraphStoreImpl.get` answers
+  `304` to a conditional request for a version whose datetime is kept without reading its file: the tag compared is
+  derived from the SHA requested, as it is when the file is read. The `304` then carries no `Last-Modified`.
 - **Mounts:** a `PUT` that would create a document under a mount point (`lds:Mount`) is refused with `409` before
   anything is written, as a `PUT` whose container is gone is. A request for a mounted URI never reaches the graph
   store: it is forwarded to the mount's target, which this model does not describe.

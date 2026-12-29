@@ -31,10 +31,15 @@ import java.io.ByteArrayInputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HexFormat;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -78,6 +83,10 @@ import org.slf4j.LoggerFactory;
  * Every read of a versioned document links its latest Memento, so what the service knows of a graph's versions is kept
  * per graph: the commit it last made of the graph, as the repository host answered it, and the history last read. Both
  * are replaced or dropped when a commit of the graph ends, so a read is not a call to the repository host.
+ * A commit SHA names one state forever, so what it names is kept as well: the datetime and the file content of the
+ * versions read or committed, the content up to a total size. A version read again is not a call to the host either.
+ * A reconcile makes a commit only when it would record something: not when a later reconcile of the same graph is
+ * queued behind it, which commits the same state or a newer one, and not when the file already holds the graph.
  *
  * @author Martynas Jusevičius {@literal <martynas@atomgraph.com>}
  */
@@ -113,11 +122,50 @@ public class GraphVersioningService
         expirationPolicy(ExpirationPolicy.ACCESSED).
         expiration(1, TimeUnit.HOURS).
         build();
+    // the blob SHA of each graph's file, as the commit this service last made of the graph returned it: sent with the next
+    // commit of the graph, which then needs no read of the file's SHA from the host. Bounded and idle-expiring: without
+    // an entry the SHA is read from the host, as before
+    private final Map<URI, String> blobs = ExpiringMap.builder().
+        maxSize(10000).
+        expirationPolicy(ExpirationPolicy.ACCESSED).
+        expiration(1, TimeUnit.HOURS).
+        build();
+    // the committer datetime of a graph's version, by the full commit SHA: read from the host once, or known from the
+    // commit this service made. A commit SHA names one state forever, so an entry is never wrong, only evicted
+    private final Map<VersionKey, Instant> versionDates = ExpiringMap.builder().
+        maxSize(10000).
+        expirationPolicy(ExpirationPolicy.ACCESSED).
+        expiration(1, TimeUnit.HOURS).
+        build();
+    // the file content of a graph's version, by the full commit SHA, bounded by total size
+    private final BoundedBytes<VersionKey> versionContents = new BoundedBytes<>(VERSION_CONTENTS_MAX_BYTES, VERSION_CONTENT_MAX_BYTES);
+    // graphs created by a write whose commit has not ended: their file is not in the repository, so the commit asks
+    // the host for no blob SHA
+    private final Set<URI> created = ConcurrentHashMap.newKeySet();
     private volatile java.util.function.Consumer<URI> commitEndedListener = graphURI -> { }; // told when a graph's commit ended
     private final AtomicLong commitsEnded = new AtomicLong(); // counts the commits that ended, so what is read from the host while one ended is not kept
 
     /** The most recent commit of a graph, or null when it has none: a map cannot hold an absent value. */
     private record Latest(GitRepositoryClient.CommitInfo commit) { }
+
+    /** A version of a graph: the graph and the full commit SHA. */
+    private record VersionKey(URI graphURI, String sha) { }
+
+    /** How a reconcile ended. */
+    private enum Outcome
+    {
+        /** A commit wrote the file */
+        COMMITTED,
+        /** The file was deleted, or was not there to delete */
+        DELETED,
+        /** The file already held the graph: no commit was made */
+        UNCHANGED,
+        /** A later reconcile of the graph is queued, which commits this state or a newer one: nothing was read or written */
+        SUPERSEDED
+    }
+
+    /** What a reconcile did, with the commit it made, if it made one. */
+    private record Reconciled(Outcome outcome, GitRepositoryClient.Commit commit) { }
 
     /** A repository built from a description: the statements about the repository node, and what they made (empty when they do not make one). */
     private record Resolved(Set<Statement> description, Optional<Repository> repository) { }
@@ -252,11 +300,32 @@ public class GraphVersioningService
      */
     public void commitAsync(ServiceContext serviceContext, String appURI, URI appBase, URI graphURI, String agentWebID, String method)
     {
+        commitAsync(serviceContext, appURI, appBase, graphURI, agentWebID, method, false);
+    }
+
+    /**
+     * Schedules asynchronous reconciliation of a graph's repository file with its current store state, as
+     * {@link #commitAsync(ServiceContext, String, URI, URI, String, String)} does, by a caller that knows whether its
+     * write created the graph. The file of a graph just created is not in the repository, so its commit is sent
+     * without asking the host for the file's blob SHA; should the host hold a file after all, it refuses the write
+     * and the repository client reads the SHA and sends it again.
+     *
+     * @param serviceContext deployment context of the application's SPARQL service
+     * @param appURI application URI
+     * @param appBase application base URI
+     * @param graphURI graph (document) URI
+     * @param agentWebID WebID of the agent whose write triggered the commit (author of the commit)
+     * @param method HTTP method of the triggering request (part of the commit message)
+     * @param graphCreated true if the write created the graph (it was answered <code>201 Created</code>)
+     */
+    public void commitAsync(ServiceContext serviceContext, String appURI, URI appBase, URI graphURI, String agentWebID, String method, boolean graphCreated)
+    {
         Repository repository = repositories.apply(appURI).orElse(null);
         if (repository == null) return;
 
         String path = path(repository.pathPrefix(), appBase, graphURI);
         String message = method + " " + graphURI;
+        if (graphCreated) created.add(graphURI); // before the commit is queued, and kept until a commit of the graph ends
         pending.merge(graphURI, 1, Integer::sum); // before the commit is queued: the write's response is not sent until this returns
         // all commits to a branch share one chain: two files committed concurrently would race the branch head
         String repositoryBranch = branchKey(repository);
@@ -266,8 +335,30 @@ public class GraphVersioningService
         {
             CompletableFuture<Void> previous = chain != null ? chain : CompletableFuture.completedFuture(null);
             return previous.thenApplyAsync(ignored -> reconcile(serviceContext, repository, path, graphURI, message, agentWebID), executor).
-                handle((commit, ex) ->
+                handle((reconciled, ex) ->
                 {
+                    // a reconcile that left its work to a later one of the graph changes nothing that is known of
+                    // it: the graph stays pending, and failed if it was, until that one ends
+                    if (ex == null && reconciled.outcome() == Outcome.SUPERSEDED)
+                    {
+                        pending.computeIfPresent(graphURI, (graph, count) -> count == 1 ? null : count - 1);
+                        backlog.computeIfPresent(repositoryBranch, (branch, count) -> count == 1 ? null : count - 1);
+                        return null;
+                    }
+                    // nor does one that found the file holding the graph already, but that the graph is no longer
+                    // pending: the commit known as its latest still is, and so is the file's blob
+                    if (ex == null && reconciled.outcome() == Outcome.UNCHANGED)
+                    {
+                        failed.remove(graphURI);
+                        created.remove(graphURI);
+                        pending.computeIfPresent(graphURI, (graph, count) -> count == 1 ? null : count - 1);
+                        backlog.computeIfPresent(repositoryBranch, (branch, count) -> count == 1 ? null : count - 1);
+                        tellCommitEnded(graphURI);
+                        return null;
+                    }
+
+                    GitRepositoryClient.Commit commit = ex == null ? reconciled.commit() : null;
+                    created.remove(graphURI); // the file is there now, or what the repository holds is not known
                     // the outcome is recorded before the commit stops being pending, so the TimeGate never sees a
                     // failed commit as neither pending nor failed
                     if (ex != null)
@@ -276,6 +367,9 @@ public class GraphVersioningService
                         failed.add(graphURI);
                     }
                     else failed.remove(graphURI);
+                    // the file's blob, for the next commit of the graph; not known after a failure or a deletion
+                    if (ex == null && commit != null && commit.blobSha() != null) blobs.put(graphURI, commit.blobSha());
+                    else blobs.remove(graphURI);
                     // what is known of the graph's versions changed: replaced or dropped before the commit stops being
                     // pending, so that a read which sees no commit pending never sees what was known before it
                     commitsEnded.incrementAndGet();
@@ -287,14 +381,7 @@ public class GraphVersioningService
                     pending.computeIfPresent(graphURI, (graph, count) -> count == 1 ? null : count - 1);
                     backlog.computeIfPresent(repositoryBranch, (branch, count) -> count == 1 ? null : count - 1);
                     // after it stops being pending: a response made from now on links the commit
-                    try
-                    {
-                        commitEndedListener.accept(graphURI);
-                    }
-                    catch (RuntimeException listenerEx)
-                    {
-                        if (log.isWarnEnabled()) log.warn("Commit-ended listener failed for <{}>", graphURI, listenerEx);
-                    }
+                    tellCommitEnded(graphURI);
                     return null;
                 });
         });
@@ -302,6 +389,18 @@ public class GraphVersioningService
         // future is already done, and ConcurrentHashMap forbids re-entrant updates from inside compute -
         // registered inside, a fast completion removes the entry before compute installs it, leaking it forever
         next.whenComplete((result, ex) -> commitChains.remove(repositoryBranch, next));
+    }
+
+    private void tellCommitEnded(URI graphURI)
+    {
+        try
+        {
+            commitEndedListener.accept(graphURI);
+        }
+        catch (RuntimeException listenerEx)
+        {
+            if (log.isWarnEnabled()) log.warn("Commit-ended listener failed for <{}>", graphURI, listenerEx);
+        }
     }
 
     /**
@@ -359,9 +458,21 @@ public class GraphVersioningService
         return failed.contains(graphURI);
     }
 
-    /** Makes the repository file match the graph, and returns the commit that wrote it, or null when it deleted it. */
-    private GitRepositoryClient.Commit reconcile(ServiceContext serviceContext, Repository repository, String path, URI graphURI, String message, String agentWebID)
+    /**
+     * Makes the repository file match the graph, and returns what it did, with the commit that wrote the file if one
+     * did. No commit is made when a later reconcile of the graph is queued behind this one - reconciles read the graph
+     * when they run, so that one commits this state or a newer one - or when the file already holds the graph: the
+     * content's git blob SHA is the one the graph's last commit returned.
+     */
+    private Reconciled reconcile(ServiceContext serviceContext, Repository repository, String path, URI graphURI, String message, String agentWebID)
     {
+        // this reconcile is counted too: more than one means another of the graph waits behind it
+        if (pending.getOrDefault(graphURI, 0) > 1)
+        {
+            if (log.isDebugEnabled()) log.debug("Not committing graph <{}>: a later commit of it is queued", graphURI);
+            return new Reconciled(Outcome.SUPERSEDED, null);
+        }
+
         Model model;
         try
         {
@@ -371,12 +482,60 @@ public class GraphVersioningService
         {
             repository.client().deleteFile(path, message, agentWebID);
             if (log.isDebugEnabled()) log.debug("Deleted '{}' (graph <{}> is gone)", path, graphURI);
-            return null;
+            return new Reconciled(Outcome.DELETED, null);
         }
 
-        GitRepositoryClient.Commit commit = repository.client().putFile(path, toSortedNTriples(model), message, agentWebID);
+        byte[] content = toSortedNTriples(model);
+        String knownSha = blobs.get(graphURI);
+        if (knownSha != null && knownSha.equals(blobSha(content)))
+        {
+            if (log.isDebugEnabled()) log.debug("Not committing graph <{}>: '{}' already holds it", graphURI, path);
+            return new Reconciled(Outcome.UNCHANGED, null);
+        }
+
+        // the blob this service last committed for the graph is the file's, unless something else wrote the branch: the
+        // client then reads it from the host and sends the write again
+        // without it, the file of a graph just created is not there to have one, and the host is not asked either
+        GitRepositoryClient.Commit commit = knownSha == null && created.contains(graphURI) ?
+            repository.client().createFile(path, content, message, agentWebID) :
+            repository.client().putFile(path, content, message, agentWebID, knownSha);
         if (log.isDebugEnabled()) log.debug("Committed graph <{}> as '{}': {}", graphURI, path, commit.commitSha());
-        return commit;
+        // the version just made is known without asking the host for it
+        if (isFullSha(commit.commitSha()))
+        {
+            VersionKey version = new VersionKey(graphURI, commit.commitSha());
+            versionContents.put(version, content);
+            if (commit.datetime() != null) versionDates.put(version, commit.datetime());
+        }
+        return new Reconciled(Outcome.COMMITTED, commit);
+    }
+
+    /**
+     * Returns the SHA git gives a file's content: the blob SHA the repository host answers a commit of the file with.
+     *
+     * @param content file content
+     * @return SHA-1 of the blob, as lowercase hex
+     */
+    public static String blobSha(byte[] content)
+    {
+        if (content == null) throw new IllegalArgumentException("Content cannot be null");
+
+        try
+        {
+            MessageDigest digest = MessageDigest.getInstance("SHA-1");
+            digest.update(("blob " + content.length + "\0").getBytes(StandardCharsets.US_ASCII));
+            return HexFormat.of().formatHex(digest.digest(content));
+        }
+        catch (NoSuchAlgorithmException ex)
+        {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    /** Whether a version is named by a full commit SHA, which names one state forever; an abbreviated one could come to name another. */
+    private static boolean isFullSha(String ref)
+    {
+        return ref != null && ref.matches("[0-9a-f]{40}|[0-9a-f]{64}");
     }
 
     /**
@@ -528,13 +687,94 @@ public class GraphVersioningService
         Repository repository = repositories.apply(appURI).orElse(null);
         if (repository == null) return Optional.empty();
 
-        String path = path(repository.pathPrefix(), appBase, graphURI);
-        return repository.client().getFileAtCommit(path, ref).map(content ->
+        // what a full commit SHA names never changes: the host is asked for it once
+        VersionKey version = isFullSha(ref) ? new VersionKey(graphURI, ref) : null;
+        byte[] content = version != null ? versionContents.get(version) : null;
+        if (content == null)
         {
-            Model model = ModelFactory.createDefaultModel();
-            RDFDataMgr.read(model, new ByteArrayInputStream(content), graphURI.toString(), Lang.NTRIPLES);
-            return new Version(model, repository.client().getCommitDate(ref).orElse(null));
-        });
+            Optional<byte[]> read = repository.client().getFileAtCommit(path(repository.pathPrefix(), appBase, graphURI), ref);
+            if (read.isEmpty()) return Optional.empty();
+            content = read.get();
+            if (version != null) versionContents.put(version, content);
+        }
+
+        Instant datetime = version != null ? versionDates.get(version) : null;
+        if (datetime == null)
+        {
+            datetime = repository.client().getCommitDate(ref).orElse(null);
+            if (version != null && datetime != null) versionDates.put(version, datetime); // a failed read is not kept
+        }
+
+        Model model = ModelFactory.createDefaultModel();
+        RDFDataMgr.read(model, new ByteArrayInputStream(content), graphURI.toString(), Lang.NTRIPLES);
+        return Optional.of(new Version(model, datetime));
+    }
+
+    /**
+     * Returns the commit datetime of a graph's version, if this service holds it: the version was read or committed
+     * here, so it exists, and the host is not asked. A conditional request for the version can be answered with it.
+     *
+     * @param appURI application URI
+     * @param graphURI graph (document) URI
+     * @param ref commit SHA
+     * @return the commit datetime, or empty if it is not held or the application is not versioned
+     */
+    public Optional<Instant> getKnownVersionDatetime(String appURI, URI graphURI, String ref)
+    {
+        if (repositories.apply(appURI).isEmpty() || !isFullSha(ref)) return Optional.empty();
+
+        return Optional.ofNullable(versionDates.get(new VersionKey(graphURI, ref)));
+    }
+
+    /** Total size of the version file contents kept, in bytes */
+    public static final long VERSION_CONTENTS_MAX_BYTES = 32L * 1024 * 1024;
+    /** Size above which a version's file content is not kept, in bytes: it is read from the host each time */
+    public static final int VERSION_CONTENT_MAX_BYTES = 1024 * 1024;
+
+    /**
+     * Byte arrays by key, bounded by their total size: the least recently used go first.
+     *
+     * @param <K> key type
+     */
+    static final class BoundedBytes<K>
+    {
+
+        private final long maxBytes;
+        private final int maxEntryBytes;
+        private final LinkedHashMap<K, byte[]> entries = new LinkedHashMap<>(16, 0.75f, true); // in access order
+        private long bytes = 0;
+
+        BoundedBytes(long maxBytes, int maxEntryBytes)
+        {
+            this.maxBytes = maxBytes;
+            this.maxEntryBytes = maxEntryBytes;
+        }
+
+        synchronized byte[] get(K key)
+        {
+            return entries.get(key);
+        }
+
+        synchronized void put(K key, byte[] value)
+        {
+            if (value.length > maxEntryBytes) return;
+
+            byte[] replaced = entries.put(key, value);
+            if (replaced != null) bytes -= replaced.length;
+            bytes += value.length;
+
+            for (Iterator<Map.Entry<K, byte[]>> it = entries.entrySet().iterator(); bytes > maxBytes && it.hasNext(); )
+            {
+                bytes -= it.next().getValue().length;
+                it.remove();
+            }
+        }
+
+        synchronized long size()
+        {
+            return bytes;
+        }
+
     }
 
     /** Max age of a version whose commit date is known: a commit SHA names one state forever */

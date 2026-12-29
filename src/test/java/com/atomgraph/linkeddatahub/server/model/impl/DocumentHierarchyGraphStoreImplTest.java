@@ -674,6 +674,58 @@ public class DocumentHierarchyGraphStoreImplTest
         assertEquals(List.of(URI.create("http://localhost/a"), URI.create("http://localhost/b")), UploadRecords.getDocuments(tempDir, target.getFileName().toString()));
     }
 
+    // uncommitFiles(List, URI): the store did not store the graph the files were committed for
+
+    private static final String SHA1 = "0123456789abcdef0123456789abcdef01234567";
+
+    @Test
+    public void testUncommitFilesLeavesTheFolderAsItWas(@TempDir Path tempDir) throws Exception
+    {
+        Path temp = Files.write(tempDir.resolve(".upload-1.tmp"), new byte[] { 1 });
+        Path target = tempDir.resolve(SHA1);
+        URI doc = URI.create("http://localhost/doc");
+
+        List<DocumentHierarchyGraphStoreImpl.CommittedFile> committed = gs.commitFiles(List.of(new DocumentHierarchyGraphStoreImpl.StagedFile(temp, target, "text/plain")), doc);
+        gs.uncommitFiles(committed, doc);
+
+        assertFalse(Files.exists(target), "bytes the failed write moved into place are deleted");
+        assertEquals(List.of(), UploadRecords.getDocuments(tempDir, SHA1), "no document is recorded");
+        assertEquals(Optional.empty(), UploadRecords.getMediaType(tempDir, SHA1), "no media type is recorded");
+    }
+
+    @Test
+    public void testUncommitFilesKeepsAnExistingFile(@TempDir Path tempDir) throws Exception
+    {
+        byte[] data = "content-addressed".getBytes(StandardCharsets.UTF_8);
+        Path target = tempDir.resolve(SHA1);
+        URI a = URI.create("http://localhost/a"), b = URI.create("http://localhost/b");
+
+        gs.commitFiles(List.of(new DocumentHierarchyGraphStoreImpl.StagedFile(Files.write(tempDir.resolve(".upload-1.tmp"), data), target, "image/png")), a);
+        List<DocumentHierarchyGraphStoreImpl.CommittedFile> committed = gs.commitFiles(List.of(new DocumentHierarchyGraphStoreImpl.StagedFile(Files.write(tempDir.resolve(".upload-2.tmp"), data), target, "text/html")), b);
+        gs.uncommitFiles(committed, b);
+
+        assertArrayEquals(data, Files.readAllBytes(target), "bytes an earlier write stored stay");
+        assertEquals(List.of(a), UploadRecords.getDocuments(tempDir, SHA1), "only the failed write's document is taken back");
+        assertEquals(Optional.of("image/png"), UploadRecords.getMediaType(tempDir, SHA1), "the earlier write's type stays");
+    }
+
+    @Test
+    public void testUncommitFilesKeepsBytesAnotherDocumentRecorded(@TempDir Path tempDir) throws Exception
+    {
+        byte[] data = "content-addressed".getBytes(StandardCharsets.UTF_8);
+        Path target = tempDir.resolve(SHA1);
+        URI a = URI.create("http://localhost/a"), b = URI.create("http://localhost/b");
+
+        // a's write moves the bytes into place; b's write records the same bytes before a's write fails
+        List<DocumentHierarchyGraphStoreImpl.CommittedFile> committed = gs.commitFiles(List.of(new DocumentHierarchyGraphStoreImpl.StagedFile(Files.write(tempDir.resolve(".upload-1.tmp"), data), target, "image/png")), a);
+        gs.commitFiles(List.of(new DocumentHierarchyGraphStoreImpl.StagedFile(Files.write(tempDir.resolve(".upload-2.tmp"), data), target, "image/png")), b);
+        gs.uncommitFiles(committed, a);
+
+        assertArrayEquals(data, Files.readAllBytes(target), "bytes another document is recorded for stay");
+        assertEquals(List.of(b), UploadRecords.getDocuments(tempDir, SHA1));
+        assertEquals(Optional.of("image/png"), UploadRecords.getMediaType(tempDir, SHA1), "the type stays while a document is recorded");
+    }
+
     @Test
     public void testDiscardFilesLeavesNothingBehind(@TempDir Path tempDir) throws Exception
     {

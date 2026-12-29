@@ -18,9 +18,9 @@ package_uri="${PACKAGES_BASE_URL}editor/taxonomy/#this" # the fixture registry, 
 
 query='SELECT ?text WHERE { <http://www.w3.org/2004/02/skos/core#Concept> <http://spinrdf.org/spin#constructor> ?constructor . ?constructor <http://spinrdf.org/sp#text> ?text . }'
 
-# the ldh:view declarations are what render the Broader/Narrower concept blocks - the user-facing
+# the ldh:appliesTo declarations are what render the Broader/Narrower concept blocks - the user-facing
 # feature of the package, and the thing that goes silent if the import stops being composed
-view_query='SELECT ?view WHERE { VALUES ?property { <http://www.w3.org/2004/02/skos/core#broader> <http://www.w3.org/2004/02/skos/core#narrower> } ?property <https://w3id.org/atomgraph/linkeddatahub#view> ?view . }'
+view_query='SELECT ?view WHERE { ?view <https://w3id.org/atomgraph/linkeddatahub#appliesTo> <http://www.w3.org/2004/02/skos/core#Concept> . }'
 
 # Probe /ns with a query in one shot. Sets NS_STATUS, NS_BODY, NS_COUNT. Never fails the shell
 # (no -f), so even a 5xx from a broken closure still yields diagnostics instead of aborting.
@@ -81,7 +81,7 @@ purge_cache "$FRONTEND_VARNISH_SERVICE"
 
 # the package ontology joined the closure - no restart, no sleep
 assert_count "post-import constructor" "$query"      1 "constructor missing - package ontology (${package_uri}) did not join the closure"
-assert_count "post-import views"       "$view_query" 2 "views missing - ldh:view declarations did not join the closure"
+assert_count "post-import views"       "$view_query" 3 "views missing - ldh:appliesTo declarations did not join the closure"
 
 # remove the package import
 patch_settings "remove PATCH" \

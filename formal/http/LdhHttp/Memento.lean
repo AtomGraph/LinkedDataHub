@@ -11,7 +11,8 @@ records it. Four things are modelled:
 * **the TimeMap** (`toTimeMap`): its members are the history, and each is `prov:wasRevisionOf` the one before it;
 * **the commit queue** (`commitAsync`, `reconcile`): every write that succeeds queues a reconcile, the reconciles of a
   branch run one at a time, and each records the graph the store has when it runs. Versions are snapshots taken when a
-  reconcile runs, not one per write: two writes close together can leave one version. A reconcile can fail, leaving
+  reconcile runs, not one per write: two writes close together can leave one version. A reconcile with another of
+  the document queued behind it leaves the commit to that one. A reconcile can fail, leaving
   the file as it was. Once the queue is drained and the last reconcile succeeded, the newest version is the document's
   graph (`drained_is_current`), so the TimeGate, which asks the client to come back while a reconcile is queued and
   says so when the last one failed, never redirects to an older version (`timeGate_current`);
@@ -189,6 +190,10 @@ inductive VEvent (G : Type) where
   /-- The next reconcile runs and fails (the repository refuses it or cannot be reached): the file keeps what it had,
   and the failure is logged, not propagated. -/
   | reconcileFails
+  /-- The next reconcile finds another of the document queued behind it and leaves the commit to that one, which
+  commits the graph the store has then: nothing is read or written, and what is known of the document's versions
+  stays as it was. -/
+  | reconcileSuperseded
 
 /-- `pending` counts a document's queued and running reconciles: `commitAsync` adds one before it queues, the end of
 the reconcile takes it away after recording whether it failed. -/
@@ -196,6 +201,7 @@ def Versioning.step {G : Type} (v : Versioning G) : VEvent G → Option (Version
   | .write g => some { v with store := g, queued := v.queued + 1, written := true }
   | .reconcile => if v.queued = 0 then none else some { v with queued := v.queued - 1, newest := v.store, failed := false }
   | .reconcileFails => if v.queued = 0 then none else some { v with queued := v.queued - 1, failed := true }
+  | .reconcileSuperseded => if v.queued ≤ 1 then none else some { v with queued := v.queued - 1 }
 
 /-- Once nothing is queued and the last reconcile succeeded, the newest version of a document written since
 versioning began is its graph. -/
@@ -222,6 +228,12 @@ theorem Versioning.step_drained {G : Type} {v v' : Versioning G} {e : VEvent G}
     · cases hs
     · simp only [Option.some.injEq] at hs; subst hs
       intro _ _ hf; simp at hf
+  | reconcileSuperseded =>
+    simp only [Versioning.step] at hs
+    split at hs
+    · cases hs
+    · simp only [Option.some.injEq] at hs; subst hs
+      intro _ hq; simp only at hq; omega
 
 /-- The events a document's versioning goes through. -/
 inductive Versioning.Reach {G : Type} : Versioning G → Versioning G → Prop where
@@ -260,6 +272,11 @@ theorem versioning_leaves_the_store {G : Type} {v v' : Versioning G} {e : VEvent
     split at hs
     · cases hs
     · simp only [Option.some.injEq] at hs; subst hs; rfl
+  | reconcileSuperseded =>
+    simp only [Versioning.step] at hs
+    split at hs
+    · cases hs
+    · simp only [Option.some.injEq] at hs; subst hs; rfl
 
 /-- The versions a document's events record, oldest first: the graph the store has at each reconcile that runs. The
 events are followed for as long as they can happen. -/
@@ -289,6 +306,7 @@ theorem recorded_stays {G : Type} : ∀ (es es' : List (VEvent G)) (v : Versioni
       | write g => exact ⟨more, hm⟩
       | reconcile => exact ⟨more, congrArg (v.store :: ·) hm⟩
       | reconcileFails => exact ⟨more, hm⟩
+      | reconcileSuperseded => exact ⟨more, hm⟩
 
 /-- So a version there at some point is there at every later one. -/
 theorem recorded_mem_stays {G : Type} (es es' : List (VEvent G)) (v : Versioning G) (g : Option G)

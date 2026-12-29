@@ -1148,6 +1148,20 @@ exclude-result-prefixes="#all"
                 <xsl:value-of select="wa:summary"/>
             </p>
         </xsl:if>
+        <!-- a plan the service did not write for this question but kept from an earlier one, whose plan a person approved
+             (wa:kept): said, with when it was approved. An approval is someone's judgement, not a guarantee, and the line
+             says no more than that it was approved -->
+        <xsl:for-each select="wa:kept[1]">
+            <span class="ldh-chat-plan-meta ldh-chat-kept">
+                <xsl:apply-templates select="key('resources', 'chat-kept', ldh:translations())" mode="ac:label"/>
+                <xsl:for-each select="@accepted[. castable as xs:dateTime]">
+                    <xsl:text> · </xsl:text>
+                    <time datetime="{.}">
+                        <xsl:value-of select="format-dateTime(adjust-dateTime-to-timezone(xs:dateTime(.)), '[Y0001]-[M01]-[D01] [H01]:[m01]')"/>
+                    </time>
+                </xsl:for-each>
+            </span>
+        </xsl:for-each>
         <!-- the trace: the same rows execution reports into - an operation is a step that has not run yet. The rows
              nest as the operations do, and each folds out its own operation's XML - the first, the outermost, the whole
              plan. Open while the plan is being read and run, since the rows are what there is to see; folded under its

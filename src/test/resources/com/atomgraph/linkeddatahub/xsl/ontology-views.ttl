@@ -1,0 +1,53 @@
+# A small ontology of views, as OntologyViewQueryTest looks them up by the classes they apply to. The library's classes
+# are its own except schema:Person, which it reuses without declaring it
+
+@prefix :       <https://example.org/ns#> .
+@prefix ldh:    <https://w3id.org/atomgraph/linkeddatahub#> .
+@prefix ac:     <https://w3id.org/atomgraph/client#> .
+@prefix owl:    <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs:   <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix dct:    <http://purl.org/dc/terms/> .
+@prefix spin:   <http://spinrdf.org/spin#> .
+@prefix schema: <https://schema.org/> .
+
+:Publication a owl:Class .
+:Book a owl:Class ; rdfs:subClassOf :Publication .
+:Novel a owl:Class ; rdfs:subClassOf :Book .
+:Library a owl:Class .
+:Archive a owl:Class .
+:Shelf a owl:Class .
+
+# one class
+:Copies a ldh:View ;
+    dct:title "Copies" ;
+    spin:query :SelectCopies ;
+    ldh:showWhenEmpty false ;
+    ldh:appliesTo :Book .
+
+# a class with subclasses
+:Citations a ldh:View ;
+    dct:title "Citations"@en , "Citater"@da ;
+    spin:query :SelectCitations ;
+    ldh:appliesTo :Publication .
+
+# several classes, one of them under another
+:Subjects a ldh:View ;
+    dct:title "Subjects" ;
+    spin:query :SelectSubjects ;
+    ldh:appliesTo :Library , :Archive , :Publication , :Book .
+
+# a class the ontology does not declare
+:LoansOfPerson a ldh:View ;
+    spin:query :SelectLoansOfPerson ;
+    ldh:appliesTo schema:Person .
+
+# a chart
+:LoansPerYear a ldh:ResultSetChart ;
+    dct:title "Loans per year" ;
+    spin:query :SelectLoansPerYear ;
+    ldh:appliesTo :Library .
+
+# no class: shown where a document places it
+:EverythingOverdue a ldh:View ;
+    dct:title "Everything overdue" ;
+    spin:query :SelectEverythingOverdue .

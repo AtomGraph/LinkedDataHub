@@ -136,8 +136,8 @@ ORDER BY DESC(?productCount)""" .
 - Every non-optional pattern filters rows. A pattern that is there only to sort or to display
   (`?book schema:datePublished ?year` for `ORDER BY ?year`) goes in `OPTIONAL`, or resources missing
   that value silently drop out of the view.
-- Per-resource panels ("orders of this customer") are property views in the ontology (ldh:dataset),
-  not blocks.
+- Per-resource panels ("orders of this customer") are views attached to a class in the ontology
+  (`ldh:appliesTo`, ldh:dataset), not blocks.
 
 ## The app as a directory
 
@@ -247,8 +247,8 @@ resource then write to that document.
 - Run each view and chart query against the dataspace's SPARQL endpoint (`${LDH_BASE}sparql`)
   before trusting the page. A view with no rows is usually a missing `GRAPH`, or two resources'
   patterns sharing one graph variable.
-- Check that each property view reaches the types it is meant for with the lookup query in ldh:dataset.
-  `ldh get --accept text/html` returns the page before the browser renders its blocks and property views,
+- Check that each view attached to a class reaches the types it is meant for with the lookup query in ldh:dataset.
+  `ldh get --accept text/html` returns the page before the browser renders its blocks and attached views,
   so the HTML cannot show whether they appear.
 - Open the page in a browser. The HTML is rendered client-side from the same RDF, so an RDF check
   alone does not show layout problems. Without a browser, say so, and name the pages the user should

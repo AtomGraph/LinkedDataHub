@@ -111,6 +111,7 @@ public class DocumentHierarchyGraphStoreImplWriteLockTest
 
         ServiceContext serviceContext = mock(ServiceContext.class);
         when(serviceContext.getGraphStoreClient()).thenReturn(store);
+        when(serviceContext.getUncachedGraphStoreClient()).thenReturn(store);
         Service service = mock(Service.class);
 
         Application system = mock(Application.class);

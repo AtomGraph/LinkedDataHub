@@ -6,7 +6,7 @@ purge_cache "$FRONTEND_VARNISH_SERVICE"
 
 # The state cookie stores the referer only if it is on one of this instance's dataspaces, and the dataspace base
 # otherwise. The cookie is Secure, HttpOnly and SameSite=Lax.
-# Needs a configured Google OAuth client; skipped otherwise.
+# Needs a configured Google OAuth client, which the test stack has (config/oauth); skipped otherwise.
 
 authorize="${END_USER_BASE_URL}oauth2/authorize/google"
 

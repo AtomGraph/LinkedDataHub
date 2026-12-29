@@ -48,7 +48,7 @@ To call one explicitly, use `/ldh:<name>`.
 | Skill | Covers |
 |---|---|
 | `ldh:dataspace` | Provisioning a new dataspace on a self-hosted instance: the configuration files, the restart, and checking that it is up |
-| `ldh:dataset` | The namespace ontology (classes, constructors, constraints, property views) and its install; CSV and RDF imports; federation with remote SPARQL endpoints; building a large dataset standalone from CSV, JSON or XML and bulk-loading it |
+| `ldh:dataset` | The namespace ontology (classes, constructors, constraints, views of related resources) and its install; CSV and RDF imports; federation with remote SPARQL endpoints; building a large dataset standalone from CSV, JSON or XML and bulk-loading it |
 | `ldh:app` | Documents, blocks, views and charts, and an app kept as a directory and installed with `ldh push` |
 | `ldh:package` | A reusable package: an ontology plus an XSLT stylesheet that customises rendering, published to a registry and imported with `ldh packages add` |
 

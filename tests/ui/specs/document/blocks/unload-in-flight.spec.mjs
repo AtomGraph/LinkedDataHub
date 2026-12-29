@@ -73,7 +73,7 @@ test.describe('leaving the page mid-flight', { tag: '@owner' }, () => {
         // per block reports. The lookup is told by its query; the other POSTs to the same path are the
         // document chain's metadata lookups, and dropping those would fail the document instead of its blocks.
         await page.route(/\/ns(\?|$)/, route =>
-            (route.request().postData() ?? '').includes('ldh:inverseView') ? route.abort('failed') : route.continue());
+            (route.request().postData() ?? '').includes('ldh:appliesTo') ? route.abort('failed') : route.continue());
 
         await goto(page, conceptPage('espresso'));
 

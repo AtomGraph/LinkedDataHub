@@ -189,6 +189,19 @@ public class ServiceContext
     }
 
     /**
+     * Returns a Graph Store Protocol client for this service's own endpoint, past the backend proxy: for the read a
+     * write makes of the graph it is about to replace, under the graph's lock. A copy the proxy cached could be older
+     * than the last write - a read that began at the store before that write committed can be cached after the
+     * write's response banned the graph - and a write built on it would lose what the last one added.
+     *
+     * @return GSP client
+     */
+    public GraphStoreClient getUncachedGraphStoreClient()
+    {
+        return getGraphStoreClient(URI.create(getService().getGraphStore().getURI()));
+    }
+
+    /**
      * Creates a Graph Store Protocol client for the specified endpoint URI.
      *
      * @param endpoint endpoint URI

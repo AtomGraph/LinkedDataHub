@@ -30,7 +30,9 @@ import java.security.cert.Certificate;
 import java.security.cert.CertificateFactory;
 import java.security.spec.InvalidKeySpecException;
 import java.security.spec.PKCS8EncodedKeySpec;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.List;
 import javax.crypto.Cipher;
 import javax.crypto.EncryptedPrivateKeyInfo;
 import javax.crypto.SecretKey;
@@ -66,10 +68,19 @@ public final class Credentials
 
     /**
      * Loads the credential file into a keystore.
+     * <p>
+     * A PKCS12 keystore is never opened without a password: one protected with an empty password is
+     * opened by passing the empty string, not <code>null</code>. A PEM file with an encrypted key needs
+     * its passphrase as well; only a PEM file with an unencrypted key takes <code>null</code>.
+     * <p>
+     * A PEM file can hold more than one certificate. The first is the agent's own, the one the private
+     * key belongs to, and those after it are its chain in order, each the issuer of the one before; the
+     * whole chain is kept and presented to the server.
      *
      * @param certFile PKCS12 keystore or PEM file with the certificate and its private key
      * @param password keystore password, or the passphrase of an encrypted PEM key; null for an unencrypted PEM
-     * @return keystore holding the agent's certificate and private key
+     * @return keystore holding the agent's certificate, its chain and its private key
+     * @throws IllegalArgumentException if the file cannot be read, is of neither format, or needs a password that is missing or wrong
      */
     public static KeyStore load(Path certFile, String password)
     {
@@ -146,15 +157,18 @@ public final class Credentials
 
         try
         {
-            Certificate cert = CertificateFactory.getInstance("X.509").
-                generateCertificate(new ByteArrayInputStream(block(pem, CERTIFICATE)));
+            // every certificate of the file, in its order: the agent's own, then the chain it was issued through
+            CertificateFactory certFactory = CertificateFactory.getInstance("X.509");
+            List<Certificate> chain = new ArrayList<>();
+            for (byte[] der : blocks(pem, CERTIFICATE))
+                chain.add(certFactory.generateCertificate(new ByteArrayInputStream(der)));
             PrivateKey key = readPrivateKey(pem, password, certFile);
 
             // the in-memory keystore takes the password the PEM was opened with, an empty one when it had none
             char[] keyPassword = password != null ? password.toCharArray() : new char[0];
             KeyStore keyStore = KeyStore.getInstance("PKCS12");
             keyStore.load(null, keyPassword);
-            keyStore.setKeyEntry(PEM_ALIAS, key, keyPassword, new Certificate[] { cert });
+            keyStore.setKeyEntry(PEM_ALIAS, key, keyPassword, chain.toArray(Certificate[]::new));
 
             return keyStore;
         }
@@ -174,6 +188,9 @@ public final class Credentials
 
         if (!pem.contains(begin(ENCRYPTED_PRIVATE_KEY)))
             return keyFactory.generatePrivate(new PKCS8EncodedKeySpec(block(pem, PRIVATE_KEY)));
+
+        if (password == null)
+            throw new IllegalArgumentException("Private key in '" + certFile + "' is encrypted and cannot be read without a password");
 
         EncryptedPrivateKeyInfo keyInfo = new EncryptedPrivateKeyInfo(block(pem, ENCRYPTED_PRIVATE_KEY));
         SecretKey pbeKey = SecretKeyFactory.getInstance(keyInfo.getAlgName()).
@@ -198,6 +215,23 @@ public final class Credentials
         int end = pem.indexOf("-----END " + type + "-----", start);
 
         return Base64.getMimeDecoder().decode(pem.substring(start + begin(type).length(), end));
+    }
+
+    /** Returns the DER bytes of every PEM block of a type, in the order of the file. */
+    private static List<byte[]> blocks(String pem, String type)
+    {
+        List<byte[]> blocks = new ArrayList<>();
+        String end = "-----END " + type + "-----";
+
+        for (int start = pem.indexOf(begin(type)); start >= 0; start = pem.indexOf(begin(type), start + 1))
+        {
+            int stop = pem.indexOf(end, start);
+            if (stop < 0) throw new IllegalArgumentException("A " + type + " block has no end");
+
+            blocks.add(Base64.getMimeDecoder().decode(pem.substring(start + begin(type).length(), stop)));
+        }
+
+        return blocks;
     }
 
     private static String begin(String type)

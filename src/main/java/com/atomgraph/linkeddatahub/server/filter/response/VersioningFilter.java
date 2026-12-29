@@ -74,8 +74,10 @@ public class VersioningFilter implements ContainerResponseFilter
         String agentWebID = request.getSecurityContext().getUserPrincipal() instanceof Agent agent ? agent.getURI() : "anonymous";
 
         if (log.isDebugEnabled()) log.debug("Scheduling versioning commit of graph <{}> after {} by <{}>", graphURI, request.getMethod(), agentWebID);
+        // a write answered 201 created the document, so its file is not in the repository yet
         getSystem().getGraphVersioningService().commitAsync(getSystem().getServiceContext(application.get().getService()),
-            appURI, application.get().getBaseURI(), graphURI, agentWebID, request.getMethod());
+            appURI, application.get().getBaseURI(), graphURI, agentWebID, request.getMethod(),
+            response.getStatusInfo().getStatusCode() == Response.Status.CREATED.getStatusCode());
     }
 
     /**

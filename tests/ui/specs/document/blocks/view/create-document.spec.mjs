@@ -9,7 +9,7 @@ import { test, expect } from '../../../../lib/console.mjs';
 import { goto } from '../../../../lib/settle.mjs';
 import { containerTitle, fixtures, ldh } from '../../../../lib/fixtures.mjs';
 import { concept, conceptPage, scheme, taxonomy } from '../../../../lib/taxonomy.mjs';
-import { IN_SCHEME, PREF_LABEL, createButton, rowFor, rowLabel } from '../../../../lib/view.mjs';
+import { CONCEPTS_IN_SCHEME_VIEW, PREF_LABEL, createButton, rowFor, rowLabel, viewBlock } from '../../../../lib/view.mjs';
 import { fieldFor, fillText, save, textValue } from '../../../../lib/form.mjs';
 import { constructorModal } from '../../../../lib/modal.mjs';
 
@@ -21,7 +21,7 @@ const HAS_CONTAINER = 'http://rdfs.org/sioc/ns#has_container';
 const triples = uri => ldh(['get', '--accept', 'application/n-triples', uri]).then(({ stdout }) => stdout);
 const escape = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const under = container => new RegExp(`^${escape(container)}[^/]+/$`);
-const conceptsInScheme = page => page.locator(`div.block.ldh-block[data-property="${IN_SCHEME}"]`).filter({ hasText: 'Concepts in scheme' });
+const conceptsInScheme = page => viewBlock(page, CONCEPTS_IN_SCHEME_VIEW);
 const fieldsets = modal => modal.locator('fieldset.ldh-fieldset');
 const documentForm = modal => fieldsets(modal).first();
 const entityForm = modal => fieldsets(modal).nth(1);
@@ -95,7 +95,7 @@ test.describe('creating from a view', { tag: '@owner' }, () => {
             await fillText(modal, PREF_LABEL, 'Cortado');
             await save(modal);
             await expect(modal).toHaveCount(0);
-            // listed by the scheme though written elsewhere: the inverse view's link goes into the new document
+            // listed by the scheme though written elsewhere: its query has the concept name the scheme, so the link goes into the new document
             await expect(rowLabel(rowFor(view, newConcept))).toHaveText('Cortado');
             expect(await triples(newDocument)).toContain(`<${concept(scheme)}>`);
         } finally {

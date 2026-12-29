@@ -356,7 +356,7 @@ exclude-result-prefixes="#all"
         <xsl:param name="block" select="ancestor-or-self::div[contains-token(@class, 'block')][1]" as="element()"/>
         <xsl:param name="about" select="$block/@about" as="xs:anyURI"/>
         <!-- the resource the chart is shown about - the @about of the block it sits in, as a view's $about (block/view.xsl): for
-             a chart an ontology attaches with ldh:view or ldh:inverseView, the resource whose page it is on, which its own
+             a chart an ontology attaches (ldh:appliesTo), the resource whose page it is on, which its own
              @about (a fragment derived for the injected block, client/block.xsl) is not. None for a top-level block -->
         <xsl:param name="parent-about" select="$block/ancestor::*[@about][1]/@about" as="xs:anyURI?"/>
         <xsl:param name="container" select="." as="element()"/>
@@ -508,7 +508,7 @@ exclude-result-prefixes="#all"
         <xsl:variable name="block-uri" select="if ($block/@about) then $block/@about else (if ($block-id) then xs:anyURI(ac:absolute-path(ldh:base-uri(.)) || '#' || $block-id) else ac:absolute-path(ldh:base-uri(.)))" as="xs:anyURI"/>
         <xsl:variable name="cache" select="ixsl:get(ixsl:get(ixsl:window(), 'LinkedDataHub.contents'), '`' || $block-uri || '`')"/>
 
-        <xsl:if test="contains-token(@class, 'chart-type')">
+        <xsl:if test="contains-token(@class, 'chart-type') and ixsl:contains($cache, 'chart-page')">
             <ixsl:remove-property name="chart-page" object="$cache"/>
         </xsl:if>
 
@@ -803,7 +803,9 @@ exclude-result-prefixes="#all"
                         <xsl:for-each select="$context('pager-container-id')">
                             <ixsl:set-property name="pager-container-id" select="." object="$context('cache')"/>
                         </xsl:for-each>
-                        <ixsl:remove-property name="chart-page" object="$context('cache')"/>
+                        <xsl:if test="ixsl:contains($context('cache'), 'chart-page')">
+                            <ixsl:remove-property name="chart-page" object="$context('cache')"/>
+                        </xsl:if>
 
                         <!-- Mark query response as complete -->
                         <xsl:sequence select="ldh:update-progress-counter($context('cache'), $context, 'complete', ())"/>

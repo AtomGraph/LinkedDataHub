@@ -64,8 +64,11 @@ public class GitHubClientTest
     private String fileSha = null; // null = file does not exist on the fake server
     private byte[] fileContent = null;
     private int rateLimitResponses = 0; // number of upcoming requests to answer with 429
+    private int spentQuotaResponses = 0; // number of upcoming requests to answer with 403 for a spent quota
+    private long quotaReset = 0; // x-ratelimit-reset of those, in epoch seconds
     private int serverErrorResponses = 0; // number of upcoming requests to answer with 500
     private int conflictResponses = 0; // number of upcoming writes to answer with 409
+    private int laggingProbes = 0; // number of upcoming SHA probes to answer with 404 though the file exists
     private int commitCount = 2; // number of commits in the fake file history
 
     private static Optional<String> queryParam(String query, String name)
@@ -81,12 +84,12 @@ public class GitHubClientTest
     @BeforeEach
     public void setUp() throws IOException
     {
-        server = HttpServer.create(new InetSocketAddress(0), 0);
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", this::handle);
         server.start();
 
         httpClient = ClientBuilder.newClient();
-        gitHubClient = new GitHubClient(httpClient, URI.create("http://localhost:" + server.getAddress().getPort()),
+        gitHubClient = new GitHubClient(httpClient, URI.create("http://127.0.0.1:" + server.getAddress().getPort()),
             "test-token", "acme", "graphs", "main");
         gitHubClient.serverErrorRetryDelayMillis = 1;
     }
@@ -117,6 +120,17 @@ public class GitHubClientTest
             return;
         }
 
+        if (spentQuotaResponses > 0)
+        {
+            spentQuotaResponses--;
+            exchange.getResponseHeaders().set("x-ratelimit-limit", "5000");
+            exchange.getResponseHeaders().set("x-ratelimit-remaining", "0");
+            exchange.getResponseHeaders().set("x-ratelimit-reset", Long.toString(quotaReset));
+            exchange.sendResponseHeaders(403, -1);
+            exchange.close();
+            return;
+        }
+
         if (serverErrorResponses > 0)
         {
             serverErrorResponses--;
@@ -134,7 +148,9 @@ public class GitHubClientTest
             {
                 case "GET" ->
                 {
-                    if (fileSha == null)
+                    boolean lagging = laggingProbes > 0 && !"application/vnd.github.raw+json".equals(exchange.getRequestHeaders().getFirst("Accept"));
+                    if (lagging) laggingProbes--;
+                    if (fileSha == null || lagging)
                     {
                         respond(exchange, 404, "{\"message\": \"Not Found\"}");
                         return;
@@ -159,6 +175,17 @@ public class GitHubClientTest
                         return;
                     }
                     JsonObject json = Json.createReader(new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8))).readObject();
+                    // as the host does: a file that exists is written only with its blob SHA
+                    if (fileSha != null && !json.containsKey("sha"))
+                    {
+                        respond(exchange, 422, "{\"message\": \"Invalid request. \\\"sha\\\" wasn't supplied.\"}");
+                        return;
+                    }
+                    if (fileSha != null && !fileSha.equals(json.getString("sha")))
+                    {
+                        respond(exchange, 409, "{\"message\": \"" + fileSha + " does not match the supplied SHA\"}");
+                        return;
+                    }
                     boolean creating = fileSha == null;
                     fileContent = Base64.getDecoder().decode(json.getString("content"));
                     fileSha = "blob-" + received.size();
@@ -322,6 +349,113 @@ public class GitHubClientTest
         assertNotEquals(conflicted.getString("sha"), retried.getString("sha"));
     }
 
+    /**
+     * A caller that knows the file's blob SHA, from its own last commit, sends it: the host is not asked for it.
+     */
+    @Test
+    public void testKnownShaIsSentWithoutAProbe()
+    {
+        GitHubClient.Commit first = gitHubClient.putFile("graphs/doc.nt", "v1".getBytes(StandardCharsets.UTF_8), "PUT", "agent");
+        received.clear();
+
+        GitHubClient.Commit second = gitHubClient.putFile("graphs/doc.nt", "v2".getBytes(StandardCharsets.UTF_8), "PATCH", "agent", first.blobSha());
+
+        assertEquals(1, received.size()); // the PUT alone
+        assertEquals("PUT", received.get(0).method());
+        JsonObject sent = Json.createReader(new ByteArrayInputStream(received.get(0).body().getBytes(StandardCharsets.UTF_8))).readObject();
+        assertEquals(first.blobSha(), sent.getString("sha"));
+        assertArrayEquals("v2".getBytes(StandardCharsets.UTF_8), fileContent);
+        assertEquals(fileSha, second.blobSha());
+    }
+
+    /**
+     * A caller that knows the branch has no file at the path creates it with one request: the host is not asked for
+     * a blob SHA there cannot be.
+     */
+    @Test
+    public void testCreateFileMakesNoProbe()
+    {
+        GitHubClient.Commit commit = gitHubClient.createFile("graphs/doc.nt", "v1".getBytes(StandardCharsets.UTF_8), "PUT", "agent");
+
+        assertEquals(1, received.size()); // the PUT alone
+        assertEquals("PUT", received.get(0).method());
+        JsonObject sent = Json.createReader(new ByteArrayInputStream(received.get(0).body().getBytes(StandardCharsets.UTF_8))).readObject();
+        assertTrue(!sent.containsKey("sha"));
+        assertArrayEquals("v1".getBytes(StandardCharsets.UTF_8), fileContent);
+        assertEquals(fileSha, commit.blobSha());
+    }
+
+    /**
+     * A file that is there after all is not overwritten blindly: the host refuses the write without a SHA (422), the
+     * SHA is read and the write sent again.
+     */
+    @Test
+    public void testCreateFileThatExistsIsReadAndSentAgain()
+    {
+        gitHubClient.putFile("graphs/doc.nt", "v1".getBytes(StandardCharsets.UTF_8), "PUT", "agent");
+        received.clear();
+
+        GitHubClient.Commit commit = gitHubClient.createFile("graphs/doc.nt", "v2".getBytes(StandardCharsets.UTF_8), "PUT", "agent");
+
+        assertEquals(3, received.size()); // the refused PUT, a probe, the PUT that succeeds
+        assertEquals("PUT", received.get(0).method());
+        assertEquals("GET", received.get(1).method());
+        assertEquals("PUT", received.get(2).method());
+        assertArrayEquals("v2".getBytes(StandardCharsets.UTF_8), fileContent);
+        assertEquals(fileSha, commit.blobSha());
+    }
+
+    /**
+     * A known SHA that is no longer the file's (something else wrote the branch) is refused; the SHA is then read from
+     * the host and the write sent again.
+     */
+    @Test
+    public void testStaleKnownShaIsReadAgain()
+    {
+        gitHubClient.putFile("graphs/doc.nt", "v1".getBytes(StandardCharsets.UTF_8), "PUT", "agent");
+        received.clear();
+
+        gitHubClient.putFile("graphs/doc.nt", "v2".getBytes(StandardCharsets.UTF_8), "PATCH", "agent", "blob-of-an-older-state");
+
+        assertEquals(3, received.size()); // the refused PUT, a probe, the PUT that succeeds
+        assertEquals("GET", received.get(1).method());
+        assertArrayEquals("v2".getBytes(StandardCharsets.UTF_8), fileContent);
+    }
+
+    /**
+     * The host's reading of a file lags behind a commit made a moment before: a probe right after a create can answer
+     * that the file does not exist, and the write that follows, sent without a SHA, is refused with 422. It is sent
+     * again with the SHA read once the host has caught up.
+     */
+    @Test
+    public void testWriteRefusedAfterALaggingProbeIsRetried()
+    {
+        gitHubClient.putFile("graphs/doc.nt", "v1".getBytes(StandardCharsets.UTF_8), "PUT", "agent");
+        received.clear();
+        laggingProbes = 1;
+
+        GitHubClient.Commit commit = gitHubClient.putFile("graphs/doc.nt", "v2".getBytes(StandardCharsets.UTF_8), "POST", "agent");
+
+        assertEquals(4, received.size()); // lagging probe + refused PUT, then probe + the PUT that succeeds
+        assertArrayEquals("v2".getBytes(StandardCharsets.UTF_8), fileContent);
+        assertEquals(fileSha, commit.blobSha());
+    }
+
+    /**
+     * A write the host keeps refusing fails with the reason the host gave, which is the caller's to log.
+     */
+    @Test
+    public void testRefusedWriteFailsWithTheHostsReason()
+    {
+        gitHubClient.putFile("graphs/doc.nt", "v1".getBytes(StandardCharsets.UTF_8), "PUT", "agent");
+        laggingProbes = GitHubClient.MAX_CONFLICT_RETRIES + 1;
+
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> gitHubClient.putFile("graphs/doc.nt", "v2".getBytes(StandardCharsets.UTF_8), "POST", "agent"));
+
+        assertTrue(ex.getMessage().contains("failed with status 422"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("wasn't supplied"), ex.getMessage());
+    }
+
     @Test
     public void testConflictingDeletionIsRetried()
     {
@@ -383,6 +517,44 @@ public class GitHubClientTest
 
         assertTrue(content.isPresent());
         assertEquals(2, received.size()); // 429 response, then the retry
+    }
+
+    /**
+     * A spent quota (403, <code>x-ratelimit-remaining: 0</code>, no <code>Retry-After</code>) that resets in minutes
+     * fails the request at once: a retry seconds later is refused again, and waiting for it held up a document's GET
+     * (its Memento link) long enough for a WebID read during authentication to time out.
+     */
+    @Test
+    public void testSpentQuotaIsNotRetriedBeforeItsReset()
+    {
+        gitHubClient.putFile("graphs/doc.nt", "v1".getBytes(StandardCharsets.UTF_8), "PUT", "agent");
+        received.clear();
+        spentQuotaResponses = 100;
+        quotaReset = Instant.now().getEpochSecond() + 3600;
+
+        long start = System.nanoTime();
+        RuntimeException ex = assertThrows(RuntimeException.class, () -> gitHubClient.getLatestCommit("graphs/doc.nt"));
+        long elapsedMillis = (System.nanoTime() - start) / 1_000_000;
+
+        assertTrue(ex.getMessage().contains("failed with status 403"), ex.getMessage());
+        assertEquals(1, received.size(), "the request is not sent again before the quota is reset");
+        assertTrue(elapsedMillis < 1000, "no wait for a reset an hour off, took " + elapsedMillis + "ms");
+    }
+
+    /**
+     * A spent quota that resets within {@link GitHubClient#MAX_RATE_LIMIT_RESET_WAIT_SECONDS} is waited for and the
+     * request retried.
+     */
+    @Test
+    public void testSpentQuotaResettingNowIsRetried()
+    {
+        gitHubClient.putFile("graphs/doc.nt", "v1".getBytes(StandardCharsets.UTF_8), "PUT", "agent");
+        received.clear();
+        spentQuotaResponses = 1;
+        quotaReset = Instant.now().getEpochSecond() - 1; // already reset
+
+        assertTrue(gitHubClient.getLatestCommit("graphs/doc.nt").isPresent());
+        assertEquals(2, received.size()); // 403 response, then the retry
     }
 
     @Test

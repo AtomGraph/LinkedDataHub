@@ -11,7 +11,7 @@ views) with an optional XSLT 3 stylesheet. A dataspace imports it with one tripl
 ontology joins the dataspace's imports closure and the stylesheet is composed into the dataspace's
 stylesheet. Packages are how a vocabulary gets its own UI without touching the platform.
 
-Try ldh:app first. Most presentation needs (layout modes, charts, maps, XHTML blocks, property views)
+Try ldh:app first. Most presentation needs (layout modes, charts, maps, XHTML blocks, views of related resources)
 are declarative and need no XSLT.
 
 References, read before writing a stylesheet:

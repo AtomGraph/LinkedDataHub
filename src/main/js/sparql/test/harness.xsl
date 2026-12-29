@@ -3,13 +3,14 @@
      Traqula's AST as JSON, the rewrite a mode or a function, and its parameters a JSON object, converted here to the
      types the mode declares. Returns the rewritten AST as JSON, or a function's result as JSON.
      harness.js copies this next to query-transforms.xsl, with its DTD entities expanded, and next to borrowed.xsl,
-     which holds the functions it calls from imports/default.xsl, copied from that file as they are. -->
+     which holds the functions of other modules, copied from their files as they are. -->
 <xsl:stylesheet version="3.0"
 xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
 xmlns:xs="http://www.w3.org/2001/XMLSchema"
 xmlns:map="http://www.w3.org/2005/xpath-functions/map"
 xmlns:array="http://www.w3.org/2005/xpath-functions/array"
 xmlns:json="http://www.w3.org/2005/xpath-functions"
+xmlns:ac="https://w3id.org/atomgraph/client#"
 xmlns:ldh="https://w3id.org/atomgraph/linkeddatahub#"
 xmlns:t="urn:test"
 exclude-result-prefixes="#all"
@@ -41,6 +42,19 @@ exclude-result-prefixes="#all"
             <xsl:when test="$cell?type = 'double'"><xsl:sequence select="xs:double($cell?value)"/></xsl:when>
             <xsl:otherwise><xsl:sequence select="error(xs:QName('t:type'), 'unknown VALUES type: ' || $cell?type)"/></xsl:otherwise>
         </xsl:choose>
+    </xsl:function>
+
+    <!-- the browser's languages (client/functions.xsl), here a parameter -->
+    <xsl:function name="ac:langs" as="xs:string*">
+        <xsl:sequence select="array:flatten($p?langs)"/>
+    </xsl:function>
+
+    <!-- as Web-Client's functions.xsl has it -->
+    <xsl:function name="ac:preferred-lang" as="text()?">
+        <xsl:param name="values" as="element()*"/>
+        <xsl:variable name="texted" select="$values[text()]" as="element()*"/>
+
+        <xsl:sequence select="((for $lang in ac:langs() return $texted[lang($lang)])[1], $texted[not(@xml:lang)], $texted)[1]/text()"/>
     </xsl:function>
 
     <xsl:function name="t:json" as="xs:string">
@@ -78,6 +92,9 @@ exclude-result-prefixes="#all"
             <xsl:when test="$name = 'order-desc'"><xsl:sequence select="ldh:order-desc($query, xs:integer($p?pos))"/></xsl:when>
             <xsl:when test="$name = 'subject-var-triples'"><xsl:sequence select="ldh:subject-var-triples($query, $p?var-name)"/></xsl:when>
             <xsl:when test="$name = 'is-filter-in'"><xsl:sequence select="$query/json:map[@key = 'where']/json:array[@key = 'patterns']/json:map ! ldh:is-filter-in(., $p?var-name)"/></xsl:when>
+            <xsl:when test="$name = 'view-create'"><xsl:sequence select="ldh:view-create($query, xs:anyURI($p?about))"/></xsl:when>
+            <xsl:when test="$name = 'shared-class'"><xsl:sequence select="ldh:shared-class(parse-xml($p?results))"/></xsl:when>
+            <xsl:when test="$name = 'ordered-views'"><xsl:sequence select="ldh:ordered-views(parse-xml($p?results))"/></xsl:when>
             <xsl:when test="$name = 'term-node'"><xsl:sequence select="ldh:term-node($p?token)"/></xsl:when>
             <xsl:otherwise><xsl:sequence select="error(xs:QName('t:op'), 'unknown function: ' || $name)"/></xsl:otherwise>
         </xsl:choose>

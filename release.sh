@@ -252,6 +252,18 @@ git archive "$RELEASE_TAG" rdf | tar -x -C "$RDF_STAGING"
 rm -rf "$RDF_STAGING"
 print_status "linkeddatahub-rdf $RELEASE_VERSION deployed"
 
+# Publish linkeddatahub-cli at the same version, the same way and for the same reason: it is not a module
+# of the reactor either, and a Java program that reuses the client and the commands resolves it from
+# Central. It resolves linkeddatahub-rdf at this version, which the deploy above has just installed in
+# the local repository, so it does not wait for Central to publish it. The release archive with the ldh
+# launcher is still built by the release workflow from the tag; this is the library.
+print_status "Deploying linkeddatahub-cli $RELEASE_VERSION..."
+CLI_STAGING=$(mktemp -d)
+git archive "$RELEASE_TAG" cli | tar -x -C "$CLI_STAGING"
+(cd "$CLI_STAGING/cli" && mvn -B -Prelease clean deploy)
+rm -rf "$CLI_STAGING"
+print_status "linkeddatahub-cli $RELEASE_VERSION deployed"
+
 # Switch to master and merge only the release commit
 print_status "Merging release commit to master branch..."
 git checkout master

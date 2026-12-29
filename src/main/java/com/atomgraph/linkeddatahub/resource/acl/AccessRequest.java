@@ -48,6 +48,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
+import org.apache.jena.rdf.model.Property;
 import org.apache.jena.rdf.model.ResIterator;
 import org.apache.jena.rdf.model.Resource;
 import org.apache.jena.rdf.model.StmtIterator;
@@ -149,28 +150,8 @@ public class AccessRequest
             if (location == null) location = graphUri;
             Model requestModel = ModelFactory.createDefaultModel();
 
-            Resource accessTo = authorization.getPropertyResourceValue(ACL.accessTo);
-            Resource accessToClass = authorization.getPropertyResourceValue(ACL.accessToClass);
-
-            Resource accessRequest = requestModel.createResource().
-                addProperty(RDF.type, LACL.AuthorizationRequest).
-                addProperty(LACL.requestAgent, agent).
-                addLiteral(DCTerms.created, GregorianCalendar.getInstance());
+            Resource accessRequest = createAccessRequest(requestModel, authorization, agent);
             if (accessRequestLabel != null) accessRequest.addLiteral(RDFS.label, accessRequestLabel);
-
-            // add all requested access modes
-            StmtIterator modeIt = authorization.listProperties(ACL.mode);
-            try
-            {
-                modeIt.forEachRemaining(stmt -> accessRequest.addProperty(LACL.requestMode, stmt.getResource()));
-            }
-            finally
-            {
-                modeIt.close();
-            }
-
-            if (accessTo != null) accessRequest.addProperty(LACL.requestAccessTo, accessTo);
-            if (accessToClass != null) accessRequest.addProperty(LACL.requestAccessToClass, accessToClass);
 
             // attach document to parent explicitly because this class extends GraphStoreImpl and not Graph (which would handle it implicitly)
             Resource doc = requestModel.createResource(graphUri.toString()).
@@ -196,6 +177,57 @@ public class AccessRequest
         }
 
         return Response.created(location).build();
+    }
+
+    /**
+     * Describes the request for one of the requested authorizations as an <code>lacl:AuthorizationRequest</code>.
+     * Each request predicate stands for the authorization predicate it is allowed as: <code>lacl:requestMode</code>
+     * for <code>acl:mode</code>, <code>lacl:requestAccessTo</code> for <code>acl:accessTo</code>,
+     * <code>lacl:requestAccessToClass</code> for <code>acl:accessToClass</code> and <code>lacl:requestDefault</code>
+     * for <code>acl:default</code>, which is what reaches the documents below a container.
+     *
+     * @param requestModel the model of the request document
+     * @param authorization requested authorization
+     * @param agent requesting agent
+     * @return the authorization request resource
+     */
+    public Resource createAccessRequest(Model requestModel, Resource authorization, Resource agent)
+    {
+        Resource accessRequest = requestModel.createResource().
+            addProperty(RDF.type, LACL.AuthorizationRequest).
+            addProperty(LACL.requestAgent, agent).
+            addLiteral(DCTerms.created, GregorianCalendar.getInstance());
+
+        // add all requested access modes
+        StmtIterator modeIt = authorization.listProperties(ACL.mode);
+        try
+        {
+            modeIt.forEachRemaining(stmt -> accessRequest.addProperty(LACL.requestMode, stmt.getResource()));
+        }
+        finally
+        {
+            modeIt.close();
+        }
+
+        copyValue(authorization, ACL.accessTo, accessRequest, LACL.requestAccessTo);
+        copyValue(authorization, ACL.accessToClass, accessRequest, LACL.requestAccessToClass);
+        copyValue(authorization, ACL.default_, accessRequest, LACL.requestDefault);
+
+        return accessRequest;
+    }
+
+    /**
+     * Copies a resource value of a property of the authorization to the property of the request that stands for it.
+     *
+     * @param authorization requested authorization
+     * @param property authorization property
+     * @param accessRequest authorization request
+     * @param requestProperty request property
+     */
+    protected void copyValue(Resource authorization, Property property, Resource accessRequest, Property requestProperty)
+    {
+        Resource value = authorization.getPropertyResourceValue(property);
+        if (value != null) accessRequest.addProperty(requestProperty, value);
     }
 
     /**

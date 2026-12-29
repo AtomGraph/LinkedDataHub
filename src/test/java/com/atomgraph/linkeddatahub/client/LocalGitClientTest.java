@@ -16,6 +16,7 @@
  */
 package com.atomgraph.linkeddatahub.client;
 
+import com.atomgraph.linkeddatahub.server.util.GraphVersioningService;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -210,6 +211,29 @@ public class LocalGitClientTest
     public void testAnInvalidBranchIsRefused()
     {
         assertThrows(IllegalArgumentException.class, () -> new LocalGitClient(repoDir, "bad..branch"));
+    }
+    @Test
+    public void testTheBlobShaIsGitsShaOfTheContent()
+    {
+        // the versioning service skips a commit when the content's blob SHA is the one the last commit returned
+        GitRepositoryClient.Commit commit = client.putFile("graphs/doc.nt", bytes("<a> <b> <c> .\n"), "PUT", AGENT);
+
+        assertEquals(GraphVersioningService.blobSha(bytes("<a> <b> <c> .\n")), commit.blobSha());
+    }
+
+    @Test
+    public void testAKnownShaOrAKnownAbsenceIsOnlyAHint()
+    {
+        GitRepositoryClient.Commit first = client.createFile("graphs/doc.nt", bytes("v1"), "PUT", AGENT);
+        GitRepositoryClient.Commit second = client.putFile("graphs/doc.nt", bytes("v2"), "PATCH", AGENT, first.blobSha());
+        // a stale SHA, and a file that is there after all, are written over all the same
+        GitRepositoryClient.Commit third = client.putFile("graphs/doc.nt", bytes("v3"), "PATCH", AGENT, first.blobSha());
+        GitRepositoryClient.Commit fourth = client.createFile("graphs/doc.nt", bytes("v4"), "PUT", AGENT);
+
+        assertArrayEquals(bytes("v2"), client.getFileAtCommit("graphs/doc.nt", second.commitSha()).orElseThrow());
+        assertArrayEquals(bytes("v3"), client.getFileAtCommit("graphs/doc.nt", third.commitSha()).orElseThrow());
+        assertArrayEquals(bytes("v4"), client.getFileAtCommit("graphs/doc.nt", fourth.commitSha()).orElseThrow());
+        assertEquals(4, client.listCommits("graphs/doc.nt").size());
     }
 
 }

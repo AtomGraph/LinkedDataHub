@@ -74,8 +74,8 @@ test.describe('the queries a view defers', { tag: '@owner' }, () => {
         await expect(listTitles(block).first()).toHaveText(itemTitle(1));
         await quiet(page);
 
-        // An authored view names no class to construct - only an ontology view's property range does -
-        // so no answer the lookup could give would become a button.
+        // Create is read from the query of a view the ontology attached to the resource, never from an authored
+        // one's, so no answer the lookup could give would become a button.
         await expect(block).not.toHaveAttribute('data-for-class');
         expect(sent(CONTAINER_LOOKUP)).toBe(0);
     });

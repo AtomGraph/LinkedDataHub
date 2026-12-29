@@ -356,6 +356,148 @@ describe('ldh:container-select', () => {
   });
 });
 
+// What the Create button of a view shown about a resource writes, read from the view's query as the client reads it: with
+// $about replaced by the resource's URI
+describe('ldh:view-create', () => {
+  const ABOUT = 'http://ex/about';
+  const create = query => call('view-create', query.replaceAll('$about', `<${ABOUT}>`), { about: ABOUT })[0];
+  const forward = (property, cls) => ({ property: `http://ex/${property}`, inverse: false, ...(cls && { class: `http://ex/${cls}` }) });
+  const inverse = (property, cls) => ({ ...forward(property, cls), inverse: true });
+  const prefix = 'PREFIX ex: <http://ex/> ';
+
+  test('the resource as object: the triple is the new instance\'s', () => {
+    assert.deepEqual(create(`${prefix}SELECT DISTINCT ?order { GRAPH ?g { ?order a ex:Order ; ex:customer $about } }`), inverse('customer', 'Order'));
+  });
+
+  test('the resource as subject: the triple is the resource\'s', () => {
+    assert.deepEqual(create(`${prefix}SELECT DISTINCT ?item { GRAPH ?g { $about ex:orderedItem ?item } GRAPH ?h { ?item a ex:OrderItem } }`), forward('orderedItem', 'OrderItem'));
+  });
+
+  test('both ways in a UNION: the resource as subject, whichever branch comes first', () => {
+    assert.deepEqual(create(`${prefix}SELECT ?x { { $about ex:narrower ?x } UNION { ?x ex:broader $about } GRAPH ?g { ?x ex:label ?l } }`), forward('narrower'));
+    assert.deepEqual(create(`${prefix}SELECT ?x { GRAPH ?g { { ?x ex:broader $about } UNION { $about ex:narrower ?x } } ?x a ex:Concept }`), forward('narrower', 'Concept'));
+  });
+
+  test('nothing when the resource is reached over another, or not at all', () => {
+    assert.equal(create(`${prefix}SELECT ?order { GRAPH ?g { ?order ex:delivery ?delivery . ?delivery ex:provider $about } }`), undefined);
+    assert.equal(create(`${prefix}SELECT ?order { ?order a ex:Order }`), undefined);
+    assert.equal(create(`${prefix}SELECT ?order { ?order ex:customer <http://ex/another> }`), undefined);
+  });
+
+  test('nothing when a second projected variable is the one joined', () => {
+    assert.equal(create(`${prefix}SELECT ?order ?delivery { ?order ex:delivery ?delivery . ?delivery ex:provider $about }`), undefined);
+  });
+
+  test('nothing when it takes two triples', () => {
+    assert.equal(create(`${prefix}SELECT ?x { ?x ex:p $about ; ex:q $about }`), undefined);
+    assert.equal(create(`${prefix}SELECT ?x { ?x ex:p $about . $about ex:q ?x }`), undefined);
+    assert.deepEqual(create(`${prefix}SELECT ?x { GRAPH ?g { ?x ex:p $about } GRAPH ?h { ?x ex:p $about } }`), inverse('p'), 'the same triple twice is one');
+  });
+
+  test('the first of several properties that would each do', () => {
+    assert.deepEqual(create(`${prefix}SELECT ?x { { ?x ex:p $about } UNION { ?x ex:q $about } }`), inverse('p'));
+  });
+
+  test('one branch of a UNION is enough, with the class that branch gives', () => {
+    assert.deepEqual(create(`${prefix}SELECT ?x { { ?x ex:via ?y . ?y ex:p $about } UNION { ?x ex:q $about } }`), inverse('q'));
+    assert.deepEqual(create(`${prefix}SELECT ?x { { ?x a ex:A ; ex:p $about } UNION { ?x a ex:B . $about ex:q ?x } }`), forward('q', 'B'));
+  });
+
+  test('what does not have to hold says nothing: OPTIONAL, MINUS, NOT EXISTS', () => {
+    for (const clause of [ 'OPTIONAL { ?x ex:p $about ; a ex:C }', 'MINUS { ?x ex:p $about ; a ex:C }', 'FILTER NOT EXISTS { ?x ex:p $about ; a ex:C }' ]) {
+      assert.equal(create(`${prefix}SELECT ?x { ?x ex:label ?l ${clause} }`), undefined, clause);
+      assert.deepEqual(create(`${prefix}SELECT ?x { ?x ex:q $about ${clause} }`), inverse('q'), clause);
+    }
+  });
+
+  test('FILTER EXISTS has to hold', () => {
+    assert.deepEqual(create(`${prefix}SELECT ?x { ?x a ex:C FILTER EXISTS { GRAPH ?g { ?x ex:p $about } } }`), inverse('p', 'C'));
+  });
+
+  test('a subquery speaks for the variables it projects', () => {
+    assert.deepEqual(create(`${prefix}SELECT ?x { { SELECT ?x { ?x a ex:C ; ex:p $about } LIMIT 10 } }`), inverse('p', 'C'));
+    assert.deepEqual(create(`${prefix}SELECT ?x { { SELECT * { ?x ex:p $about } } }`), inverse('p'));
+    assert.deepEqual(create(`${prefix}SELECT ?x { { SELECT (?y AS ?x) { ?y ex:p $about } } }`), inverse('p'));
+    assert.equal(create(`${prefix}SELECT ?x { ?x ex:label ?l { SELECT ?z { ?x ex:p $about . ?z ex:q ?x } } }`), undefined, 'its own ?x is another variable');
+  });
+
+  test('an aliased first variable is the one it renames; a computed one is none', () => {
+    assert.deepEqual(create(`${prefix}SELECT (?x AS ?resource) ?l { ?x ex:p $about ; ex:label ?l }`), inverse('p'));
+    assert.equal(create(`${prefix}SELECT (IRI(?u) AS ?x) { ?y ex:p $about ; ex:url ?u }`), undefined);
+    assert.equal(create(`${prefix}SELECT * { ?x ex:p $about }`), undefined);
+  });
+
+  test('reads ^ and | as the triple and the UNION they stand for, and no other path', () => {
+    assert.deepEqual(create(`${prefix}SELECT ?x { $about ^ex:p ?x }`), inverse('p'));
+    assert.deepEqual(create(`${prefix}SELECT ?x { ?x ex:broader|^ex:narrower $about }`), forward('narrower'));
+    for (const path of [ 'ex:p/ex:q', 'ex:p+', 'ex:p*', 'ex:p?', '!ex:p' ]) assert.equal(create(`${prefix}SELECT ?x { $about ${path} ?x }`), undefined, path);
+    assert.equal(create(`${prefix}SELECT ?x { $about ?p ?x }`), undefined, 'a variable predicate');
+    assert.deepEqual(create(`${prefix}SELECT ?x { $about ?p ?x ; ex:q ?x }`), forward('q'));
+  });
+
+  test('the class: the first of alternatives, left out when not constant, and nothing when it takes two', () => {
+    assert.deepEqual(create(`${prefix}SELECT ?x { { ?x a ex:A } UNION { ?x a ex:B } ?x ex:p $about }`), inverse('p', 'A'));
+    assert.deepEqual(create(`${prefix}SELECT ?x { ?x a ?type ; ex:p $about }`), inverse('p'));
+    assert.deepEqual(create(`${prefix}SELECT ?x { ?x a/ex:sub* ex:A ; ex:p $about }`), inverse('p'));
+    assert.deepEqual(create(`${prefix}SELECT ?x { ?x ex:p $about . ?y a ex:A }`), inverse('p'));
+    assert.equal(create(`${prefix}SELECT ?x { ?x a ex:A , ex:B ; ex:p $about }`), undefined);
+  });
+
+  test('nothing when another endpoint has to match the listed resource', () => {
+    assert.equal(create(`${prefix}SELECT ?x { SERVICE <http://ex/sparql> { ?x ex:p $about } }`), undefined);
+    assert.equal(create(`${prefix}SELECT ?x { ?x ex:p $about SERVICE <http://ex/sparql> { ?x a ex:C } }`), undefined);
+    assert.deepEqual(create(`${prefix}SELECT ?x { ?x ex:p $about ; ex:q ?y SERVICE <http://ex/sparql> { ?y a ex:C } }`), inverse('p'));
+  });
+
+  test('stays small over many UNIONs', () => {
+    const unions = Array.from({ length: 24 }, (_, i) => `{ ?x a ex:A } UNION { ?x ex:q${i} ?y${i} }`).join(' ');
+    assert.deepEqual(create(`${prefix}SELECT ?x { ?x ex:p $about ${unions} }`), inverse('p', 'A'));
+  });
+});
+
+describe('ldh:shared-class', () => {
+  const shared = (...resources) => call('shared-class', 'SELECT ?s { ?s ?p ?o }', { results: `<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">${resources.join('')}</rdf:RDF>` });
+  const resource = (id, ...types) => `<rdf:Description ${id}>${types.map(type => `<rdf:type rdf:resource="http://ex/${type}"/>`).join('')}</rdf:Description>`;
+
+  test('the one class all resources have', () => {
+    assert.deepEqual(shared(resource('rdf:about="http://ex/1"', 'A', 'B'), resource('rdf:about="http://ex/2"', 'C', 'A')), [ 'http://ex/A' ]);
+    assert.deepEqual(shared(resource('rdf:about="http://ex/1"', 'A'), resource('rdf:nodeID="b1"', 'Part')), [ 'http://ex/A' ]);
+  });
+
+  test('none for no results, no class in common, or more than one', () => {
+    assert.deepEqual(shared(), []);
+    assert.deepEqual(shared(resource('rdf:about="http://ex/1"', 'A'), resource('rdf:about="http://ex/2"', 'B')), []);
+    assert.deepEqual(shared(resource('rdf:about="http://ex/1"', 'A'), resource('rdf:about="http://ex/2"')), []);
+    assert.deepEqual(shared(resource('rdf:about="http://ex/1"', 'A', 'B'), resource('rdf:about="http://ex/2"', 'A', 'B')), []);
+  });
+});
+
+describe('ldh:ordered-views', () => {
+  const ordered = (langs, rows) => call('ordered-views', 'SELECT ?s { ?s ?p ?o }', { langs, results: `<sparql xmlns="http://www.w3.org/2005/sparql-results#"><head/><results>${
+    rows.map(([ view, title, lang ]) => `<result><binding name="block"><uri>http://ex/${view}</uri></binding>${
+      title === undefined ? '' : `<binding name="title"><literal${lang ? ` xml:lang="${lang}"` : ''}>${title}</literal></binding>` }</result>`).join('') }</results></sparql>` })
+    .map(uri => uri.replace('http://ex/', ''));
+
+  test('sorts by title, each view once', () => {
+    assert.deepEqual(ordered([ 'en' ], [ [ 'v1', 'Orders' ], [ 'v2', 'Deliveries' ], [ 'v1', 'Orders' ], [ 'v3', 'invoices' ] ]), [ 'v2', 'v3', 'v1' ]);
+  });
+
+  test('takes the title in the reader\'s language, else the untagged one, else any', () => {
+    const rows = [ [ 'v1', 'Aepler', 'da' ], [ 'v1', 'Zebra', 'en' ], [ 'v2', 'Middle' ], [ 'v2', 'Aaa', 'fr' ], [ 'v3', 'Nord', 'de' ] ];
+    assert.deepEqual(ordered([ 'en' ], rows), [ 'v2', 'v3', 'v1' ]);
+    assert.deepEqual(ordered([ 'da', 'en' ], rows), [ 'v1', 'v2', 'v3' ]);
+  });
+
+  test('puts views without a title last, and tells equal titles apart by URI', () => {
+    assert.deepEqual(ordered([ 'en' ], [ [ 'v4' ], [ 'v3', 'Same' ], [ 'v0' ], [ 'v2', 'Same' ] ]), [ 'v2', 'v3', 'v0', 'v4' ]);
+  });
+
+  test('does not depend on the order of the rows', () => {
+    const rows = [ [ 'v1', 'B', 'en' ], [ 'v1', 'D', 'en' ], [ 'v2', 'C' ], [ 'v3' ] ];
+    assert.deepEqual(ordered([ 'en' ], rows), ordered([ 'en' ], rows.toReversed()));
+  });
+});
+
 describe('ldh:add-constructor-triple', () => {
   test('adds the property with a blank node of the given type to the CONSTRUCT template', () => {
     const result = rewrite('add-constructor-triple', 'CONSTRUCT { ?this a <http://ex/C> } WHERE {}', { predicate: 'http://ex/p', 'object-type': 'http://ex/T' });

@@ -1,15 +1,15 @@
-// A chart an ontology attaches to a property, as views are attached (ldh:view, ldh:inverseView): drawn about the resource
-// whose page it is on.
+// A chart an ontology attaches to a class, as views are attached (ldh:appliesTo): drawn about the resource whose page it
+// is on.
 //
 // The block is derived, not stored: client/block.xsl injects it under the resource it is about and mints it an @about of
 // its own, a fragment of the page's document that no graph holds. A view binds $about to the resource it sits in, which
-// is what an inverse view's declaration promises ("?value property $about", ldh.ttl). A chart bound only $this, to its
+// is what ldh:appliesTo promises of $about (ldh.ttl). A chart bound only $this, to its
 // own @about, so a chart attached this way queried about that fragment and matched nothing: "No results. The query ran
 // cleanly and matched nothing." on every page it was injected into.
 //
 // The chart is this spec's own fixture, written into the application's copy of the taxonomy package's ontology before
 // the test and removed after it, the way the constructor editor's specs plant constructors there. It used to be part of
-// the package, which put a table nobody asked for on every scheme's page. Attached to skos:inScheme, it reads the
+// the package, which put a table nobody asked for on every scheme's page. Attached to skos:ConceptScheme, it reads the
 // hierarchy of the scheme its page is about: the scheme's concepts and how many narrower concepts each has, the
 // hierarchy read from both ends as the tree reads it.
 import { test, expect } from '../../../../lib/console.mjs';
@@ -17,7 +17,7 @@ import { goto, settled } from '../../../../lib/settle.mjs';
 import { ldh } from '../../../../lib/fixtures.mjs';
 import { adminBase } from '../../../../lib/stack.mjs';
 import { conceptPage, labelOf, packageOntologyDocument, scheme } from '../../../../lib/taxonomy.mjs';
-import { IN_SCHEME, viewBlock } from '../../../../lib/view.mjs';
+import { viewBlock } from '../../../../lib/view.mjs';
 import { canvas } from '../../../../lib/chart.mjs';
 
 const SKOS = 'http://www.w3.org/2004/02/skos/core#';
@@ -36,8 +36,8 @@ const clearOntologies = () => ldh(['admin', 'clear', 'ontology', adminBase], { a
 const attachChart = () => ldh(['patch', packageOntologyDocument], { stdin: [
     `PREFIX skos: <${SKOS}>`, `PREFIX ldh: <${LDH}>`, `PREFIX ac: <${AC}>`, `PREFIX sp: <${SP}>`, `PREFIX spin: <${SPIN}>`, `PREFIX dct: <${DCT}>`,
     `INSERT {`,
-    `  skos:inScheme ldh:inverseView <${CHART}> .`,
     `  <${CHART}> a ldh:ResultSetChart ;`,
+    `    ldh:appliesTo skos:ConceptScheme ;`,
     `    dct:title "Narrower concepts per concept" ;`,
     `    spin:query <${QUERY}> ;`,
     `    ldh:chartType ac:Table ;`,
@@ -57,16 +57,14 @@ const attachChart = () => ldh(['patch', packageOntologyDocument], { stdin: [
 ].join('\n') });
 
 const detachChart = () => ldh(['patch', packageOntologyDocument], { allowFailure: true, stdin: [
-    `PREFIX skos: <${SKOS}>`, `PREFIX ldh: <${LDH}>`,
-    `DELETE { skos:inScheme ldh:inverseView <${CHART}> . <${CHART}> ?p ?o . <${QUERY}> ?q ?r }`,
+    `DELETE { <${CHART}> ?p ?o . <${QUERY}> ?q ?r }`,
     `WHERE { OPTIONAL { <${CHART}> ?p ?o } OPTIONAL { <${QUERY}> ?q ?r } }`,
 ].join('\n') });
 
-// the injected chart, among the blocks attached to skos:inScheme: the one that draws
-const chart = page => viewBlock(page, IN_SCHEME).filter({ has: page.locator('.chart-canvas') });
+const chart = page => viewBlock(page, CHART);
 const row = (page, name) => canvas(chart(page)).getByRole('row').filter({ has: page.getByRole('cell', { name: labelOf(name), exact: true }) });
 
-test.describe('a chart attached to a property', { tag: '@owner' }, () => {
+test.describe('a chart attached to a class', { tag: '@owner' }, () => {
     // The declaration is the fixture's and the results are the query's, and neither depends on who is reading.
     const owner = testInfo => testInfo.project.name === 'owner';
     test.beforeEach(async ({}, testInfo) => {
