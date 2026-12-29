@@ -195,6 +195,40 @@ theorem session_is_the_tokens {V : Vocab} {name : Node → String} {admin : Stri
     (h : token V name admin fs root pv live tc t = .ok (a, tc')) : live t = true :=
   (token_sound h).2.2.1
 
+/-- **A token of an issuer no provider has is no credential.** The filter checks a token with the configured provider
+whose issuers name its `iss`; with none, the request stays anonymous, whatever the token says. -/
+theorem unknown_issuer_anonymous {env : Env} {tc : TokenCache} {path : Node} {t : Token} {pvs : List Provider}
+    (h : ∀ pv ∈ pvs, pv.issuer t.iss = false) :
+    tokens env tc path (some t) pvs = .anon := by
+  unfold tokens
+  split
+  · rfl
+  · have hn : providerOf pvs t = none := by
+      unfold providerOf
+      rw [List.find?_eq_none]
+      intro pv hpv
+      simp [h pv hpv]
+    simp [hn]
+
+/-- **A refresh keeps its login's issuer and subject.** The token a refresh puts in use is of the issuer and subject of
+the expired one: a token endpoint that answers with another subject's token signs no one in as that subject. Until
+refresh tokens were kept by issuer and subject, the subject alone named one, and the same subject at two providers
+shared it. -/
+theorem refresh_keeps_subject {pv : Provider} {t t' : Token} (h : current pv t = .ok t') :
+    t'.iss = t.iss ∧ t'.sub = t.sub := by
+  unfold current at h
+  split at h
+  · split at h
+    · split at h
+      · rename_i heq
+        split at h
+        · rename_i hs; cases h; exact hs
+        · cases h
+      · cases h
+      · cases h
+    · cases h
+  · cases h; exact ⟨rfl, rfl⟩
+
 /-- **On a cache miss, the agent is an account's `sioc:account_of`, from any admin graph.** `userAccountQuery` finds
 an account stated in one graph with the subject, the issuer and an agent; `DESCRIBE` then takes the triples about
 the account, and about every agent so found, from every graph, and the agent is a `sioc:account_of` among them. A
@@ -252,7 +286,7 @@ section CrossDataspace
 /-- A token every check passes, of subject `iri 21` at issuer `iri 20`. -/
 private def tok : Token := ⟨0, .iri 20, .iri 21, true, false, none⟩
 
-private def pv : Provider := ⟨fun _ => true, fun _ => true, fun _ => false, fun _ => none, .iri 30, .iri 31⟩
+private def pv : Provider := ⟨fun i => decide (i = .iri 20), fun _ => true, fun _ => true, fun _ _ => false, fun _ _ => none, .iri 30, .iri 31⟩
 
 private def vocab : Vocab := ⟨.iri 0, .iri 1, .iri 2, .iri 3, .iri 4, .iri 5, .iri 6, .iri 7⟩
 

@@ -1347,6 +1347,72 @@ transform="xsltproc \
 
 eval "$transform"
 
+# the OpenID Connect providers people sign in with beside Google and ORCID. LOGIN_PROVIDERS names them, separated by
+# spaces, in the order of their sign-in buttons; for each name (NAME is it upper-cased, with - as _) LOGIN_<NAME>_ISSUER
+# is its issuer, LOGIN_<NAME>_LABEL the words of its button, LOGIN_<NAME>_SCOPE the scope asked for (openid email profile
+# by default) and LOGIN_<NAME>_TRUST_EMAIL=true takes its email addresses without email_verified; the
+# login_<name>_client_id and login_<name>_client_secret secrets hold its client. Written into ROOT.xml after the transform
+# above, which has no argv budget left for them, and with xmlstarlet, so that no value goes through eval
+
+add_context_parameter()
+{
+    # built under a placeholder name, so the attribute XPaths cannot also match the parameters already there
+    xmlstarlet ed --inplace \
+      -s "/Context" -t elem -n "ParameterNew" \
+      -i "/Context/ParameterNew" -t attr -n "name" -v "$1" \
+      -i "/Context/ParameterNew" -t attr -n "value" -v "$2" \
+      -i "/Context/ParameterNew" -t attr -n "override" -v "false" \
+      -r "/Context/ParameterNew" -v "Parameter" \
+      conf/Catalina/localhost/ROOT.xml
+}
+
+if [ -n "$LOGIN_PROVIDERS" ]; then
+    ldhc_ns="https://w3id.org/atomgraph/linkeddatahub/config#"
+
+    for login_provider in $LOGIN_PROVIDERS; do
+        if [[ ! "$login_provider" =~ ^[a-z0-9-]+$ ]]; then
+            printf "\n### Login provider name '%s' in LOGIN_PROVIDERS is not made of a-z, 0-9 and -\n" "$login_provider" >&2
+            exit 1
+        fi
+        if [ "$login_provider" = "google" ] || [ "$login_provider" = "orcid" ]; then
+            printf "\n### Login provider name '%s' is reserved: it is configured by the %s_client_id and %s_client_secret secrets\n" "$login_provider" "$login_provider" "$login_provider" >&2
+            exit 1
+        fi
+
+        login_provider_var=$(printf '%s' "$login_provider" | tr 'a-z-' 'A-Z_')
+        login_provider_issuer_var="LOGIN_${login_provider_var}_ISSUER"
+        login_provider_label_var="LOGIN_${login_provider_var}_LABEL"
+        login_provider_scope_var="LOGIN_${login_provider_var}_SCOPE"
+        login_provider_trust_email_var="LOGIN_${login_provider_var}_TRUST_EMAIL"
+        login_provider_client_id_file="/run/secrets/login_${login_provider}_client_id"
+        login_provider_client_secret_file="/run/secrets/login_${login_provider}_client_secret"
+
+        if [ -z "${!login_provider_issuer_var}" ]; then
+            printf "\n### Login provider '%s' has no %s\n" "$login_provider" "$login_provider_issuer_var" >&2
+            exit 1
+        fi
+        if [ ! -f "$login_provider_client_id_file" ] || [ ! -f "$login_provider_client_secret_file" ]; then
+            printf "\n### Login provider '%s' needs the login_%s_client_id and login_%s_client_secret secrets\n" "$login_provider" "$login_provider" "$login_provider" >&2
+            exit 1
+        fi
+
+        add_context_parameter "${ldhc_ns}loginProvider.${login_provider}.issuer" "${!login_provider_issuer_var}"
+        if [ -n "${!login_provider_label_var}" ]; then
+            add_context_parameter "${ldhc_ns}loginProvider.${login_provider}.label" "${!login_provider_label_var}"
+        fi
+        if [ -n "${!login_provider_scope_var}" ]; then
+            add_context_parameter "${ldhc_ns}loginProvider.${login_provider}.scope" "${!login_provider_scope_var}"
+        fi
+        if [ -n "${!login_provider_trust_email_var}" ]; then
+            add_context_parameter "${ldhc_ns}loginProvider.${login_provider}.trustEmail" "${!login_provider_trust_email_var}"
+        fi
+        add_context_parameter "${ldhc_ns}loginProvider.${login_provider}.clientID" "$(cat "$login_provider_client_id_file")"
+        add_context_parameter "${ldhc_ns}loginProvider.${login_provider}.clientSecret" "$(cat "$login_provider_client_secret_file")"
+    done
+
+    add_context_parameter "${ldhc_ns}loginProviders" "$LOGIN_PROVIDERS"
+fi
+
 # composed client stylesheets live outside the WAR so they survive redeploys,
 # and are served under /static/ by the default servlet through a Context alias. Added here rather than
 # in context.xsl because that transform has no argv budget left for another --stringparam

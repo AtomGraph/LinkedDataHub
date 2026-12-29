@@ -1,0 +1,11 @@
+{
+  "issuer": "http://login-mock/mock-b",
+  "authorization_endpoint": "http://login-mock/mock-b/authorize",
+  "token_endpoint": "http://login-mock/mock-b/token",
+  "userinfo_endpoint": "http://login-mock/mock-b/userinfo",
+  "jwks_uri": "http://login-mock/mock-b/jwks",
+  "response_types_supported": ["code"],
+  "subject_types_supported": ["public"],
+  "id_token_signing_alg_values_supported": ["RS256"],
+  "scopes_supported": ["openid", "email", "profile"]
+}

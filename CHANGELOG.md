@@ -1,15 +1,21 @@
 ## [Unreleased]
 ### Added
+- Sign-in with any OpenID Connect provider (Microsoft Entra ID, Okta, Keycloak, Auth0, ...), and with several at once: `LOGIN_PROVIDERS` names them, each configured by `LOGIN_<NAME>_ISSUER`, `_LABEL`, `_SCOPE` and `_TRUST_EMAIL` and the `login_<name>_client_id` and `login_<name>_client_secret` secrets; the endpoints come from the issuer's discovery document. The sign-in page shows one button per provider, Google's and ORCID's first (#687)
 - The CLI library's `ClientFactory.builder()` builds a client that verifies the server's certificate and host name (`verifyServer`), has no certificate (an anonymous client), follows redirects (`followRedirects`) or has connect and read timeouts; `createClient` and `ldh` itself are unchanged
 - The CLI presents the whole certificate chain of a PEM file, not only its first certificate
 
 ### Changed
+- Google and ORCID are login providers of the same generic kind, at their addresses `oauth2/{authorize,login}/{google,orcid}` and configured by their secrets and `ORCID_ISSUER` as before; their accounts keep working. The provider-specific resources and filters are gone. The UserInfo endpoint is read on a first login only when the ID token has no `email` or `name`, and only a response about the token's subject is used
+- A refresh token is stored by the ID token's issuer and subject, so the same subject of two providers cannot take the other's; one stored by the subject alone is still found
+- A refreshed ID token is accepted only for the issuer and subject of the token it replaces
+- Any login provider, not only Google, needs `OIDC_REFRESH_TOKENS` (the image sets it)
 - Reading a version (`?version=`) again costs no request to the versioning host: the datetime and the file content of a version are kept by document and commit SHA, the content up to 32 MiB in all, and a conditional request (`If-None-Match`) for a version whose datetime is kept is answered `304` without reading its file
 - Creating a versioned document costs one request to the versioning host, not two: the file of a document a write created (`201`) is committed without asking for its blob SHA
 - Writes of one document made in a burst no longer make a commit each: a queued commit leaves the work to a later one of the same document queued behind it, which commits the same state or a newer one. A write that leaves the document's graph as it was, such as a `PATCH` that changes nothing, makes no commit
 - A PEM file whose certificates are not a chain (the agent's own first, each next one the issuer of the one before) is refused; only its first certificate used to be read
 
 ### Fixed
+- An expired login that cannot be refreshed sends the agent to sign in with the provider it signed in with, not always Google's
 - `Credentials.load` answers a PEM file with an encrypted key and no password with an `IllegalArgumentException` that says so, not a `NullPointerException`
 - A chart block no longer logs "ixsl:remove-property: 'chart-page' not found" when its chart type changes or its query answers and no page of rows is set (every chart type but Table): the page is removed only where it is set
 

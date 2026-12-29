@@ -22,8 +22,6 @@ import com.atomgraph.linkeddatahub.model.auth.Agent;
 import com.atomgraph.linkeddatahub.vocabulary.ACL;
 import com.atomgraph.linkeddatahub.vocabulary.LDH;
 import com.atomgraph.linkeddatahub.vocabulary.LDHT;
-import com.atomgraph.linkeddatahub.vocabulary.Google;
-import com.atomgraph.linkeddatahub.vocabulary.ORCID;
 import com.atomgraph.linkeddatahub.server.util.Link;
 import com.atomgraph.linkeddatahub.vocabulary.LDS;
 import com.atomgraph.linkeddatahub.server.security.AuthorizationContext;
@@ -148,10 +146,13 @@ public abstract class XSLTWriterBase extends com.atomgraph.client.writer.XSLTWri
             params.put(new QName("ldh", LDH.httpHeaders.getNameSpace(), LDH.httpHeaders.getLocalName()), responseHeaders);
 
             params.put(new QName("ldhc", LDHC.enableWebIDSignUp.getNameSpace(), LDHC.enableWebIDSignUp.getLocalName()), new XdmAtomicValue(getSystem().isEnableWebIDSignUp()));
-            if (getSystem().getProperty(Google.clientID.getURI()) != null)
-                params.put(new QName("google", Google.clientID.getNameSpace(), Google.clientID.getLocalName()), new XdmAtomicValue((String)getSystem().getProperty(Google.clientID.getURI())));
-            if (getSystem().getProperty(ORCID.clientID.getURI()) != null)
-                params.put(new QName("orcid", ORCID.clientID.getNameSpace(), ORCID.clientID.getLocalName()), new XdmAtomicValue((String)getSystem().getProperty(ORCID.clientID.getURI())));
+            // the sign-in buttons, in order: each provider's label and the address of its authorization redirect
+            List<XdmMap> loginProviders = getSystem().getLoginProviders().list().stream().
+                map(provider -> XdmMap.makeMap(Map.of("name", provider.getName(),
+                    "label", provider.getLabel(),
+                    "authorize", provider.getAuthorizeURI(getSystem().getBaseURI()).toString()))).
+                collect(Collectors.toList());
+            params.put(new QName("ldhc", LDHC.loginProviders.getNameSpace(), LDHC.loginProviders.getLocalName()), new XdmValue(loginProviders));
 
             return params;
         }

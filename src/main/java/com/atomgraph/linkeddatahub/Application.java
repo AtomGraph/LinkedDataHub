@@ -132,9 +132,9 @@ import com.atomgraph.linkeddatahub.server.util.URLValidator;
 import com.atomgraph.linkeddatahub.vocabulary.ACL;
 import com.atomgraph.linkeddatahub.vocabulary.FOAF;
 import com.atomgraph.linkeddatahub.vocabulary.LDHC;
-import com.atomgraph.linkeddatahub.vocabulary.Google;
 import com.atomgraph.linkeddatahub.vocabulary.LDS;
-import com.atomgraph.linkeddatahub.vocabulary.ORCID;
+import com.atomgraph.linkeddatahub.server.login.LoginProvider;
+import com.atomgraph.linkeddatahub.server.login.LoginProviders;
 import com.atomgraph.linkeddatahub.server.util.PackageService;
 import com.atomgraph.linkeddatahub.writer.Mode;
 import com.atomgraph.linkeddatahub.writer.ResultSetXSLTWriter;
@@ -290,8 +290,6 @@ public class Application extends ResourceConfig
     public static final int DEFAULT_CONNECTION_REQUEST_TIMEOUT = 30000;
     /** Bytes of a SPARQL endpoint query result when nothing configures it; the image sets the same through MAX_QUERY_RESPONSE_LENGTH */
     public static final int DEFAULT_MAX_QUERY_RESPONSE_LENGTH = 5242880;
-    /** ORCID's production environment, used when no issuer is configured; a client registered on the sandbox sets <code>https://sandbox.orcid.org</code> */
-    public static final String ORCID_ISSUER = "https://orcid.org";
     /** Path of the client stylesheet source in the webapp, composed with package stylesheets per import set */
     public static final String CLIENT_XSL_PATH = "/static/com/atomgraph/linkeddatahub/xsl/client.xsl";
 
@@ -345,6 +343,7 @@ public class Application extends ResourceConfig
     private final String oidcRefreshTokensPropertiesPath;
     private final Properties oidcRefreshTokens;
     private final Sessions sessions;
+    private final LoginProviders loginProviders;
     private final URI contextDatasetURI;
     // SPARQL access to the dataspace descriptions, and the only thing here that knows where they are
     // kept. Reads are served from memory; a change is stored before it is published. A deployment
@@ -435,11 +434,8 @@ public class Application extends ResourceConfig
             servletConfig.getServletContext().getInitParameter("mail.password") != null ? servletConfig.getServletContext().getInitParameter("mail.password") : null,
             servletConfig.getServletContext().getInitParameter("mail.smtp.host") != null ? servletConfig.getServletContext().getInitParameter("mail.smtp.host") : null,
             servletConfig.getServletContext().getInitParameter("mail.smtp.port") != null ? servletConfig.getServletContext().getInitParameter("mail.smtp.port") : null,
-            servletConfig.getServletContext().getInitParameter(Google.clientID.getURI()) != null ? servletConfig.getServletContext().getInitParameter(Google.clientID.getURI()) : null,
-            servletConfig.getServletContext().getInitParameter(Google.clientSecret.getURI()) != null ? servletConfig.getServletContext().getInitParameter(Google.clientSecret.getURI()) : null,
-            servletConfig.getServletContext().getInitParameter(ORCID.clientID.getURI()) != null ? servletConfig.getServletContext().getInitParameter(ORCID.clientID.getURI()) : null,
-            servletConfig.getServletContext().getInitParameter(ORCID.clientSecret.getURI()) != null ? servletConfig.getServletContext().getInitParameter(ORCID.clientSecret.getURI()) : null,
-            servletConfig.getServletContext().getInitParameter(ORCID.issuer.getURI()) != null ? servletConfig.getServletContext().getInitParameter(ORCID.issuer.getURI()) : ORCID_ISSUER
+            // Google's and ORCID's settings, then the providers ldhc:loginProviders lists, each with its own parameters
+            LoginProviders.fromConfig(servletConfig.getServletContext()::getInitParameter)
         );
     }
     
@@ -500,11 +496,7 @@ public class Application extends ResourceConfig
      * @param mailPassword password of the SMTP email server
      * @param smtpHost hostname of the SMTP email server
      * @param smtpPort port of the SMTP email server
-     * @param googleClientID client ID for Google's OAuth
-     * @param googleClientSecret client secret for Google's OAuth
-     * @param orcidClientID client ID for ORCID's OAuth
-     * @param orcidClientSecret client secret for ORCID's OAuth
-     * @param orcidIssuer ORCID environment the client is registered with (production or sandbox)
+     * @param loginProviders the OpenID Connect providers people sign in with, in the order their buttons are shown
      * @param frontendProxyString frontend (Varnish) proxy URI used for cache invalidation BAN requests, or null
      * @param backendProxyAdminString backend proxy URI for the admin SPARQL service (endpoint URI rewriting + cache invalidation), or null
      * @param backendProxyEndUserString backend proxy URI for the end-user SPARQL service (endpoint URI rewriting + cache invalidation), or null
@@ -527,8 +519,7 @@ public class Application extends ResourceConfig
             final String notificationAddressString, final boolean enableWebIDSignUp, final String oidcRefreshTokensPropertiesPath,
             final String frontendProxyString, final String backendProxyAdminString, final String backendProxyEndUserString,
             final String mailUser, final String mailPassword, final String smtpHost, final String smtpPort,
-            final String googleClientID, final String googleClientSecret,
-            final String orcidClientID, final String orcidClientSecret, final String orcidIssuer)
+            final List<LoginProvider> loginProviders)
     {
         if (contextDatasetURIString == null)
         {
@@ -669,11 +660,7 @@ public class Application extends ResourceConfig
         this.enableWebIDSignUp = enableWebIDSignUp;
         this.oidcRefreshTokensPropertiesPath = oidcRefreshTokensPropertiesPath;
         this.oidcRefreshTokens = new Properties();
-        if (googleClientID != null) this.property(Google.clientID.getURI(), googleClientID);
-        if (googleClientSecret != null) this.property(Google.clientSecret.getURI(), googleClientSecret);
-        if (orcidClientID != null) this.property(ORCID.clientID.getURI(), orcidClientID);
-        if (orcidClientSecret != null) this.property(ORCID.clientSecret.getURI(), orcidClientSecret);
-        this.property(ORCID.issuer.getURI(), URI.create(orcidIssuer));
+        this.loginProviders = new LoginProviders(loginProviders);
 
         try
         {
@@ -697,10 +684,11 @@ public class Application extends ResourceConfig
             throw new IllegalStateException(ex);
         }
         
-        if (googleClientID != null && oidcRefreshTokensPropertiesPath == null)
+        // a provider may give a refresh token on any login, and the sessions are kept beside the refresh tokens
+        if (!this.loginProviders.isEmpty() && oidcRefreshTokensPropertiesPath == null)
         {
-            if (log.isErrorEnabled()) log.error("Google OIDC signup is enabled (clientID client is provided) but refresh token cache is not configured (ldhc:oidcRefreshTokens)");
-            throw new IllegalStateException("Google OIDC signup is enabled (clientID client is provided) but refresh token cache is not configured (ldhc:oidcRefreshTokens)");
+            if (log.isErrorEnabled()) log.error("OAuth login is enabled (a login provider is configured) but refresh token cache is not configured (ldhc:oidcRefreshTokens)");
+            throw new IllegalStateException("OAuth login is enabled (a login provider is configured) but refresh token cache is not configured (ldhc:oidcRefreshTokens)");
         }
         if (oidcRefreshTokensPropertiesPath != null)
         {
@@ -1296,22 +1284,12 @@ public class Application extends ResourceConfig
     {
         register(Dispatcher.class);
 
-        // Conditionally register Google OAuth endpoints if configured
-        if (getProperty(com.atomgraph.linkeddatahub.vocabulary.Google.clientID.getURI()) != null &&
-            getProperty(com.atomgraph.linkeddatahub.vocabulary.Google.clientSecret.getURI()) != null)
+        // the sign-in and callback endpoints of the login providers, if any is configured
+        if (!getLoginProviders().isEmpty())
         {
-            register(com.atomgraph.linkeddatahub.resource.oauth2.google.Authorize.class);
-            register(com.atomgraph.linkeddatahub.resource.oauth2.google.Login.class);
-            if (log.isDebugEnabled()) log.debug("Google OAuth endpoints registered");
-        }
-
-        // Conditionally register ORCID OAuth endpoints if configured
-        if (getProperty(com.atomgraph.linkeddatahub.vocabulary.ORCID.clientID.getURI()) != null &&
-            getProperty(com.atomgraph.linkeddatahub.vocabulary.ORCID.clientSecret.getURI()) != null)
-        {
-            register(com.atomgraph.linkeddatahub.resource.oauth2.orcid.Authorize.class);
-            register(com.atomgraph.linkeddatahub.resource.oauth2.orcid.Login.class);
-            if (log.isDebugEnabled()) log.debug("ORCID OAuth endpoints registered");
+            register(com.atomgraph.linkeddatahub.resource.oauth2.Authorize.class);
+            register(com.atomgraph.linkeddatahub.resource.oauth2.Login.class);
+            if (log.isDebugEnabled()) log.debug("OAuth login endpoints registered for providers {}", getLoginProviders().list());
         }
     }
     
@@ -1337,20 +1315,11 @@ public class Application extends ResourceConfig
         }
         register(new RDFPostMediaTypeInterceptor()); // for application/x-www-form-urlencoded
         
-        // Conditionally register Google OAuth filter if configured
-        if (getProperty(com.atomgraph.linkeddatahub.vocabulary.Google.clientID.getURI()) != null &&
-            getProperty(com.atomgraph.linkeddatahub.vocabulary.Google.clientSecret.getURI()) != null)
+        // the ID tokens of logins with any configured provider
+        if (!getLoginProviders().isEmpty())
         {
-            register(com.atomgraph.linkeddatahub.server.filter.request.auth.google.IDTokenFilter.class);
-            if (log.isDebugEnabled()) log.debug("Google OAuth filter registered");
-        }
-
-        // Conditionally register ORCID OAuth filter if configured
-        if (getProperty(com.atomgraph.linkeddatahub.vocabulary.ORCID.clientID.getURI()) != null &&
-            getProperty(com.atomgraph.linkeddatahub.vocabulary.ORCID.clientSecret.getURI()) != null)
-        {
-            register(com.atomgraph.linkeddatahub.server.filter.request.auth.orcid.IDTokenFilter.class);
-            if (log.isDebugEnabled()) log.debug("ORCID OAuth filter registered");
+            register(com.atomgraph.linkeddatahub.server.filter.request.auth.IDTokenFilter.class);
+            if (log.isDebugEnabled()) log.debug("OAuth ID token filter registered");
         }
     }
 
@@ -3144,30 +3113,60 @@ public class Application extends ResourceConfig
     }
 
     /**
-     * Gets refresh token from persistent storage.
-     * 
-     * @param clientID OAuth client ID
-     * @return refresh token
+     * Returns the login providers, in the order their sign-in buttons are shown.
+     *
+     * @return login providers
      */
-    public String getRefreshToken(String clientID)
+    public LoginProviders getLoginProviders()
     {
-        return oidcRefreshTokens.getProperty(clientID);
+        return loginProviders;
+    }
+
+    /**
+     * Returns the key a refresh token is stored by: the issuer and the subject, so that the same subject of two providers
+     * cannot take each other's.
+     *
+     * @param issuer the ID token's issuer
+     * @param subject the ID token's subject
+     * @return key
+     */
+    public static String refreshTokenKey(String issuer, String subject)
+    {
+        return issuer + " " + subject; // an issuer is a URI, which has no spaces
+    }
+
+    /**
+     * Gets refresh token from persistent storage.
+     * One stored before refresh tokens were keyed by the issuer too is found by the subject alone; the provider it is
+     * sent to refuses it if it was another's, and the refreshed token is checked as every other.
+     *
+     * @param issuer the ID token's issuer
+     * @param subject the ID token's subject
+     * @return refresh token, or null
+     */
+    public String getRefreshToken(String issuer, String subject)
+    {
+        String refreshToken = oidcRefreshTokens.getProperty(refreshTokenKey(issuer, subject));
+        if (refreshToken != null) return refreshToken;
+
+        return oidcRefreshTokens.getProperty(subject);
     }
     
     /**
      * Persistently stores refresh token.
-     * 
-     * @param clientID OAuth client ID
+     *
+     * @param issuer the ID token's issuer
+     * @param subject the ID token's subject
      * @param refreshToken refresh token value
      * @throws IOException error writing the properties file
      */
-    public void storeRefreshToken(String clientID, String refreshToken) throws IOException
+    public void storeRefreshToken(String issuer, String subject, String refreshToken) throws IOException
     {
         // serialized + written via temp file and atomic move: concurrent OAuth callbacks opening the same
         // file with truncating streams would interleave and corrupt the token store
         synchronized (oidcRefreshTokens)
         {
-            oidcRefreshTokens.put(clientID, refreshToken);
+            oidcRefreshTokens.put(refreshTokenKey(issuer, subject), refreshToken);
 
             java.io.File targetFile = new java.io.File(oidcRefreshTokensPropertiesPath);
             java.io.File tempFile = java.io.File.createTempFile(targetFile.getName(), null, targetFile.getParentFile());

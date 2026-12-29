@@ -226,15 +226,62 @@ _:warning: Do not use blank nodes to identify applications or services. We recom
     <dd>Login with Google authentication is enabled when this value is provided</dd>
     <dt><code>google_client_secret</code></dt>
     <dd>Google's OAuth client secret</dd>
+    <dt><code>orcid_client_id</code></dt>
+    <dd>ORCID's OAuth client ID</dd>
+    <dd>Login with ORCID is enabled when this value is provided</dd>
+    <dt><code>orcid_client_secret</code></dt>
+    <dd>ORCID's OAuth client secret</dd>
+    <dt><code>login_&lt;name&gt;_client_id</code></dt>
+    <dd>Client ID registered with the <a href="#login-providers">login provider</a> <code>&lt;name&gt;</code> of <code>LOGIN_PROVIDERS</code></dd>
+    <dt><code>login_&lt;name&gt;_client_secret</code></dt>
+    <dd>Client secret registered with the login provider <code>&lt;name&gt;</code></dd>
     <dt><code>credentials</code></dt>
     <dd>TriG dataset (<code>secrets/credentials.trig</code>) with service credentials such as SPARQL auth and <a href="#graph-versioning">graph versioning</a> tokens, merged into the system dataset at startup</dd>
   </dl>
+
+  ### Login providers
+
+  People sign in with any OpenID Connect provider (Microsoft Entra ID, Okta, Keycloak, Auth0, ...), and with several at once. Each is named in `LOGIN_PROVIDERS` and configured by its issuer; its endpoints are read from the issuer's discovery document (`<issuer>/.well-known/openid-configuration`) on the first login with it. A name is made of `a-z`, `0-9` and `-`; it keys the provider's settings and its addresses, `oauth2/authorize/<name>` and `oauth2/login/<name>`, the latter being the redirect URI to register with the provider. In the variables' names it is upper-cased, with `-` as `_`.
+
+  ```yaml
+  secrets:
+    login_example_client_id:
+      file: ./secrets/login/example/client_id.txt
+    login_example_client_secret:
+      file: ./secrets/login/example/client_secret.txt
+  services:
+    linkeddatahub:
+      environment:
+        - LOGIN_PROVIDERS=example
+        - LOGIN_EXAMPLE_ISSUER=https://example.okta.com
+        - LOGIN_EXAMPLE_LABEL=Okta
+      secrets:
+        - login_example_client_id
+        - login_example_client_secret
+  ```
+
+  <dl>
+    <dt><code>LOGIN_&lt;NAME&gt;_ISSUER</code></dt>
+    <dd>The provider's issuer. Its discovery document has to name the same issuer, and its ID tokens are accepted only with it</dd>
+    <dt><code>LOGIN_&lt;NAME&gt;_LABEL</code></dt>
+    <dd>The words of the provider's sign-in button, after "Login with". The name by default</dd>
+    <dt><code>LOGIN_&lt;NAME&gt;_SCOPE</code></dt>
+    <dd>The scope asked for. <code>openid email profile</code> by default</dd>
+    <dt><code>LOGIN_&lt;NAME&gt;_TRUST_EMAIL</code></dt>
+    <dd><code>true</code> to take the provider's <code>email</code> on a first login without <code>email_verified</code>, which Microsoft Entra ID often does not send. The address links the login to the agent who has it, so trust a provider only if its addresses are set by one organisation: a single tenant (<code>https://login.microsoftonline.com/&lt;tenant&gt;/v2.0</code>), never a multi-tenant issuer such as Entra's <code>common</code> or <code>organizations</code>, where anyone's tenant could claim anyone's address. Otherwise only a verified address is taken</dd>
+  </dl>
+
+  Google and ORCID are login providers too, configured by their `google_client_*` and `orcid_client_*` secrets (and `ORCID_ISSUER`); their buttons come first. An account is keyed by its provider's issuer and its subject, so the same subject of two providers is two accounts.
 
   ### Environment
 
   LinkedDataHub supports a range of configuration options that can be passed as environment parameters in `docker-compose.yml`. The most common ones are:
 
   <dl>
+    <dt><code>ORCID_ISSUER</code></dt>
+    <dd>ORCID environment the ORCID client is registered with: <code>https://sandbox.orcid.org</code> for the sandbox. <code>https://orcid.org</code> by default</dd>
+    <dt><code>LOGIN_PROVIDERS</code></dt>
+    <dd>Names of the OpenID Connect providers people sign in with beside Google and ORCID, separated by spaces, in the order of their sign-in buttons (see <a href="#login-providers">Login providers</a>)</dd>
     <dt><code>CATALINA_OPTS</code></dt>
     <dd>Tomcat's <a href="https://tomcat.apache.org/tomcat-9.0-doc/RUNNING.txt">command line options</a></dd>
     <dt><code>SELF_SIGNED_CERT</code></dt>

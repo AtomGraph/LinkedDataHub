@@ -76,7 +76,7 @@ find ./document-hierarchy/ -name '*.sh' -exec bash {} \;
 
 #### Security & Authentication (`com.atomgraph.linkeddatahub.server.filter.request.auth`)
 - WebID-based authentication with client certificates
-- OAuth2 integration (Google)
+- OpenID Connect logins (`server/login`): Google, ORCID and the providers `LOGIN_PROVIDERS` names, one generic `oauth2/authorize/{name}`, `oauth2/login/{name}` and ID token filter
 - Authorization filters and context management
 - Multi-level security: Agent, Authorization, and Application filters
 

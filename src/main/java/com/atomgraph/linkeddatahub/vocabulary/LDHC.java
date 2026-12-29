@@ -193,6 +193,9 @@ public class LDHC
     /** OIDC refresh token properties property */
     public static final Property oidcRefreshTokens = m_model.createDataProperty( NS + "oidcRefreshTokens" );
 
+    /** Names of the OpenID Connect providers people sign in with, beside Google and ORCID, separated by spaces, in order */
+    public static final Property loginProviders = m_model.createDataProperty( NS + "loginProviders" );
+
     /** Frontend proxy URI property (Varnish frontend cache, used for cache invalidation) */
     public static final Property frontendProxy = m_model.createObjectProperty( NS + "frontendProxy" );
 

@@ -21,13 +21,15 @@ import com.atomgraph.linkeddatahub.dataspaces.model.Dataspace;
 import com.atomgraph.linkeddatahub.dataspaces.model.EndUserDataspace;
 import com.atomgraph.linkeddatahub.model.auth.Agent;
 import com.atomgraph.linkeddatahub.server.filter.request.AuthenticationFilter;
+import com.atomgraph.linkeddatahub.server.login.LoginProvider;
+import com.atomgraph.linkeddatahub.server.login.LoginProviderMetadata;
+import com.atomgraph.linkeddatahub.server.login.LoginTokenExpiredException;
 import com.atomgraph.linkeddatahub.server.security.IDTokenSecurityContext;
 import com.atomgraph.linkeddatahub.vocabulary.FOAF;
 import com.atomgraph.linkeddatahub.vocabulary.LACL;
 import com.atomgraph.linkeddatahub.vocabulary.SIOC;
 import com.auth0.jwt.JWT;
 import com.auth0.jwt.exceptions.JWTDecodeException;
-import com.auth0.jwt.exceptions.TokenExpiredException;
 import com.auth0.jwt.interfaces.DecodedJWT;
 import java.io.IOException;
 import java.net.URI;
@@ -35,6 +37,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Date;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.Priority;
@@ -81,7 +84,6 @@ public abstract class IDTokenFilterBase extends AuthenticationFilter
 
     @Context HttpServletRequest httpServletRequest;
 
-    private String clientID, clientSecret;
     private ParameterizedSparqlString userAccountQuery;
 
     /**
@@ -91,43 +93,45 @@ public abstract class IDTokenFilterBase extends AuthenticationFilter
     public void init()
     {
         userAccountQuery = new ParameterizedSparqlString(getSystem().getUserAccountQuery().toString());
-        initClientCredentials();
     }
 
     /**
-     * Initializes provider-specific client credentials.
-     * Subclasses should load their OAuth client ID and secret here.
+     * Returns the login provider whose ID tokens carry an issuer.
+     *
+     * @param issuer the token's <code>iss</code> claim
+     * @return provider, or empty if no configured provider issues such tokens
      */
-    protected abstract void initClientCredentials();
+    protected abstract Optional<LoginProvider> getProvider(String issuer);
 
     /**
-     * Returns the list of trusted OIDC issuers for this provider.
+     * Returns the endpoints of a login provider.
      *
-     * @return list of issuer URIs
+     * @param provider provider
+     * @return endpoints
+     * @throws IllegalStateException if they cannot be read
      */
-    protected abstract List<String> getIssuers();
+    protected LoginProviderMetadata getMetadata(LoginProvider provider)
+    {
+        if (provider.getMetadata() != null) return provider.getMetadata();
 
-    /**
-     * Returns the JWKS endpoint URI for fetching public keys.
-     *
-     * @return JWKS endpoint URI
-     */
-    protected abstract URI getJWKSEndpoint();
+        return getSystem().getLoginProviders().getMetadata(provider, getSystem().getClient());
+    }
 
     /**
      * Verifies the validity of the specified JWT ID token using JWKS-based signature verification.
      *
      * @param idToken ID token
+     * @param provider the provider that issued it
      * @return true if valid
      * @see com.atomgraph.linkeddatahub.server.util.JWTVerifier#verify
      */
-    protected boolean verify(DecodedJWT idToken)
+    protected boolean verify(DecodedJWT idToken, LoginProvider provider)
     {
         return com.atomgraph.linkeddatahub.server.util.JWTVerifier.verify(
             idToken,
-            getJWKSEndpoint(),
-            getIssuers(),
-            getClientID(),
+            getMetadata(provider).getJWKSURI(),
+            provider.getIssuers(),
+            provider.getClientID(),
             getSystem().getClient(),
             getSystem().getJWKSCache()
         );
@@ -138,41 +142,34 @@ public abstract class IDTokenFilterBase extends AuthenticationFilter
      * An expired token that passes may be refreshed.
      *
      * @param idToken ID token
+     * @param provider the provider that issued it
      * @return true if the signature verifies
      * @see com.atomgraph.linkeddatahub.server.util.JWTVerifier#verifySignature
      */
-    protected boolean verifySignature(DecodedJWT idToken)
+    protected boolean verifySignature(DecodedJWT idToken, LoginProvider provider)
     {
         return com.atomgraph.linkeddatahub.server.util.JWTVerifier.verifySignature(
             idToken,
-            getJWKSEndpoint(),
-            getIssuers(),
-            getClientID(),
+            getMetadata(provider).getJWKSURI(),
+            provider.getIssuers(),
+            provider.getClientID(),
             getSystem().getClient(),
             getSystem().getJWKSCache()
         );
     }
 
     /**
-     * Returns the OAuth token endpoint URI for token refresh.
+     * Tells whether a request is for a provider's login or authorization endpoint, which no ID token is checked on: a
+     * stale one would send the browser round in a loop.
      *
-     * @return token endpoint URI
+     * @param absolutePath the request's absolute path
+     * @return true if it is one of them
      */
-    protected abstract URI getTokenEndpoint();
-
-    /**
-     * Returns the URL of the OAuth login endpoint.
-     *
-     * @return endpoint URI
-     */
-    protected abstract URI getLoginURL();
-
-    /**
-     * Returns the URL of the OAuth authorization endpoint.
-     *
-     * @return endpoint URI
-     */
-    protected abstract URI getAuthorizeURL();
+    protected boolean isLoginEndpoint(URI absolutePath)
+    {
+        return getSystem().getLoginProviders().list().stream().
+            anyMatch(provider -> absolutePath.equals(provider.getLoginURI(getContextURI())) || absolutePath.equals(provider.getAuthorizeURI(getContextURI())));
+    }
 
     @Override
     public String getScheme()
@@ -188,8 +185,7 @@ public abstract class IDTokenFilterBase extends AuthenticationFilter
         if (!getDataspace().get().canAs(EndUserDataspace.class) && !getDataspace().get().canAs(AdminDataspace.class)) return; // skip "primitive" apps
 
         // do not verify token for auth endpoints as that will lead to redirect loops
-        if (request.getUriInfo().getAbsolutePath().equals(getLoginURL())) return;
-        if (request.getUriInfo().getAbsolutePath().equals(getAuthorizeURL())) return;
+        if (isLoginEndpoint(request.getUriInfo().getAbsolutePath())) return;
 
         super.filter(request);
     }
@@ -211,8 +207,24 @@ public abstract class IDTokenFilterBase extends AuthenticationFilter
             return null;
         }
 
-        // claims are read only from a token whose signature verifies
-        if (!verifySignature(jwt)) return null;
+        // the token is checked against the provider its issuer names, and claims are read only from a token whose signature
+        // verifies; a token of an issuer no provider is configured with is no credential
+        Optional<LoginProvider> providerOpt = getProvider(jwt.getIssuer());
+        if (providerOpt.isEmpty())
+        {
+            if (log.isDebugEnabled()) log.debug("ID token issuer '{}' is not a configured login provider's", jwt.getIssuer());
+            return null;
+        }
+        LoginProvider provider = providerOpt.get();
+        try
+        {
+            if (!verifySignature(jwt, provider)) return null;
+        }
+        catch (IllegalStateException ex)
+        {
+            if (log.isWarnEnabled()) log.warn("The keys of login provider '{}' cannot be read, the ID token is not checked: {}", provider.getName(), ex.getMessage());
+            return null;
+        }
         if (jwt.getExpiresAt() == null) return null; // an ID token always carries exp (OpenID Connect Core 1.0, 2)
         // a token authenticates only while the login it came from is in force: not logged out of, and not older than the
         // limit. Otherwise it is no credential, whoever presents it and whether or not the provider would refresh it
@@ -220,21 +232,29 @@ public abstract class IDTokenFilterBase extends AuthenticationFilter
 
         if (jwt.getExpiresAt().before(new Date()))
         {
-            String refreshToken = getSystem().getRefreshToken(jwt.getSubject());
+            String refreshToken = getSystem().getRefreshToken(jwt.getIssuer(), jwt.getSubject());
             if (refreshToken != null)
             {
                 if (log.isDebugEnabled()) log.debug("ID token for subject '{}' has expired at {}, refreshing it", jwt.getSubject(), jwt.getExpiresAt());
-                jwt = refreshIDToken(refreshToken);
+                DecodedJWT refreshed = refreshIDToken(provider, refreshToken);
+                if (refreshed == null) throw new LoginTokenExpiredException(provider.getName(), jwt);
+                // a refreshed ID token is about the same person, from the same issuer (OpenID Connect Core 1.0, 12.2)
+                if (!jwt.getIssuer().equals(refreshed.getIssuer()) || !jwt.getSubject().equals(refreshed.getSubject()))
+                {
+                    if (log.isErrorEnabled()) log.error("The refreshed ID token of subject '{}' names issuer '{}' and subject '{}'", jwt.getSubject(), refreshed.getIssuer(), refreshed.getSubject());
+                    return null;
+                }
+                jwt = refreshed;
                 // the refreshed token is its session's too: it is sent on with the requests the platform makes for the agent
                 getSystem().getSessions().alias(jwtString, jwt.getToken());
             }
             else
             {
                 if (log.isDebugEnabled()) log.debug("ID token for subject '{}' has expired at {}, refresh token not found", jwt.getSubject(), jwt.getExpiresAt());
-                throw new TokenExpiredException("ID token for subject '%s' has expired at %s".formatted(jwt.getSubject(), jwt.getExpiresAt()), jwt.getExpiresAt().toInstant());
+                throw new LoginTokenExpiredException(provider.getName(), jwt);
             }
         }
-        if (!verify(jwt)) return null; // full verification, expiry included, of the token in use
+        if (!verify(jwt, provider)) return null; // full verification, expiry included, of the token in use
 
         List<String> cacheKey = cacheKey(getAdminDataspace().getBaseURI(), jwt);
         final Model agentModel;
@@ -289,7 +309,11 @@ public abstract class IDTokenFilterBase extends AuthenticationFilter
     @Override
     public void login(Dataspace app, ContainerRequestContext request)
     {
-        Response response = Response.seeOther(getAuthorizeURL()).build();
+        // the first provider's sign-in: the page offers them all
+        Optional<LoginProvider> provider = getSystem().getLoginProviders().list().stream().findFirst();
+        if (provider.isEmpty()) return;
+
+        Response response = Response.seeOther(provider.get().getAuthorizeURI(getContextURI())).build();
         throw new WebApplicationException(response);
     }
 
@@ -319,18 +343,19 @@ public abstract class IDTokenFilterBase extends AuthenticationFilter
     /**
      * Gets new ID token using a refresh token.
      *
+     * @param provider the provider that issued the token
      * @param refreshToken refresh token
-     * @return ID token
+     * @return ID token, or null if the provider answered without one
      */
-    public DecodedJWT refreshIDToken(String refreshToken)
+    public DecodedJWT refreshIDToken(LoginProvider provider, String refreshToken)
     {
         Form form = new Form().
             param("grant_type", "refresh_token").
-            param("client_id", getClientID()).
-            param("client_secret", getClientSecret()).
+            param("client_id", provider.getClientID()).
+            param("client_secret", provider.getClientSecret()).
             param("refresh_token", refreshToken);
 
-        try (Response cr = getSystem().getClient().target(getTokenEndpoint()).
+        try (Response cr = getSystem().getClient().target(getMetadata(provider).getTokenEndpoint()).
                 request().post(Entity.form(form)))
         {
             JsonObject response = cr.readEntity(JsonObject.class);
@@ -340,8 +365,9 @@ public abstract class IDTokenFilterBase extends AuthenticationFilter
                 throw new InternalServerErrorException(response.getString("error"));
             }
 
-            String idToken = response.getString("id_token");
-            return JWT.decode(idToken);
+            if (!response.containsKey("id_token")) return null; // a refresh need not give a new ID token
+
+            return JWT.decode(response.getString("id_token"));
         }
     }
 
@@ -412,46 +438,6 @@ public abstract class IDTokenFilterBase extends AuthenticationFilter
     public ParameterizedSparqlString getUserAccountQuery()
     {
         return userAccountQuery.copy();
-    }
-
-    /**
-     * Returns the configured OAuth client ID for this application.
-     *
-     * @return client ID
-     */
-    protected String getClientID()
-    {
-        return clientID;
-    }
-
-    /**
-     * Sets the OAuth client ID.
-     *
-     * @param clientID client ID
-     */
-    protected void setClientID(String clientID)
-    {
-        this.clientID = clientID;
-    }
-
-    /**
-     * Returns the configured OAuth client secret for this application.
-     *
-     * @return client secret
-     */
-    protected String getClientSecret()
-    {
-        return clientSecret;
-    }
-
-    /**
-     * Sets the OAuth client secret.
-     *
-     * @param clientSecret client secret
-     */
-    protected void setClientSecret(String clientSecret)
-    {
-        this.clientSecret = clientSecret;
     }
 
 }

@@ -6,9 +6,9 @@ How the agent is established: the request filters that run before the authorizat
 * `WebIDFilter` takes the certificate's WebID, loads its document (from the cache, or over HTTP), and accepts the
   WebID if the document's first `webIDQuery` row is the WebID with the certificate's key. An `On-Behalf-Of` principal
   then replaces the agent, if the principal's own document says the agent `acl:delegates` it.
-* `IDTokenFilterBase`, once per configured provider, reads the `LinkedDataHub.id_token` cookie: a token the provider
-  verifies, of a login in force, refreshed if it has expired, names an account by its issuer and subject, and the
-  account names the agent.
+* `IDTokenFilter` reads the `LinkedDataHub.id_token` cookie and checks it with the configured login provider whose
+  issuer it names: a token that provider verifies, of a login in force, refreshed if it has expired, names an account
+  by its issuer and subject, and the account names the agent.
 * The first filter that sets an agent wins. A request for a mounted URI (`lds:Mount`) is a request like any other:
   authenticated here, then authorized as any other request.
 
@@ -236,19 +236,23 @@ structure Token where
   expired : Bool
   nonce : Option Node
 
-/-- One `IDTokenFilter` (Google, ORCID). The two checks are `JWTVerifier`'s and are taken as given: what they check
+/-- A configured login provider (Google, ORCID, or one `LOGIN_PROVIDERS` names). The two checks are `JWTVerifier`'s and are taken as given: what they check
 (RS256, the signature against the provider's JWKS, the issuer, the audience, and for `verified` the dates too) is
 auth0's and the provider's, which the model trusts. -/
 structure Provider where
+  /-- `LoginProvider.isIssuer`: the token's `iss` is one of the provider's (its configured issuer, and for Google also
+  the issuer's host name). -/
+  issuer : Node → Bool
   /-- `verifySignature`: the algorithm, the signature, the issuer and the audience, not the dates. -/
   signed : Token → Bool
   /-- `verify`, at the time of the request: `signed`'s checks, and `exp`, `nbf` and `iat`. -/
   verified : Token → Bool
-  /-- A refresh token is stored for the subject. `getRefreshToken` is keyed by `sub` alone. -/
-  hasRefresh : Node → Bool
-  /-- The token endpoint's answer to a refresh: a token, or `none` for an error or one that does not decode. -/
-  refresh : Node → Option Token
-  /-- The provider's login and authorize URLs, which its filter skips. -/
+  /-- A refresh token is stored for the issuer and subject (`getRefreshToken`). -/
+  hasRefresh : Node → Node → Bool
+  /-- The token endpoint's answer to a refresh with the issuer and subject's refresh token: `some (some t)` a token,
+  `some none` an answer without one, `none` an error or a token that does not decode. -/
+  refresh : Node → Node → Option (Option Token)
+  /-- The provider's login and authorize URLs, which the filter skips. -/
   loginURL : Node
   authorizeURL : Node
 
@@ -296,12 +300,14 @@ abbrev TokenCache := String × String × String → Option Doc
 def TokenCache.put (c : TokenCache) (k : String × String × String) (m : Doc) : TokenCache :=
   fun y => if y = k then some m else c y
 
-/-- The token in use: the cookie's, or its refresh if it has expired. -/
+/-- The token in use: the cookie's, or its refresh if it has expired. A refresh that answers without an ID token is
+an expiry, and one about another issuer or subject is no credential (OpenID Connect Core 1.0, 12.2). -/
 def current (pv : Provider) (t : Token) : Out Token :=
   if t.expired then
-    if pv.hasRefresh t.sub then
-      match pv.refresh t.sub with
-      | some t' => .ok t'
+    if pv.hasRefresh t.iss t.sub then
+      match pv.refresh t.iss t.sub with
+      | some (some t') => if t'.iss = t.iss ∧ t'.sub = t.sub then .ok t' else .anon
+      | some none => .err .tokenExpired
       | none => .err .refreshFailed
     else .err .tokenExpired
   else .ok t
@@ -344,8 +350,8 @@ structure Request where
 structure Env where
   V : Vocab
   web : Web
-  /-- The registered ID token filters, in the order they run. Google and ORCID run at the same priority, in an order
-  Jersey does not specify. -/
+  /-- The configured login providers, in order (`LoginProviders`): Google's, ORCID's, then those `LOGIN_PROVIDERS`
+  names. One filter checks a token with the first whose issuers name its `iss`. -/
   providers : List Provider
   /-- The string a node's term is written as: the token cache's key is built from them. -/
   name : Node → String
@@ -365,19 +371,21 @@ structure State where
   webids : Cache
   tokens : TokenCache
 
-/-- The ID token filters, in their order, over the request's path and cookie: the first that sets an agent or fails ends the chain. -/
-def tokens (env : Env) (tc : TokenCache) (path : Node) (idToken : Option Token) :
-    List Provider → Out (Node × TokenCache)
-  | [] => .anon
-  | pv :: pvs =>
-    if path = pv.loginURL ∨ path = pv.authorizeURL then tokens env tc path idToken pvs
-    else match idToken with
+/-- The provider a token is checked with: the first whose issuers name its `iss` (`LoginProviders.getByIssuer`). -/
+def providerOf (pvs : List Provider) (t : Token) : Option Provider :=
+  pvs.find? fun pv => pv.issuer t.iss
+
+/-- The ID token filter over the request's path and cookie: no token is checked on a provider's login or authorize
+URL, and a token of an issuer no provider has is no credential. -/
+def tokens (env : Env) (tc : TokenCache) (path : Node) (idToken : Option Token) (pvs : List Provider) :
+    Out (Node × TokenCache) :=
+  if pvs.any (fun pv => decide (path = pv.loginURL ∨ path = pv.authorizeURL)) then .anon
+  else match idToken with
+  | none => .anon
+  | some t =>
+    match providerOf pvs t with
     | none => .anon
-    | some t =>
-      match token env.V env.name env.admin env.agents env.root pv env.live tc t with
-      | .anon => tokens env tc path idToken pvs
-      | .err e => .err e
-      | .ok a => .ok a
+    | some pv => token env.V env.name env.admin env.agents env.root pv env.live tc t
 
 /-- The request filters before `AuthorizationFilter`: the agent the request is made by (`none` for anonymous), or
 the failure the request is answered with; and the caches after it. -/

@@ -25,8 +25,10 @@ sources=(
   src/main/java/com/atomgraph/linkeddatahub/server/filter/request/auth/SessionFilter.java
   src/main/java/com/atomgraph/linkeddatahub/resource/oauth2/AuthorizeBase.java
   src/main/java/com/atomgraph/linkeddatahub/resource/oauth2/LoginBase.java
-  src/main/java/com/atomgraph/linkeddatahub/resource/oauth2/google/Login.java
-  src/main/java/com/atomgraph/linkeddatahub/resource/oauth2/orcid/Login.java
+  src/main/java/com/atomgraph/linkeddatahub/resource/oauth2/Login.java
+  src/main/java/com/atomgraph/linkeddatahub/server/filter/request/auth/IDTokenFilter.java
+  src/main/java/com/atomgraph/linkeddatahub/server/login/LoginProvider.java
+  src/main/java/com/atomgraph/linkeddatahub/server/login/LoginProviders.java
   src/main/java/com/atomgraph/linkeddatahub/server/mapper/auth/webid/InvalidWebIDPublicKeyExceptionMapper.java
   src/main/java/com/atomgraph/linkeddatahub/server/mapper/auth/webid/WebIDDelegationExceptionMapper.java
   src/main/java/com/atomgraph/linkeddatahub/server/mapper/auth/webid/WebIDLoadingExceptionMapper.java

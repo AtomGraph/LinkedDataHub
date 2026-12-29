@@ -23,6 +23,11 @@ secrets:
   #   file: ./secrets/orcid/client_id.txt
   # orcid_client_secret:
   #   file: ./secrets/orcid/client_secret.txt
+  # the client of each provider LOGIN_PROVIDERS names, here "example"
+  # login_example_client_id:
+  #   file: ./secrets/login/example/client_id.txt
+  # login_example_client_secret:
+  #   file: ./secrets/login/example/client_secret.txt
   # credentials:
   #   file: ./secrets/credentials.trig
 volumes:
@@ -85,6 +90,15 @@ services:
       # how long after its login an OAuth session is in force, in seconds (a week when not set): from then on its ID token
       # authenticates nothing and is not refreshed
       - OIDC_SESSION_MAX_AGE=${OIDC_SESSION_MAX_AGE:-}
+      # OpenID Connect providers people sign in with beside Google and ORCID, in the order of their buttons; each name has an
+      # issuer, optional label, scope (openid email profile by default) and TRUST_EMAIL, and the login_<name>_client_id and
+      # login_<name>_client_secret secrets. TRUST_EMAIL=true takes the provider's email addresses without email_verified:
+      # only for an issuer one organisation's accounts are on, never a multi-tenant one
+      #- LOGIN_PROVIDERS=example
+      #- LOGIN_EXAMPLE_ISSUER=https://example.okta.com
+      #- LOGIN_EXAMPLE_LABEL=Okta
+      #- LOGIN_EXAMPLE_SCOPE=openid email profile
+      #- LOGIN_EXAMPLE_TRUST_EMAIL=false
       # the SPARQL endpoints, beside this deployment's own dataspaces and mounts, trusted with what its agents may read,
       # separated by commas: a query naming any other SERVICE target is answered as an anonymous agent's
       - SERVICE_TRUSTED_ENDPOINTS=${SERVICE_TRUSTED_ENDPOINTS:-}
@@ -120,6 +134,8 @@ services:
       # - google_client_secret
       # - orcid_client_id
       # - orcid_client_secret
+      # - login_example_client_id
+      # - login_example_client_secret
       # - credentials
     volumes:
       - /var/linkeddatahub/oidc

@@ -23,7 +23,7 @@ LinkedDataHub is a data-driven Knowledge Graph platform. Everything — document
 ## Authentication
 
 - **WebID-TLS** (client certificate) is the primary mechanism for programmatic agents. Every request carries the cert; the certificate's WebID is the agent identity. With `curl`: `-E cert.pem:password` (`-k` in dev with self-signed certs).
-- **OAuth2 (Google)** and **OpenID Connect (ORCID)** are available for human logins.
+- **OpenID Connect** logins are available for people: Google, ORCID and any provider the deployment configures (`LOGIN_PROVIDERS`).
 - **Delegation**: an authorized secretary agent can act for a principal via the `On-Behalf-Of: <principal-WebID>` request header.
 - Authorization is WebID-based ACLs (`acl:Read`/`Append`/`Write`/`Control`), enforced per document.
 - Every response advertises its context in `Link` headers, whose relation types are the property URIs: `acl:agent` (the authenticated agent's WebID), one `acl:mode` per access mode the agent holds on this resource, `sd:endpoint` (the SPARQL endpoint), `lds:dataspace`, `lds:ontology` and `ac:stylesheet`. Read the wiring off these rather than assembling URLs by convention.
