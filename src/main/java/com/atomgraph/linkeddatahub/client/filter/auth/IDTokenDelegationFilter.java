@@ -21,7 +21,7 @@ import jakarta.ws.rs.client.ClientRequestContext;
 import jakarta.ws.rs.client.ClientRequestFilter;
 import jakarta.ws.rs.core.Cookie;
 import jakarta.ws.rs.core.HttpHeaders;
-import com.atomgraph.linkeddatahub.server.filter.request.auth.google.IDTokenFilter;
+import com.atomgraph.linkeddatahub.server.filter.request.auth.IDTokenFilterBase;
 import com.atomgraph.linkeddatahub.server.filter.request.auth.WebIDFilter;
 import org.apache.jena.rdf.model.Resource;
 
@@ -58,7 +58,7 @@ public class IDTokenDelegationFilter implements ClientRequestFilter
     @Override
     public void filter(ClientRequestContext cr) throws IOException
     {
-        Cookie jwtCookie = new Cookie(IDTokenFilter.COOKIE_NAME, getJwtToken(), getPath(), getDomain());
+        Cookie jwtCookie = new Cookie(IDTokenFilterBase.COOKIE_NAME, getJwtToken(), getPath(), getDomain());
         cr.getHeaders().add(HttpHeaders.COOKIE, jwtCookie.toString());
 
         cr.getHeaders().add(WebIDFilter.ON_BEHALF_OF, getAgent().getURI());

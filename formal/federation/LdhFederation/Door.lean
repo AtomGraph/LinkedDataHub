@@ -20,15 +20,12 @@ def delegatedRequest (secretary : Cert) (a path : Node) : Request := ⟨true, so
 /-- The request an anonymous call arrives as. -/
 def anonymousRequest (path : Node) : Request := ⟨true, none, .none, none, path⟩
 
-/-- Without a cookie, no ID token filter sets an agent. -/
+/-- Without a cookie, the ID token filter sets no agent. -/
 theorem tokens_none (env : Env) (tc : TokenCache) (path : Node) :
-    ∀ pvs : List Provider, tokens env tc path none pvs = .anon
-  | [] => rfl
-  | pv :: pvs => by
-    unfold tokens
-    split
-    · exact tokens_none env tc path pvs
-    · rfl
+    ∀ pvs : List Provider, tokens env tc path none pvs = .anon := by
+  intro pvs
+  unfold tokens
+  split <;> rfl
 
 /-- **An anonymous call is anonymous at the door.** -/
 theorem anonymous_call_anonymous (env : Env) (s : State) (path : Node) :
@@ -37,7 +34,7 @@ theorem anonymous_call_anonymous (env : Env) (s : State) (path : Node) :
 
 /-- **The door admits a delegated call as the agent it names, or as nobody.** Never as the secretary, and never as
 another agent: the agent's own document must say the secretary `acl:delegates` it (`LdhAuth.webid_sound`), and a
-certificate that gives no identity leaves the call anonymous, there being no cookie for the ID token filters. -/
+certificate that gives no identity leaves the call anonymous, there being no cookie for the ID token filter. -/
 theorem door_sound {env : Env} {s : State} {sec : Cert} {a path : Node} {x : Option Node}
     (h : (authenticate env s (delegatedRequest sec a path)).1 = .ok x) : x = some a ∨ x = none := by
   unfold authenticate at h

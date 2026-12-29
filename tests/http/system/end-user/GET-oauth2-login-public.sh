@@ -9,8 +9,8 @@ purge_cache "$FRONTEND_VARNISH_SERVICE"
 reset_packages
 clear_ontology
 
-# Public OAuth2 login must stay reachable without a certificate. The end-user oauth2 authorization
-# (namespace-ontology.trig.template) grants foaf:Agent Read to the login endpoints via acl:accessTo.
+# Public OAuth2 login must stay reachable without a certificate. The oauth2 authorization, a configuration document
+# (platform/config-documents/admin/login-access.trig.template) grants foaf:Agent Read to the login endpoints via acl:accessTo.
 # This is the regression guard for the fail-closed default that disables acl:accessToClass for typeless
 # resources: it must NOT also block these endpoints. The guard is simply that authorization does not DENY
 # the request - any status other than 403 means the ACL let it through. The exact code varies with config

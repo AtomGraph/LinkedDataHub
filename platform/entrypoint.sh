@@ -348,6 +348,9 @@ insert_document_metadata()
     local auth_pwd="$3"
     local auth_token="$4"
     local owner_uri="$5"
+    local graphs="${6:-}" # optional: the graphs to consider, as SPARQL IRIs separated by spaces; every graph by default
+    local values=""
+    [ -n "$graphs" ] && values="VALUES ?g { $graphs }"
 
     local now
     now=$(date -u +"%Y-%m-%dT%H:%M:%S.000Z")
@@ -368,6 +371,7 @@ INSERT
 }
 WHERE
 {
+    ${values}
     { SELECT DISTINCT ?g WHERE { GRAPH ?g { ?s ?p ?o } } }
     FILTER NOT EXISTS { GRAPH ?g { ?g dct:created ?created } }
 }"
@@ -455,8 +459,13 @@ append_quads()
     fi
 }
 
-gsp_append_quads()
+# sends each named graph of an N-Quads file to a graph store with the Graph Store Protocol, one request per graph: the
+# method POST appends the graph's triples, PUT replaces the graph with them
+
+gsp_send_graphs()
 {
+    local method="$1"
+    shift
     local graph_store_url="$1"
     local auth_user="$2"
     local auth_pwd="$3"
@@ -501,6 +510,7 @@ EOF
             if [ -n "$auth_token" ]; then
                 curl \
                     -f \
+                    -X "$method" \
                     --url-query "graph=$graph_uri" \
                     "$graph_store_url" \
                     -H "Authorization: Bearer $auth_token" \
@@ -511,6 +521,7 @@ EOF
                     -f \
                     --basic \
                     --user "$auth_user":"$auth_pwd" \
+                    -X "$method" \
                     --url-query "graph=$graph_uri" \
                     "$graph_store_url" \
                     -H "Content-Type: application/n-triples" \
@@ -518,6 +529,7 @@ EOF
             else
                 curl \
                     -f \
+                    -X "$method" \
                     --url-query "graph=$graph_uri" \
                     "$graph_store_url" \
                     -H "Content-Type: application/n-triples" \
@@ -528,6 +540,16 @@ EOF
             rm -f "$temp_file" "$extract_query"
         fi
     done <<< "$graph_uris"
+}
+
+gsp_append_quads()
+{
+    gsp_send_graphs POST "$@"
+}
+
+gsp_replace_graphs()
+{
+    gsp_send_graphs PUT "$@"
 }
 
 generate_cert()
@@ -863,6 +885,20 @@ for app in "${apps[@]}"; do
         fi
     fi
 
+    # the variables the templates below are rendered with. The end-user origin is the admin origin without its leading
+    # 'admin.'; the login providers' sign-in addresses, which anyone may read, are those of the providers LOGIN_PROVIDERS
+    # names (one not made of a-z, 0-9 and - is left out, and stops the start further down). The variable is
+    # the authorization's acl:accessTo statement, none at all when no provider is configured
+    end_user_origin=$(echo "$app_origin" | sed 's|://admin\.|://|')
+    login_access_to=""
+    for login_provider in $LOGIN_PROVIDERS; do
+        if echo "$login_provider" | grep -q -E '^[a-z0-9-]+$'; then
+            login_access_to="${login_access_to:+$login_access_to, }<${end_user_origin}/oauth2/login/${login_provider}>, <${end_user_origin}/oauth2/authorize/${login_provider}>"
+        fi
+    done
+    [ -n "$login_access_to" ] && login_access_to="acl:accessTo ${login_access_to} ;"
+    export end_user_origin login_access_to
+
     # Check if this specific app's datasets should be loaded
     if [ "$load_datasets_for_app" = true ]; then
         printf "\n### Loading datasets for app: %s\n" "$app_uri"
@@ -914,12 +950,8 @@ for app in "${apps[@]}"; do
             printf "\n### Loading admin dataset into the triplestore...\n"
             "$app_store_fn" "$app_store_url" "$app_service_auth_user" "$app_service_auth_pwd" "/var/linkeddatahub/based-datasets/${app_folder}/admin.nq" "$app_store_content_type" "$app_service_auth_token"
 
-            # derive the corresponding end-user origin by stripping the leading 'admin.' from the hostname
-            end_user_origin=$(echo "$app_origin" | sed 's|://admin\.|://|')
-
             namespace_ontology_dataset_path="/var/linkeddatahub/datasets/${app_folder}/namespace-ontology.trig"
             mkdir -p "$(dirname "$namespace_ontology_dataset_path")"
-            export end_user_origin
             envsubst < namespace-ontology.trig.template > "$namespace_ontology_dataset_path"
 
             trig --base="${app_origin}/" --output=nq "$namespace_ontology_dataset_path" > "/var/linkeddatahub/based-datasets/${app_folder}/namespace-ontology.nq"
@@ -975,6 +1007,42 @@ for app in "${apps[@]}"; do
         count_classes "$app_endpoint_url" "$app_service_auth_user" "$app_service_auth_pwd" "$app_service_auth_token"
 
         touch "$seeded_marker"
+    fi
+
+    # the documents the configuration owns, re-applied on every start whether or not the datasets were loaded above:
+    # each graph of config-documents/<admin|end-user>/*.trig.template, rendered with the variables above, replaces the
+    # graph of the same URI in this dataspace's graph store. A person's edits to such a document do not outlive a
+    # restart; nothing else in the store is touched
+    case "$app_type" in
+        "https://w3id.org/atomgraph/linkeddatahub/dataspaces#AdminDataspace") config_documents_dir="config-documents/admin" ;;
+        "https://w3id.org/atomgraph/linkeddatahub/dataspaces#EndUserDataspace") config_documents_dir="config-documents/end-user" ;;
+        *) config_documents_dir="" ;;
+    esac
+    config_documents=()
+    if [ -n "$config_documents_dir" ] && [ -d "$config_documents_dir" ]; then
+        for config_document_template in "$config_documents_dir"/*.trig.template; do
+            [ -f "$config_document_template" ] && config_documents+=("$config_document_template")
+        done
+    fi
+    if [ ${#config_documents[@]} -gt 0 ]; then
+        printf "\n### Waiting for %s...\n" "$app_graph_store_url"
+        wait_for_url "$app_graph_store_url" "$app_service_auth_user" "$app_service_auth_pwd" "$TIMEOUT" "application/n-triples" "$app_service_auth_token"
+
+        config_documents_folder="/var/linkeddatahub/based-datasets/${app_folder}/config-documents"
+        mkdir -p "$config_documents_folder"
+        for config_document_template in "${config_documents[@]}"; do
+            config_document_name=$(basename "$config_document_template" .trig.template)
+            envsubst < "$config_document_template" > "${config_documents_folder}/${config_document_name}.trig"
+            trig --base="${app_origin}/" --output=nq "${config_documents_folder}/${config_document_name}.trig" > "${config_documents_folder}/${config_document_name}.nq"
+
+            printf "\n### Replacing the documents of %s in the graph store of <%s>\n" "$config_document_template" "$app_uri"
+            gsp_replace_graphs "$app_graph_store_url" "$app_service_auth_user" "$app_service_auth_pwd" "${config_documents_folder}/${config_document_name}.nq" "application/n-triples" "$app_service_auth_token"
+
+            # a replaced document is new to the store: it gets the install metadata a seeded one has
+            echo 'SELECT DISTINCT ?g WHERE { GRAPH ?g { ?s ?p ?o } }' > "${config_documents_folder}/graphs.rq"
+            config_document_graphs=$(sparql --data="${config_documents_folder}/${config_document_name}.nq" --query="${config_documents_folder}/graphs.rq" --results=CSV | tail -n +2 | tr -d '\r' | sed 's/.*/<&>/' | tr '\n' ' ')
+            insert_document_metadata "$app_endpoint_url" "$app_service_auth_user" "$app_service_auth_pwd" "$app_service_auth_token" "$OWNER_URI" "$config_document_graphs"
+        done
     fi
 done
 
@@ -1264,31 +1332,6 @@ if [ -n "$MAIL_PASSWORD" ]; then
     MAIL_PASSWORD_PARAM="--stringparam mail.password '$MAIL_PASSWORD' "
 fi
 
-if [ -f "/run/secrets/google_client_id" ]; then
-    GOOGLE_CLIENT_ID=$(cat /run/secrets/google_client_id)
-    GOOGLE_CLIENT_ID_PARAM="--stringparam google:clientID '$GOOGLE_CLIENT_ID' "
-fi
-
-if [ -f "/run/secrets/google_client_secret" ]; then
-    GOOGLE_CLIENT_SECRET=$(cat /run/secrets/google_client_secret)
-    GOOGLE_CLIENT_SECRET_PARAM="--stringparam google:clientSecret '$GOOGLE_CLIENT_SECRET' "
-fi
-
-if [ -f "/run/secrets/orcid_client_id" ]; then
-    ORCID_CLIENT_ID=$(cat /run/secrets/orcid_client_id)
-    ORCID_CLIENT_ID_PARAM="--stringparam orcid:clientID '$ORCID_CLIENT_ID' "
-fi
-
-if [ -f "/run/secrets/orcid_client_secret" ]; then
-    ORCID_CLIENT_SECRET=$(cat /run/secrets/orcid_client_secret)
-    ORCID_CLIENT_SECRET_PARAM="--stringparam orcid:clientSecret '$ORCID_CLIENT_SECRET' "
-fi
-
-# https://sandbox.orcid.org for a client registered on ORCID's sandbox; production orcid.org otherwise
-if [ -n "$ORCID_ISSUER" ]; then
-    ORCID_ISSUER_PARAM="--stringparam orcid:issuer '$ORCID_ISSUER' "
-fi
-
 if [ -n "$FRONTEND_PROXY" ]; then
     FRONTEND_PROXY_PARAM="--stringparam 'ldhc:frontendProxy' '$FRONTEND_PROXY' "
 fi
@@ -1334,11 +1377,6 @@ transform="xsltproc \
   $MAIL_SMTP_PORT_PARAM \
   $MAIL_USER_PARAM \
   $MAIL_PASSWORD_PARAM \
-  $GOOGLE_CLIENT_ID_PARAM \
-  $GOOGLE_CLIENT_SECRET_PARAM \
-  $ORCID_CLIENT_ID_PARAM \
-  $ORCID_CLIENT_SECRET_PARAM \
-  $ORCID_ISSUER_PARAM \
   $FRONTEND_PROXY_PARAM \
   $BACKEND_PROXY_ADMIN_PARAM \
   $BACKEND_PROXY_END_USER_PARAM \
@@ -1346,6 +1384,69 @@ transform="xsltproc \
   conf/Catalina/localhost/ROOT.xml"
 
 eval "$transform"
+
+# the OpenID Connect providers people sign in with. LOGIN_PROVIDERS names them, separated by spaces, in the order of their
+# sign-in buttons; a provider it does not name is not offered. For each name (NAME is it upper-cased, with - as _)
+# LOGIN_<NAME>_ISSUER is its issuer (https://accounts.google.com for google and https://orcid.org for orcid by default), LOGIN_<NAME>_LABEL the words of its button, LOGIN_<NAME>_SCOPE the scope asked for (openid email profile
+# by default) and LOGIN_<NAME>_TRUST_EMAIL=true takes its email addresses without email_verified; the
+# login_<name>_client_id and login_<name>_client_secret secrets hold its client. Written into ROOT.xml after the transform
+# above, which has no argv budget left for them, and with xmlstarlet, so that no value goes through eval
+
+add_context_parameter()
+{
+    # built under a placeholder name, so the attribute XPaths cannot also match the parameters already there
+    xmlstarlet ed --inplace \
+      -s "/Context" -t elem -n "ParameterNew" \
+      -i "/Context/ParameterNew" -t attr -n "name" -v "$1" \
+      -i "/Context/ParameterNew" -t attr -n "value" -v "$2" \
+      -i "/Context/ParameterNew" -t attr -n "override" -v "false" \
+      -r "/Context/ParameterNew" -v "Parameter" \
+      conf/Catalina/localhost/ROOT.xml
+}
+
+if [ -n "$LOGIN_PROVIDERS" ]; then
+    ldhc_ns="https://w3id.org/atomgraph/linkeddatahub/config#"
+
+    for login_provider in $LOGIN_PROVIDERS; do
+        if [[ ! "$login_provider" =~ ^[a-z0-9-]+$ ]]; then
+            printf "\n### Login provider name '%s' in LOGIN_PROVIDERS is not made of a-z, 0-9 and -\n" "$login_provider" >&2
+            exit 1
+        fi
+        login_provider_var=$(printf '%s' "$login_provider" | tr 'a-z-' 'A-Z_')
+        login_provider_issuer_var="LOGIN_${login_provider_var}_ISSUER"
+        login_provider_label_var="LOGIN_${login_provider_var}_LABEL"
+        login_provider_scope_var="LOGIN_${login_provider_var}_SCOPE"
+        login_provider_trust_email_var="LOGIN_${login_provider_var}_TRUST_EMAIL"
+        login_provider_client_id_file="/run/secrets/login_${login_provider}_client_id"
+        login_provider_client_secret_file="/run/secrets/login_${login_provider}_client_secret"
+
+        if [ -z "${!login_provider_issuer_var}" ] && [ "$login_provider" != "google" ] && [ "$login_provider" != "orcid" ]; then
+            printf "\n### Login provider '%s' has no %s\n" "$login_provider" "$login_provider_issuer_var" >&2
+            exit 1
+        fi
+        if [ ! -f "$login_provider_client_id_file" ] || [ ! -f "$login_provider_client_secret_file" ]; then
+            printf "\n### Login provider '%s' needs the login_%s_client_id and login_%s_client_secret secrets\n" "$login_provider" "$login_provider" "$login_provider" >&2
+            exit 1
+        fi
+
+        if [ -n "${!login_provider_issuer_var}" ]; then
+            add_context_parameter "${ldhc_ns}loginProvider.${login_provider}.issuer" "${!login_provider_issuer_var}"
+        fi
+        if [ -n "${!login_provider_label_var}" ]; then
+            add_context_parameter "${ldhc_ns}loginProvider.${login_provider}.label" "${!login_provider_label_var}"
+        fi
+        if [ -n "${!login_provider_scope_var}" ]; then
+            add_context_parameter "${ldhc_ns}loginProvider.${login_provider}.scope" "${!login_provider_scope_var}"
+        fi
+        if [ -n "${!login_provider_trust_email_var}" ]; then
+            add_context_parameter "${ldhc_ns}loginProvider.${login_provider}.trustEmail" "${!login_provider_trust_email_var}"
+        fi
+        add_context_parameter "${ldhc_ns}loginProvider.${login_provider}.clientID" "$(cat "$login_provider_client_id_file")"
+        add_context_parameter "${ldhc_ns}loginProvider.${login_provider}.clientSecret" "$(cat "$login_provider_client_secret_file")"
+    done
+
+    add_context_parameter "${ldhc_ns}loginProviders" "$LOGIN_PROVIDERS"
+fi
 
 # composed client stylesheets live outside the WAR so they survive redeploys,
 # and are served under /static/ by the default servlet through a Context alias. Added here rather than

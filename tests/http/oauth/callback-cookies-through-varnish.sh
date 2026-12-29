@@ -8,7 +8,7 @@ purge_cache "$FRONTEND_VARNISH_SERVICE"
 # parameter, and the nonce, which the ID token must carry. Both reach the platform through nginx and Varnish, whose
 # cookie filter keeps only the cookies the server needs. A filter that drops either one refuses every login with a 400
 # ("OAuth 'LinkedDataHub.nonce' cookie not set") before the provider is asked.
-# The test stack offers both logins with placeholder clients (config/oauth). The code sent is one no provider issued,
+# The test stack offers both logins with placeholder clients (config/login). The code sent is one no provider issued,
 # so the login never completes: the provider refuses the code (Google) or cannot be reached (ORCID's issuer does not
 # resolve here). What is checked is that the callback gets past its cookie checks to that point, through the proxies.
 

@@ -41,7 +41,7 @@ formal/auth/tracks-code.sh origin/develop
 
 ## The model
 
-- **The chain (`authenticate`):** the WebID filter runs, then each ID token filter in turn. The first filter that sets
+- **The chain (`authenticate`):** the WebID filter runs, then the ID token filter. The first filter that sets
   an agent ends the chain, and so does the first failure. Every request goes through it: a request for a mounted URI
   (`lds:Mount`) is authenticated and authorized like any other, so the chain has no case for it. (It had one for
   `lds:Dataset`, which it never authenticated, before mounts replaced it.) Every failure is answered by an exception
@@ -61,13 +61,17 @@ formal/auth/tracks-code.sh origin/develop
 - **The web (`Web`):** a dereference returns a document, a status other than 2xx (`400`), a redirect `URLValidator`
   refused (`400`), or nothing (anonymous). A WebID's document is the URI without its fragment.
 - **ID tokens:**
+  - **The provider (`providerOf`):** a token is checked with the first configured login provider whose issuers name
+    its `iss`: those `LOGIN_PROVIDERS` names, in its order. A token of any other issuer leaves the request
+    anonymous.
   - **Trusted checks:** the two checks `JWTVerifier` makes are each provider's functions, and the model trusts what
     they check. `signed` covers the algorithm, the signature, the issuer and the audience. `verified` adds the dates.
   - **Sessions (`Env.live`):** a login starts a session, named by the digest of its token. The cookie's token must be
     that of a session in force: not logged out of, and not older than the limit (a week by default). Any other token
     leaves the request anonymous, and is not refreshed.
   - **Expiry:** a signed token with `exp` is used as it is or, once expired, refreshed. A refresh needs a refresh
-    token stored for the subject; without one, the filter answers `303`.
+    token stored for the issuer and subject; without one, or when the token endpoint answers without an ID token, the
+    filter answers `303`. A refreshed token of another issuer or subject leaves the request anonymous.
   - **The token in use must be verified.**
   - **The cache:** the account's model comes from the token cache, keyed by the admin dataspace, the issuer and the
     subject, or else from `userAccountQuery` over that dataspace's admin dataset when it has an account for the
@@ -81,7 +85,8 @@ formal/auth/tracks-code.sh origin/develop
   - A subject with no account, in the dataspace's admin dataset or the root's, gets an account of its own, in the
     root's. The dataspace's own admin dataset is only read.
   - That account is linked to the root's agent whose `foaf:mbox` is the token's email, if there is one and the
-    provider verified the address (`email_verified`), and to a new agent if not. An unverified address counts as none.
+    provider verified the address (`email_verified`, or any address of a provider configured with `TRUST_EMAIL`), and
+    to a new agent if not. An unverified address counts as none.
 - **The proxy (`Proxy.lean`):** the caller is anonymous, a WebID, or an ID token with its account's agent.
   - **Each hop's credentials (`target`):** they depend on whether the hop's origin is one of this instance's dataspaces
     and on the method the hop uses.
@@ -108,12 +113,13 @@ formal/auth/tracks-code.sh origin/develop
 | `Delegates` | the `On-Behalf-Of` branch of `WebIDFilter.authenticate` |
 | `Provider.signed`, `Provider.verified` | `JWTVerifier.verifySignature`, `verify` |
 | `Env.live` | `Sessions.isLive`, `start` (the callback), `end` (`SessionFilter`, the logout path), `alias` (a refresh) |
-| `current` | `IDTokenFilterBase.authenticate`'s expiry branch, `refreshIDToken` |
+| `Provider`, `providerOf` | `LoginProvider`, `LoginProviders.getByIssuer`, `IDTokenFilter.getProvider` |
+| `current` | `IDTokenFilterBase.authenticate`'s expiry branch, `refreshIDToken`, `Application.getRefreshToken` |
 | `token`, `accountRows`, `describe`, `accountModel`, `accountAgent`, `TokenCache` | `IDTokenFilterBase.authenticate`, `userAccountQuery` (`web.xml`), `oidcModelCache` |
 | `accountModelOf`, `hasAccount`, `Env.root` | `IDTokenFilterBase.authenticate`'s cache miss, `getRootAgentService`, `Application.getRootAdminDataspace` |
-| `tokens` | `IDTokenFilterBase.filter`: the login and authorize URLs it skips |
+| `tokens` | `IDTokenFilterBase.filter`: the providers' login and authorize URLs it skips (`isLoginEndpoint`) |
 | `callback`, `nonceOk` | `LoginBase.get`, `isNonce`; the nonce and its cookie in `AuthorizeBase.get` |
-| `login`, `agentByMbox` | `LoginBase.get`, `isKnownSubject`, `userAccountExists`, `findAgentByEmail`, `getAgentService`, `agentQuery` (`web.xml`); the claims `getUserInfo` gives it (`google/Login`, `orcid/Login`) |
+| `login`, `agentByMbox` | `LoginBase.get`, `isKnownSubject`, `userAccountExists`, `findAgentByEmail`, `getAgentService`, `agentQuery` (`web.xml`); the claims `getUserInfo` gives it (`Login`: the ID token's, and the UserInfo endpoint's for its subject), and the address `email` takes, verified or of a provider that trusts its addresses (`isTrustEmail`) |
 | `loginAgent`, `enrolment` | `LoginBase.get`: the agent it links, and the `acl:delegates` it writes for a new agent and adds to an existing one's; `SignUp.post` writes the same for an agent with a certificate |
 | `Proxy.target`, `Proxy.delegate` | the `targets` function of `ProxyRequestFilter.filter`; `GraphStoreClient.delegate`, `WebIDDelegationFilter`, `IDTokenDelegationFilter` |
 | `Proxy.follow`, `Proxy.methods` | `RedirectingClient.invoke` |
@@ -121,7 +127,7 @@ formal/auth/tracks-code.sh origin/develop
 | `AuthError.code` | `InvalidWebIDPublicKeyExceptionMapper`, `WebIDDelegationExceptionMapper`, `WebIDLoadingExceptionMapper`, `InternalURLExceptionMapper`, `TokenExpiredExceptionMapper` |
 
 The filters live in `server/filter/request/` and `server/filter/request/auth/`, the mappers in `server/mapper/auth/`,
-`JWTVerifier` and `Sessions` in `server/util/`, `SessionFilter` in `server/filter/request/auth/` and `LoginBase` and the providers' `Login` in `resource/oauth2/`, all under
+`JWTVerifier` and `Sessions` in `server/util/`, `SessionFilter` in `server/filter/request/auth/` and `LoginBase` and `Login` in `resource/oauth2/`, `LoginProvider` and `LoginProviders` in `server/login/`, all under
 `src/main/java/com/atomgraph/linkeddatahub/`.
 
 `LoginBase.get` queues a version commit of each document a login writes (the agent, its authorization, the account)
@@ -145,6 +151,8 @@ Proven with no `sorry`, using only the axioms `propext` and `Quot.sound`:
 | `token_sound` | A token identity needs a signed token and, after any refresh, a verified one: the agent comes from the cached model for its issuer and subject, or from `userAccountQuery` over the dataspace's admin dataset or the root's |
 | `ended_session_anonymous` | The token of a session that was logged out of, is older than the limit, or that no login started establishes no agent, and is not refreshed |
 | `session_is_the_tokens` | A token that authenticates is that of a session in force: ending a session ends it for every copy of its token |
+| `unknown_issuer_anonymous` | A token of an issuer no configured login provider has establishes no agent |
+| `refresh_keeps_subject` | The token a refresh puts in use is of the expired token's issuer and subject |
 | `accountAgent_sound` | On a cache miss, the agent is the `sioc:account_of` of a bound account, as any admin graph states it |
 | `legacy_account_first` | An account the dataspace made before accounts moved to root stands: the root's is not read |
 | `account_from_own_or_root` | On a cache miss, the agent is a `sioc:account_of` stated in the dataspace's admin dataset or the root's, never another dataspace's: no other dataspace's owner can point a subject's account at an agent of theirs |
@@ -214,7 +222,9 @@ Scoped `acl:delegates` would narrow the first. Neither is a property of this lay
 `certificate_agent_linked_by_email` is `verified_email_links` said of the case that matters most. The issuer is no
 input to `loginAgent`: a first login at any provider that verified an address is the login of the agent with that
 mailbox, however the agent was made and whatever it can do, the owner included. So whoever holds a mailbox at any
-configured provider holds its agent, and the weakest provider's check of an address is the one that counts. That is
+configured provider holds its agent, and the weakest provider's check of an address is the one that counts. A provider
+configured with `TRUST_EMAIL` makes no check at all count: its every address is verified, which is why it is only for a
+provider whose users cannot choose their address, and never for a multi-tenant issuer. That is
 the design, not a fault of the code: linking only by issuer and subject would need another way for an agent to add a
 login to itself.
 
@@ -271,8 +281,6 @@ The ID token path is not replayed. It needs a provider's signed tokens.
 - **Order:**
   - SPARQL row order and Jena's choice among several values of a property. The model takes document order.
     `first_row_refuses` holds in any order that puts another subject's row first.
-  - The order of the Google and ORCID filters, which run at the same priority in an order Jersey does not specify.
-    The model takes a list.
 - **Literal matching:** `webIDQuery` matches the key's literals by value in Jena's in-memory graph. The model matches
   them as terms, and the replay sends the key as `WebIDFilter` writes it.
 - **Writes other than the account and the delegation:** the rest of the agent document and the authorization the

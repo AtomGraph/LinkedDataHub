@@ -91,6 +91,32 @@ public class LoginBaseTest
         assertEquals(Optional.empty(), LoginBase.verifiedEmail(Map.of("email_verified", "true")));
     }
 
+    /** Without trust, a first login takes the verified address only, as it always did */
+    @Test
+    public void testUntrustedEmailNeedsVerification()
+    {
+        assertEquals(Optional.of("owner@example.org"), LoginBase.email(Map.of("email", "owner@example.org", "email_verified", "true"), false));
+        assertEquals(Optional.empty(), LoginBase.email(Map.of("email", "owner@example.org", "email_verified", "false"), false));
+        assertEquals(Optional.empty(), LoginBase.email(Map.of("email", "owner@example.org"), false));
+    }
+
+    /** A trusted provider's address is taken without <code>email_verified</code>, which some providers never send */
+    @Test
+    public void testTrustedEmailTakenAsItIs()
+    {
+        assertEquals(Optional.of("owner@example.org"), LoginBase.email(Map.of("email", "owner@example.org"), true));
+        assertEquals(Optional.of("owner@example.org"), LoginBase.email(Map.of("email", "owner@example.org", "email_verified", "false"), true));
+        assertEquals(Optional.empty(), LoginBase.email(Map.of("email_verified", "true"), true));
+        assertEquals(Optional.empty(), LoginBase.email(Map.of("email", " "), true));
+    }
+
+    /** A login trusts no address unless its provider says so */
+    @Test
+    public void testNoTrustByDefault()
+    {
+        assertFalse(login.isTrustEmail());
+    }
+
     /** New accounts and agents are written to the root admin dataspace */
     /** The token of a login carries the nonce its browser was given */
     @Test

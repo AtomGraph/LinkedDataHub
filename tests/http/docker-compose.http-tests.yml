@@ -20,14 +20,27 @@ services:
       # the second instance's endpoint is trusted with what this one's agents may read (federation/SERVICE-cross-instance-delegated.sh);
       # its admin endpoint is not (sparql-protocol/query/GET-sparql-service-untrusted.sh)
       - SERVICE_TRUSTED_ENDPOINTS=https://remote.localhost:4443/sparql
-      # the OAuth logins are offered with placeholder clients (config/oauth), so tests/http/oauth runs a login's requests through
-      # Varnish; the ORCID issuer is a name that does not resolve, so its token request fails at once without the network
-      - ORCID_ISSUER=https://orcid.invalid
+      # the login providers, in the order of their buttons (config/login holds their clients). Google and ORCID have
+      # placeholder clients, so tests/http/oauth runs a login's requests through Varnish; ORCID's issuer is a name that
+      # does not resolve, so its token request fails at once without the network. mock-a and mock-b are of the mock
+      # OpenID Connect provider below (login-mock), with the same subjects: oauth/login-providers.sh signs up an agent
+      # with each, and the same subject of the two is two accounts. mock-b's email addresses are trusted
+      - LOGIN_PROVIDERS=google orcid mock-a mock-b
+      - LOGIN_ORCID_ISSUER=https://orcid.invalid
+      - LOGIN_MOCK_A_ISSUER=http://login-mock/mock-a
+      - LOGIN_MOCK_A_LABEL=Mock A
+      - LOGIN_MOCK_B_ISSUER=http://login-mock/mock-b
+      - LOGIN_MOCK_B_LABEL=Mock B
+      - LOGIN_MOCK_B_TRUST_EMAIL=true
     secrets:
-      - google_client_id
-      - google_client_secret
-      - orcid_client_id
-      - orcid_client_secret
+      - login_google_client_id
+      - login_google_client_secret
+      - login_orcid_client_id
+      - login_orcid_client_secret
+      - login_mock-a_client_id
+      - login_mock-a_client_secret
+      - login_mock-b_client_id
+      - login_mock-b_client_secret
     volumes:
       - ./tests/http/config/dataspaces.trig:/var/linkeddatahub/datasets/dataspaces.trig:ro
       - ./tests/http/config/system.trig:/var/linkeddatahub/datasets/system.trig:ro
@@ -102,6 +115,17 @@ services:
       - ./tests/http/remote/datasets/owner:/var/linkeddatahub/datasets/owner
       - ./tests/http/remote/datasets/secretary:/var/linkeddatahub/datasets/secretary
       - ./tests/http/remote/uploads:/var/www/linkeddatahub/uploads
+  # a mock OpenID Connect provider: fixed discovery documents, and the keys, token and UserInfo responses
+  # oauth/login-providers.sh writes into tests/http/login-mock before each login. Reached by the platform only, over the
+  # Compose network; the browser's leg to its authorization endpoint is skipped by the test
+  login-mock:
+    image: nginx:1.31.1
+    mem_limit: 64m
+    configs:
+      - source: login_mock_conf
+        target: /etc/nginx/conf.d/default.conf
+    volumes:
+      - ./tests/http/login-mock:/usr/share/nginx/html:ro
   web-algebra:
     # the secretary keystore linkeddatahub generates above, and the server certificate nginx presents
     volumes:
@@ -119,6 +143,23 @@ services:
     #volumes:
     #  - ./tests/http/data:/fuseki/databases
 configs:
+  # the mock provider's endpoints. The token endpoint is POSTed to, which nginx does not serve a file for: the 405 it
+  # answers is turned into the file, fetched with GET
+  login_mock_conf:
+    content: |
+      server {
+          listen 80;
+          server_name login-mock;
+          root /usr/share/nginx/html;
+          default_type application/json;
+
+          location = /mock-a/token { alias /usr/share/nginx/html/mock-a/token.json; error_page 405 =200 /mock-a/token.json; }
+          location = /mock-a/userinfo { alias /usr/share/nginx/html/mock-a/userinfo.json; }
+          location = /mock-a/jwks { alias /usr/share/nginx/html/mock-a/jwks.json; }
+          location = /mock-b/token { alias /usr/share/nginx/html/mock-b/token.json; error_page 405 =200 /mock-b/token.json; }
+          location = /mock-b/userinfo { alias /usr/share/nginx/html/mock-b/userinfo.json; }
+          location = /mock-b/jwks { alias /usr/share/nginx/html/mock-b/jwks.json; }
+      }
   # the second instance's server blocks, included by the main nginx config. The exact and the longer wildcard name win
   # over *.localhost, so remote.localhost and its subdomains reach linkeddatahub-remote and nothing else changes. The
   # header set is the main config's, on both ports: 9443 is where each platform's own requests to these origins arrive
@@ -176,11 +217,19 @@ configs:
           }
       }
 secrets:
-  google_client_id:
-    file: ./tests/http/config/oauth/google_client_id.txt
-  google_client_secret:
-    file: ./tests/http/config/oauth/google_client_secret.txt
-  orcid_client_id:
-    file: ./tests/http/config/oauth/orcid_client_id.txt
-  orcid_client_secret:
-    file: ./tests/http/config/oauth/orcid_client_secret.txt
+  login_google_client_id:
+    file: ./tests/http/config/login/google_client_id.txt
+  login_google_client_secret:
+    file: ./tests/http/config/login/google_client_secret.txt
+  login_orcid_client_id:
+    file: ./tests/http/config/login/orcid_client_id.txt
+  login_orcid_client_secret:
+    file: ./tests/http/config/login/orcid_client_secret.txt
+  login_mock-a_client_id:
+    file: ./tests/http/config/login/mock-a_client_id.txt
+  login_mock-a_client_secret:
+    file: ./tests/http/config/login/mock-a_client_secret.txt
+  login_mock-b_client_id:
+    file: ./tests/http/config/login/mock-b_client_id.txt
+  login_mock-b_client_secret:
+    file: ./tests/http/config/login/mock-b_client_secret.txt

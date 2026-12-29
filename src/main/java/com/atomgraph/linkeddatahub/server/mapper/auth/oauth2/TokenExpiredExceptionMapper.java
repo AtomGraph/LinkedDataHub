@@ -19,8 +19,10 @@ package com.atomgraph.linkeddatahub.server.mapper.auth.oauth2;
 import com.atomgraph.core.MediaTypes;
 import com.atomgraph.linkeddatahub.dataspaces.model.AdminDataspace;
 import com.atomgraph.linkeddatahub.dataspaces.model.EndUserDataspace;
-import static com.atomgraph.linkeddatahub.resource.oauth2.google.Authorize.REFERER_PARAM_NAME;
-import com.atomgraph.linkeddatahub.server.filter.request.auth.google.IDTokenFilter;
+import static com.atomgraph.linkeddatahub.resource.oauth2.AuthorizeBase.REFERER_PARAM_NAME;
+import com.atomgraph.linkeddatahub.server.filter.request.auth.IDTokenFilterBase;
+import com.atomgraph.linkeddatahub.server.login.LoginProvider;
+import com.atomgraph.linkeddatahub.server.login.LoginTokenExpiredException;
 import com.atomgraph.server.mapper.ExceptionMapperBase;
 import com.auth0.jwt.exceptions.TokenExpiredException;
 import java.net.URI;
@@ -46,6 +48,7 @@ public class TokenExpiredExceptionMapper extends ExceptionMapperBase implements 
 
     @Context UriInfo uriInfo;
     @Inject jakarta.inject.Provider<Optional<com.atomgraph.linkeddatahub.dataspaces.model.Dataspace>> application;
+    @Inject com.atomgraph.linkeddatahub.Application system;
 
     /**
      * Constructs mapper from media types.
@@ -71,7 +74,7 @@ public class TokenExpiredExceptionMapper extends ExceptionMapperBase implements 
         }
 
         String path = getDataspace().get().getBaseURI().getPath();
-        NewCookie expiredCookie = new NewCookie.Builder(IDTokenFilter.COOKIE_NAME).
+        NewCookie expiredCookie = new NewCookie.Builder(IDTokenFilterBase.COOKIE_NAME).
             value("").
             path(path).
             maxAge(0).
@@ -83,12 +86,16 @@ public class TokenExpiredExceptionMapper extends ExceptionMapperBase implements 
                 getModel()).
             cookie(expiredCookie);
 
-        URI redirectUri = UriBuilder.fromUri(getAdminDataspace().getBaseURI()).
-            path("/oauth2/authorize/google"). // TO-DO: move to config?
+        // signing in again, with the provider that issued the token, brings the agent back to this URL
+        Optional<LoginProvider> provider = ex instanceof LoginTokenExpiredException expired ?
+            system.getLoginProviders().get(expired.getProviderName()) : Optional.empty();
+        if (provider.isEmpty()) return builder.build();
+
+        URI redirectUri = UriBuilder.fromUri(provider.get().getAuthorizeURI(system.getBaseURI())).
             queryParam(REFERER_PARAM_NAME, getUriInfo().getRequestUri()). // we need to retain URL query parameters
             build();
 
-        if (!getUriInfo().getAbsolutePath().equals(redirectUri)) // prevent a perpetual redirect loop
+        if (!getUriInfo().getAbsolutePath().equals(provider.get().getAuthorizeURI(system.getBaseURI()))) // prevent a perpetual redirect loop
             builder.status(Status.SEE_OTHER).
                 location(redirectUri); // TO-DO: extract
 

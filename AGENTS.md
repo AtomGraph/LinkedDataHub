@@ -23,7 +23,7 @@ LinkedDataHub is a data-driven Knowledge Graph platform. Everything — document
 ## Authentication
 
 - **WebID-TLS** (client certificate) is the primary mechanism for programmatic agents. Every request carries the cert; the certificate's WebID is the agent identity. With `curl`: `-E cert.pem:password` (`-k` in dev with self-signed certs).
-- **OAuth2 (Google)** and **OpenID Connect (ORCID)** are available for human logins.
+- **OpenID Connect** logins are available for people: the providers the deployment lists in `LOGIN_PROVIDERS`, such as `google` and `orcid`.
 - **Delegation**: an authorized secretary agent can act for a principal via the `On-Behalf-Of: <principal-WebID>` request header.
 - Authorization is WebID-based ACLs (`acl:Read`/`Append`/`Write`/`Control`), enforced per document.
 - Every response advertises its context in `Link` headers, whose relation types are the property URIs: `acl:agent` (the authenticated agent's WebID), one `acl:mode` per access mode the agent holds on this resource, `sd:endpoint` (the SPARQL endpoint), `lds:dataspace`, `lds:ontology` and `ac:stylesheet`. Read the wiring off these rather than assembling URLs by convention.
@@ -119,7 +119,7 @@ A versioned document's own response links its latest Memento, `Link: <doc?versio
 | `/clear` | `POST` | owner | Empties the ontology cache; the optional `uri` form parameter also purges that URI's proxy caches and reassembles its closure |
 | `/uploads/{sha1}` | `GET` | per ACL | A content-addressed upload |
 | `/sign up` | `GET`, `POST` | public | WebID sign-up, which hands back a PKCS12 keystore |
-| `/oauth2/login/{google,orcid}`, `/oauth2/authorize/{google,orcid}` | `GET` | public | Human login flows |
+| `/oauth2/login/{name}`, `/oauth2/authorize/{name}` | `GET` | public (each configured provider) | Human login flows |
 | `/sitemap.xml`, `/robots.txt` | `GET` | public | Per-dataspace, queried from that dataspace's public read rules and served at servlet level; opt-in (`ENABLE_SITEMAP`) |
 
 `/ns` and `/sign up` are public in the ACL query itself. The rest of the access column is the authorizations a dataspace is seeded with, which a deployment is free to change — read the `acl:mode` `Link` headers of a response to learn what the agent actually holds.

@@ -193,9 +193,9 @@ public class AuthorizeBaseTest
             }
 
             @Override
-            protected Class<?> getLoginClass()
+            protected URI getRedirectURI()
             {
-                return com.atomgraph.linkeddatahub.resource.oauth2.google.Login.class;
+                return URI.create("https://localhost:4443/oauth2/login/example");
             }
         };
     }

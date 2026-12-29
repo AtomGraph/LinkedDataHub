@@ -200,7 +200,7 @@ public abstract class LoginBase
                 String refreshToken = response.getString("refresh_token");
                 try
                 {
-                    getSystem().storeRefreshToken(jwt.getSubject(), refreshToken); // store for later use in IDTokenFilter
+                    getSystem().storeRefreshToken(jwt.getIssuer(), jwt.getSubject(), refreshToken); // store for later use in IDTokenFilter
                 }
                 catch (IOException ex)
                 {
@@ -212,7 +212,7 @@ public abstract class LoginBase
             if (!isKnownSubject(jwt.getSubject(), jwt.getIssuer())) // UserAccount with this ID does not exist yet
             {
                 Map<String, String> userInfo = getUserInfo(jwt, accessToken);
-                Optional<String> email = verifiedEmail(userInfo);
+                Optional<String> email = email(userInfo, isTrustEmail());
                 Optional<Resource> mbox = email.map(e -> "mailto:" + e).map(ResourceFactory::createResource);
 
                 Model accountModel = ModelFactory.createDefaultModel();
@@ -424,6 +424,34 @@ public abstract class LoginBase
     public static Optional<String> verifiedEmail(Map<String, String> userInfo)
     {
         return Optional.ofNullable(userInfo.get("email")).filter(e -> Boolean.parseBoolean(userInfo.get("email_verified")));
+    }
+
+    /**
+     * Returns the email address a first login takes from the provider's claims: the verified one, or with a provider
+     * whose addresses are trusted, the one it gives, verified or not.
+     * Trust is for a provider whose accounts one organisation manages, such as a single tenant of a company directory,
+     * which often does not say <code>email_verified</code>: an address there is whatever that organisation set.
+     *
+     * @param userInfo the provider's claims
+     * @param trustEmail true if the provider's addresses are trusted as they are
+     * @return the email address, or empty
+     * @see #verifiedEmail(Map)
+     */
+    public static Optional<String> email(Map<String, String> userInfo, boolean trustEmail)
+    {
+        if (trustEmail) return Optional.ofNullable(userInfo.get("email")).filter(e -> !e.isBlank());
+
+        return verifiedEmail(userInfo);
+    }
+
+    /**
+     * Tells whether the provider's email addresses are taken without <code>email_verified</code>. None is by default.
+     *
+     * @return true if trusted
+     */
+    protected boolean isTrustEmail()
+    {
+        return false;
     }
 
     /**
@@ -782,7 +810,7 @@ public abstract class LoginBase
     }
     
     /**
-     * Returns the configured Google client ID for this application.
+     * Returns the OAuth client ID.
      * 
      * @return client ID
      */
@@ -792,7 +820,7 @@ public abstract class LoginBase
     }
     
     /**
-     * Returns the configured Google client secret for this application.
+     * Returns the OAuth client secret.
      * 
      * @return client secret
      */

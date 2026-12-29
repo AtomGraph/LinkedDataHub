@@ -21,6 +21,9 @@ import com.atomgraph.linkeddatahub.dataspaces.model.AdminDataspace;
 import com.atomgraph.linkeddatahub.model.auth.Agent;
 import com.atomgraph.linkeddatahub.model.auth.impl.AgentImpl;
 import com.atomgraph.linkeddatahub.server.security.IDTokenSecurityContext;
+import com.atomgraph.linkeddatahub.server.login.LoginProvider;
+import com.atomgraph.linkeddatahub.server.login.LoginProviderMetadata;
+import com.atomgraph.linkeddatahub.server.login.LoginTokenExpiredException;
 import com.atomgraph.linkeddatahub.server.util.Sessions;
 import org.apache.jena.enhanced.BuiltinPersonalities;
 import org.apache.jena.sys.JenaSystem;
@@ -54,6 +57,7 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import net.jodah.expiringmap.ExpiringMap;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -95,6 +99,9 @@ public class IDTokenFilterBaseTest
     private static final URI OTHER_ADMIN_BASE = URI.create("https://admin.other.localhost:4443/");
     private static final String ROOT_AGENT = "https://admin.localhost:4443/acl/agents/root/#this";
     private static final String LEGACY_AGENT = "https://admin.other.localhost:4443/acl/agents/legacy/#this";
+    /** The provider of the tokens, whose endpoints are fixed; the token endpoint is never reachable */
+    private static final LoginProvider PROVIDER = new LoginProvider("example", "Example", URI.create(ISSUER), null, false, CLIENT_ID, "secret",
+        List.of(ISSUER), Map.of(), new LoginProviderMetadata(URI.create("https://accounts.example.com/authorize"), URI.create("https://accounts.example.com/token"), null, JWKS_ENDPOINT));
 
     private static KeyPair keyPair; // published in the JWKS
     private static KeyPair otherKeyPair; // not published
@@ -133,7 +140,7 @@ public class IDTokenFilterBaseTest
         jwksCache.put(JWKS_ENDPOINT.toString(), Json.createObjectBuilder().add("keys", Json.createArrayBuilder().add(jwk)).build());
         lenient().when(system.getJWKSCache()).thenReturn(jwksCache);
         // a refresh token is stored for every subject
-        lenient().when(system.getRefreshToken(anyString())).thenReturn("stored-refresh-token");
+        lenient().when(system.getRefreshToken(anyString(), anyString())).thenReturn("stored-refresh-token");
         lenient().when(adminDataspace.getBaseURI()).thenReturn(ADMIN_BASE);
         now = Instant.now();
         Clock clock = new Clock()
@@ -155,7 +162,7 @@ public class IDTokenFilterBaseTest
         sendCookie(createToken(Instant.now().minusSeconds(3600), Algorithm.none()));
 
         assertNull(filter.authenticate(request));
-        verify(system, never()).getRefreshToken(anyString());
+        verify(system, never()).getRefreshToken(anyString(), anyString());
     }
 
     /** A token signed with an unpublished key is not authenticated and no refresh token is read */
@@ -165,7 +172,7 @@ public class IDTokenFilterBaseTest
         sendCookie(createToken(Instant.now().minusSeconds(3600), rsa(otherKeyPair)));
 
         assertNull(filter.authenticate(request));
-        verify(system, never()).getRefreshToken(anyString());
+        verify(system, never()).getRefreshToken(anyString(), anyString());
     }
 
     @Test
@@ -184,7 +191,7 @@ public class IDTokenFilterBaseTest
         sendCookie(createToken(Instant.now().minusSeconds(3600), Algorithm.HMAC256(secret)));
 
         assertNull(filter.authenticate(request));
-        verify(system, never()).getRefreshToken(anyString());
+        verify(system, never()).getRefreshToken(anyString(), anyString());
     }
 
     @Test
@@ -193,18 +200,18 @@ public class IDTokenFilterBaseTest
         sendCookie("not-a-jwt");
 
         assertNull(filter.authenticate(request));
-        verify(system, never()).getRefreshToken(anyString());
+        verify(system, never()).getRefreshToken(anyString(), anyString());
     }
 
     /** An expired token with a valid signature reaches the refresh; with no refresh token stored, the expiry is reported */
     @Test
     public void testGenuineExpiredTokenIsRefreshable()
     {
-        when(system.getRefreshToken(SUBJECT)).thenReturn(null);
+        when(system.getRefreshToken(ISSUER, SUBJECT)).thenReturn(null);
         sendCookie(createToken(Instant.now().minusSeconds(3600), rsa(keyPair)));
 
         assertThrows(TokenExpiredException.class, () -> filter.authenticate(request));
-        verify(system).getRefreshToken(SUBJECT);
+        verify(system).getRefreshToken(ISSUER, SUBJECT);
     }
 
     /** After a refresh, the security context carries the refreshed token */
@@ -261,7 +268,7 @@ public class IDTokenFilterBaseTest
         sessions.end(token);
 
         assertNull(filter.authenticate(request));
-        verify(system, never()).getRefreshToken(anyString());
+        verify(system, never()).getRefreshToken(anyString(), anyString());
     }
 
     /** A session is in force for a limited time after its login, whether or not the provider would go on refreshing it */
@@ -272,7 +279,7 @@ public class IDTokenFilterBaseTest
         now = now.plus(Duration.ofDays(7));
 
         assertNull(filter.authenticate(request));
-        verify(system, never()).getRefreshToken(anyString());
+        verify(system, never()).getRefreshToken(anyString(), anyString());
     }
 
     /** The token a refresh returns is its session's: in force with it, and ended with it */
@@ -363,6 +370,50 @@ public class IDTokenFilterBaseTest
         assertEquals(1, testFilter.accountQueries);
     }
 
+    /** A token signed with a published key, of an issuer no provider is configured with, is no credential */
+    @Test
+    public void testTokenOfUnconfiguredIssuerNotAuthenticated()
+    {
+        sendCookie(createToken("https://other.example.com", SUBJECT, Instant.now().plusSeconds(3600), rsa(keyPair)));
+
+        assertNull(filter.authenticate(request));
+        verify(system, never()).getRefreshToken(anyString(), anyString());
+    }
+
+    /** The account is looked up by the token's issuer and subject together */
+    @Test
+    public void testAccountLookedUpByIssuerAndSubject()
+    {
+        noCachedAccount();
+        sendCookie(createToken(Instant.now().plusSeconds(3600), rsa(keyPair)));
+
+        assertNull(filter.authenticate(request));
+        QuerySolutionMap qsm = ((TestIDTokenFilter) filter).lastBindings;
+        assertEquals(SUBJECT, qsm.get(SIOC.ID.getLocalName()).asLiteral().getString());
+        assertEquals(ISSUER, qsm.get(com.atomgraph.linkeddatahub.vocabulary.LACL.issuer.getLocalName()).asLiteral().getString());
+    }
+
+    /** An expired token that cannot be refreshed names the provider that issued it, which the agent signs in with again */
+    @Test
+    public void testExpiredTokenNamesItsProvider()
+    {
+        when(system.getRefreshToken(ISSUER, SUBJECT)).thenReturn(null);
+        sendCookie(createToken(Instant.now().minusSeconds(3600), rsa(keyPair)));
+
+        LoginTokenExpiredException ex = assertThrows(LoginTokenExpiredException.class, () -> filter.authenticate(request));
+        assertEquals("example", ex.getProviderName());
+    }
+
+    /** A refresh that answers with a token about another subject does not authenticate */
+    @Test
+    public void testRefreshedTokenOfOtherSubjectNotAuthenticated()
+    {
+        ((TestIDTokenFilter) filter).refreshedToken = createToken(ISSUER, "another-subject", Instant.now().plusSeconds(3600), rsa(keyPair));
+        sendCookie(createToken(Instant.now().minusSeconds(3600), rsa(keyPair)));
+
+        assertNull(filter.authenticate(request));
+    }
+
     @Test
     public void testCacheKeyPerDataspace()
     {
@@ -436,11 +487,16 @@ public class IDTokenFilterBaseTest
 
     private static String createToken(Instant expiresAt, Algorithm algorithm)
     {
+        return createToken(ISSUER, SUBJECT, expiresAt, algorithm);
+    }
+
+    private static String createToken(String issuer, String subject, Instant expiresAt, Algorithm algorithm)
+    {
         return JWT.create().
             withKeyId(KID).
-            withIssuer(ISSUER).
+            withIssuer(issuer).
             withAudience(CLIENT_ID).
-            withSubject(SUBJECT).
+            withSubject(subject).
             withExpiresAt(expiresAt).
             sign(algorithm);
     }
@@ -466,6 +522,7 @@ public class IDTokenFilterBaseTest
         private final AdminDataspace adminDataspace;
         private String refreshedToken;
         private int accountQueries;
+        private QuerySolutionMap lastBindings;
         private final com.atomgraph.linkeddatahub.model.Service localService = mock(com.atomgraph.linkeddatahub.model.Service.class);
         private com.atomgraph.linkeddatahub.model.Service rootService = mock(com.atomgraph.linkeddatahub.model.Service.class);
         private final Map<com.atomgraph.linkeddatahub.model.Service, Model> stores = new HashMap<>();
@@ -474,19 +531,12 @@ public class IDTokenFilterBaseTest
         {
             this.system = system;
             this.adminDataspace = adminDataspace;
-            setClientID(CLIENT_ID);
-            setClientSecret("secret");
         }
 
         @Override
         public com.atomgraph.linkeddatahub.Application getSystem()
         {
             return system;
-        }
-
-        @Override
-        protected void initClientCredentials()
-        {
         }
 
         @Override
@@ -517,44 +567,21 @@ public class IDTokenFilterBaseTest
         protected Model loadModel(ParameterizedSparqlString pss, QuerySolutionMap qsm, com.atomgraph.linkeddatahub.model.Service service)
         {
             accountQueries++;
+            lastBindings = qsm;
             return stores.getOrDefault(service, ModelFactory.createDefaultModel());
         }
 
         @Override
-        public DecodedJWT refreshIDToken(String refreshToken)
+        public DecodedJWT refreshIDToken(LoginProvider provider, String refreshToken)
         {
             if (refreshedToken == null) throw new IllegalStateException("No refresh expected");
             return JWT.decode(refreshedToken);
         }
 
         @Override
-        protected List<String> getIssuers()
+        protected Optional<LoginProvider> getProvider(String issuer)
         {
-            return List.of(ISSUER);
-        }
-
-        @Override
-        protected URI getJWKSEndpoint()
-        {
-            return JWKS_ENDPOINT;
-        }
-
-        @Override
-        protected URI getTokenEndpoint()
-        {
-            return URI.create("https://accounts.example.com/token");
-        }
-
-        @Override
-        protected URI getLoginURL()
-        {
-            return URI.create("https://localhost:4443/oauth2/login/example");
-        }
-
-        @Override
-        protected URI getAuthorizeURL()
-        {
-            return URI.create("https://localhost:4443/oauth2/authorize/example");
+            return Optional.of(PROVIDER).filter(provider -> provider.isIssuer(issuer));
         }
 
     }
