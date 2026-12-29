@@ -79,6 +79,9 @@ public class LACL
 
         /** Request access to class property */
     public static final Property requestAccessToClass = m_model.createObjectProperty( NS + "requestAccessToClass" );
+
+    /** Request default property: the container whose descendants are requested */
+    public static final Property requestDefault = m_model.createObjectProperty( NS + "requestDefault" );
     
     /** Request access property */
     public static final Property requestAccess = m_model.createObjectProperty( NS + "requestAccess" );

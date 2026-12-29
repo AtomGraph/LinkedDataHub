@@ -11,6 +11,7 @@
 
 ### Fixed
 - `Credentials.load` answers a PEM file with an encrypted key and no password with an `IllegalArgumentException` that says so, not a `NullPointerException`
+- An allowed access request can grant the documents below a container, not only its own page: the request dialog has a second row for a container, "and every document below it", sent as `acl:default` and stored as the new `lacl:requestDefault`, which the Allow form writes back as `acl:default` behind a checkbox the owner can untick; the dialog's send button no longer carries the class of the button that opens it, which could draw the dialog again after a request was sent (#685)
 - A chart block no longer logs "ixsl:remove-property: 'chart-page' not found" when its chart type changes or its query answers and no page of rows is set (every chart type but Table): the page is removed only where it is set
 
 ## [6.8.1] - 2026-12-25

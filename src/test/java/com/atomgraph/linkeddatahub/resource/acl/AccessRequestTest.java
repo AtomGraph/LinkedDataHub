@@ -20,6 +20,7 @@ import com.atomgraph.linkeddatahub.model.auth.Agent;
 import com.atomgraph.linkeddatahub.model.auth.impl.AgentImpl;
 import com.atomgraph.linkeddatahub.server.security.AgentContext;
 import com.atomgraph.linkeddatahub.vocabulary.ACL;
+import com.atomgraph.linkeddatahub.vocabulary.LACL;
 import jakarta.ws.rs.ForbiddenException;
 import jakarta.ws.rs.NotAllowedException;
 import jakarta.ws.rs.WebApplicationException;
@@ -34,14 +35,17 @@ import org.apache.jena.vocabulary.RDF;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
- * Tests that invalid access requests are rejected with client errors before anything is written.
+ * Tests that invalid access requests are rejected with client errors before anything is written, and that a valid
+ * one is described with the request predicates standing for the authorization's.
  * The constructor needs the servlet configuration, so the instance is a Mockito mock calling the real methods,
  * with the agent context stubbed; the validation runs before any service is touched.
  *
@@ -122,6 +126,41 @@ public class AccessRequestTest
         addAuthorization(model, AGENT_URI);
 
         assertThrows(ForbiddenException.class, () -> getAccessRequest(Optional.empty()).post(model));
+    }
+
+    @Test
+    public void testDefaultBecomesRequestDefault()
+    {
+        Model model = ModelFactory.createDefaultModel();
+        Resource container = model.createResource("https://localhost:4443/container/");
+        Resource authorization = addAuthorization(model, AGENT_URI).
+            addProperty(ACL.accessTo, container).
+            addProperty(ACL.default_, container);
+
+        Model requestModel = ModelFactory.createDefaultModel();
+        Resource request = getAccessRequest(getAgentContext(AGENT_URI)).
+            createAccessRequest(requestModel, authorization, requestModel.createResource(AGENT_URI));
+
+        assertTrue(request.hasProperty(RDF.type, LACL.AuthorizationRequest));
+        assertEquals(container, request.getPropertyResourceValue(LACL.requestAccessTo));
+        assertEquals(container, request.getPropertyResourceValue(LACL.requestDefault));
+        assertEquals(ACL.Read, request.getPropertyResourceValue(LACL.requestMode));
+    }
+
+    @Test
+    public void testNoDefaultNoRequestDefault()
+    {
+        Model model = ModelFactory.createDefaultModel();
+        Resource document = model.createResource("https://localhost:4443/container/");
+        Resource authorization = addAuthorization(model, AGENT_URI).
+            addProperty(ACL.accessTo, document);
+
+        Model requestModel = ModelFactory.createDefaultModel();
+        Resource request = getAccessRequest(getAgentContext(AGENT_URI)).
+            createAccessRequest(requestModel, authorization, requestModel.createResource(AGENT_URI));
+
+        assertEquals(document, request.getPropertyResourceValue(LACL.requestAccessTo));
+        assertFalse(request.hasProperty(LACL.requestDefault));
     }
 
     @Test
