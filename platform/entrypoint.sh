@@ -886,15 +886,17 @@ for app in "${apps[@]}"; do
     fi
 
     # the variables the templates below are rendered with. The end-user origin is the admin origin without its leading
-    # 'admin.'; the login providers' sign-in addresses, which anyone may read, are Google's, ORCID's and those
-    # LOGIN_PROVIDERS names (one not made of a-z, 0-9 and - is left out, and stops the start further down)
+    # 'admin.'; the login providers' sign-in addresses, which anyone may read, are those of the providers LOGIN_PROVIDERS
+    # names (one not made of a-z, 0-9 and - is left out, and stops the start further down). The variable is
+    # the authorization's acl:accessTo statement, none at all when no provider is configured
     end_user_origin=$(echo "$app_origin" | sed 's|://admin\.|://|')
-    login_access_to="<${end_user_origin}/oauth2/login/google>, <${end_user_origin}/oauth2/authorize/google>, <${end_user_origin}/oauth2/login/orcid>, <${end_user_origin}/oauth2/authorize/orcid>"
+    login_access_to=""
     for login_provider in $LOGIN_PROVIDERS; do
         if echo "$login_provider" | grep -q -E '^[a-z0-9-]+$'; then
-            login_access_to="${login_access_to}, <${end_user_origin}/oauth2/login/${login_provider}>, <${end_user_origin}/oauth2/authorize/${login_provider}>"
+            login_access_to="${login_access_to:+$login_access_to, }<${end_user_origin}/oauth2/login/${login_provider}>, <${end_user_origin}/oauth2/authorize/${login_provider}>"
         fi
     done
+    [ -n "$login_access_to" ] && login_access_to="acl:accessTo ${login_access_to} ;"
     export end_user_origin login_access_to
 
     # Check if this specific app's datasets should be loaded
@@ -1330,31 +1332,6 @@ if [ -n "$MAIL_PASSWORD" ]; then
     MAIL_PASSWORD_PARAM="--stringparam mail.password '$MAIL_PASSWORD' "
 fi
 
-if [ -f "/run/secrets/google_client_id" ]; then
-    GOOGLE_CLIENT_ID=$(cat /run/secrets/google_client_id)
-    GOOGLE_CLIENT_ID_PARAM="--stringparam google:clientID '$GOOGLE_CLIENT_ID' "
-fi
-
-if [ -f "/run/secrets/google_client_secret" ]; then
-    GOOGLE_CLIENT_SECRET=$(cat /run/secrets/google_client_secret)
-    GOOGLE_CLIENT_SECRET_PARAM="--stringparam google:clientSecret '$GOOGLE_CLIENT_SECRET' "
-fi
-
-if [ -f "/run/secrets/orcid_client_id" ]; then
-    ORCID_CLIENT_ID=$(cat /run/secrets/orcid_client_id)
-    ORCID_CLIENT_ID_PARAM="--stringparam orcid:clientID '$ORCID_CLIENT_ID' "
-fi
-
-if [ -f "/run/secrets/orcid_client_secret" ]; then
-    ORCID_CLIENT_SECRET=$(cat /run/secrets/orcid_client_secret)
-    ORCID_CLIENT_SECRET_PARAM="--stringparam orcid:clientSecret '$ORCID_CLIENT_SECRET' "
-fi
-
-# https://sandbox.orcid.org for a client registered on ORCID's sandbox; production orcid.org otherwise
-if [ -n "$ORCID_ISSUER" ]; then
-    ORCID_ISSUER_PARAM="--stringparam orcid:issuer '$ORCID_ISSUER' "
-fi
-
 if [ -n "$FRONTEND_PROXY" ]; then
     FRONTEND_PROXY_PARAM="--stringparam 'ldhc:frontendProxy' '$FRONTEND_PROXY' "
 fi
@@ -1400,11 +1377,6 @@ transform="xsltproc \
   $MAIL_SMTP_PORT_PARAM \
   $MAIL_USER_PARAM \
   $MAIL_PASSWORD_PARAM \
-  $GOOGLE_CLIENT_ID_PARAM \
-  $GOOGLE_CLIENT_SECRET_PARAM \
-  $ORCID_CLIENT_ID_PARAM \
-  $ORCID_CLIENT_SECRET_PARAM \
-  $ORCID_ISSUER_PARAM \
   $FRONTEND_PROXY_PARAM \
   $BACKEND_PROXY_ADMIN_PARAM \
   $BACKEND_PROXY_END_USER_PARAM \
@@ -1413,9 +1385,9 @@ transform="xsltproc \
 
 eval "$transform"
 
-# the OpenID Connect providers people sign in with beside Google and ORCID. LOGIN_PROVIDERS names them, separated by
-# spaces, in the order of their sign-in buttons; for each name (NAME is it upper-cased, with - as _) LOGIN_<NAME>_ISSUER
-# is its issuer, LOGIN_<NAME>_LABEL the words of its button, LOGIN_<NAME>_SCOPE the scope asked for (openid email profile
+# the OpenID Connect providers people sign in with. LOGIN_PROVIDERS names them, separated by spaces, in the order of their
+# sign-in buttons; a provider it does not name is not offered. For each name (NAME is it upper-cased, with - as _)
+# LOGIN_<NAME>_ISSUER is its issuer (https://accounts.google.com for google and https://orcid.org for orcid by default), LOGIN_<NAME>_LABEL the words of its button, LOGIN_<NAME>_SCOPE the scope asked for (openid email profile
 # by default) and LOGIN_<NAME>_TRUST_EMAIL=true takes its email addresses without email_verified; the
 # login_<name>_client_id and login_<name>_client_secret secrets hold its client. Written into ROOT.xml after the transform
 # above, which has no argv budget left for them, and with xmlstarlet, so that no value goes through eval
@@ -1440,11 +1412,6 @@ if [ -n "$LOGIN_PROVIDERS" ]; then
             printf "\n### Login provider name '%s' in LOGIN_PROVIDERS is not made of a-z, 0-9 and -\n" "$login_provider" >&2
             exit 1
         fi
-        if [ "$login_provider" = "google" ] || [ "$login_provider" = "orcid" ]; then
-            printf "\n### Login provider name '%s' is reserved: it is configured by the %s_client_id and %s_client_secret secrets\n" "$login_provider" "$login_provider" "$login_provider" >&2
-            exit 1
-        fi
-
         login_provider_var=$(printf '%s' "$login_provider" | tr 'a-z-' 'A-Z_')
         login_provider_issuer_var="LOGIN_${login_provider_var}_ISSUER"
         login_provider_label_var="LOGIN_${login_provider_var}_LABEL"
@@ -1453,7 +1420,7 @@ if [ -n "$LOGIN_PROVIDERS" ]; then
         login_provider_client_id_file="/run/secrets/login_${login_provider}_client_id"
         login_provider_client_secret_file="/run/secrets/login_${login_provider}_client_secret"
 
-        if [ -z "${!login_provider_issuer_var}" ]; then
+        if [ -z "${!login_provider_issuer_var}" ] && [ "$login_provider" != "google" ] && [ "$login_provider" != "orcid" ]; then
             printf "\n### Login provider '%s' has no %s\n" "$login_provider" "$login_provider_issuer_var" >&2
             exit 1
         fi
@@ -1462,7 +1429,9 @@ if [ -n "$LOGIN_PROVIDERS" ]; then
             exit 1
         fi
 
-        add_context_parameter "${ldhc_ns}loginProvider.${login_provider}.issuer" "${!login_provider_issuer_var}"
+        if [ -n "${!login_provider_issuer_var}" ]; then
+            add_context_parameter "${ldhc_ns}loginProvider.${login_provider}.issuer" "${!login_provider_issuer_var}"
+        fi
         if [ -n "${!login_provider_label_var}" ]; then
             add_context_parameter "${ldhc_ns}loginProvider.${login_provider}.label" "${!login_provider_label_var}"
         fi

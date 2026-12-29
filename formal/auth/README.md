@@ -62,7 +62,7 @@ formal/auth/tracks-code.sh origin/develop
   refused (`400`), or nothing (anonymous). A WebID's document is the URI without its fragment.
 - **ID tokens:**
   - **The provider (`providerOf`):** a token is checked with the first configured login provider whose issuers name
-    its `iss`: Google, ORCID, then those `LOGIN_PROVIDERS` names. A token of any other issuer leaves the request
+    its `iss`: those `LOGIN_PROVIDERS` names, in its order. A token of any other issuer leaves the request
     anonymous.
   - **Trusted checks:** the two checks `JWTVerifier` makes are each provider's functions, and the model trusts what
     they check. `signed` covers the algorithm, the signature, the issuer and the audience. `verified` adds the dates.

@@ -16,9 +16,7 @@
  */
 package com.atomgraph.linkeddatahub.server.login;
 
-import com.atomgraph.linkeddatahub.vocabulary.Google;
 import com.atomgraph.linkeddatahub.vocabulary.LDHC;
-import com.atomgraph.linkeddatahub.vocabulary.ORCID;
 import jakarta.json.Json;
 import jakarta.json.JsonObject;
 import java.net.URI;
@@ -29,6 +27,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -45,27 +44,11 @@ public class LoginProvidersTest
 
     private static final URI BASE = URI.create("https://localhost:4443/");
 
-    private static Map<String, String> google()
-    {
-        Map<String, String> config = new HashMap<>();
-        config.put(Google.clientID.getURI(), "google-client");
-        config.put(Google.clientSecret.getURI(), "google-secret");
-        return config;
-    }
-
-    private static Map<String, String> orcid()
-    {
-        Map<String, String> config = new HashMap<>();
-        config.put(ORCID.clientID.getURI(), "orcid-client");
-        config.put(ORCID.clientSecret.getURI(), "orcid-secret");
-        return config;
-    }
-
     /** The settings of a listed provider, as the entrypoint writes them */
     private static Map<String, String> provider(String name, String issuer)
     {
         Map<String, String> config = new HashMap<>();
-        config.put(LoginProviders.parameter(name, LoginProviders.ISSUER), issuer);
+        if (issuer != null) config.put(LoginProviders.parameter(name, LoginProviders.ISSUER), issuer);
         config.put(LoginProviders.parameter(name, LoginProviders.CLIENT_ID), name + "-client");
         config.put(LoginProviders.parameter(name, LoginProviders.CLIENT_SECRET), name + "-secret");
         return config;
@@ -83,11 +66,19 @@ public class LoginProvidersTest
         assertTrue(new LoginProviders(fromConfig(Map.of())).isEmpty());
     }
 
-    /** Google's existing secrets still mean Google: its issuer, both forms of it in tokens, its endpoints and addresses */
-    @Test
-    public void testGooglePreset()
+    /** The settings of a listed provider without an issuer, which google and orcid have by default */
+    private static Map<String, String> listed(String name)
     {
-        LoginProvider google = fromConfig(google()).get(0);
+        Map<String, String> config = provider(name, null);
+        config.put(LDHC.loginProviders.getURI(), name);
+        return config;
+    }
+
+    /** google listed with its client only: Google's issuer, both forms of it in tokens, its endpoints and addresses */
+    @Test
+    public void testGoogleDefaults()
+    {
+        LoginProvider google = fromConfig(listed("google")).get(0);
 
         assertEquals("google", google.getName());
         assertEquals("Google", google.getLabel());
@@ -107,11 +98,11 @@ public class LoginProvidersTest
         assertEquals(URI.create("https://localhost:4443/oauth2/login/google"), google.getLoginURI(BASE));
     }
 
-    /** ORCID's existing secrets still mean ORCID on its production issuer, asked for the openid scope, endpoints under the issuer */
+    /** orcid listed with its client only: ORCID's production issuer, asked for the openid scope, endpoints under the issuer */
     @Test
-    public void testOrcidPreset()
+    public void testOrcidDefaults()
     {
-        LoginProvider orcid = fromConfig(orcid()).get(0);
+        LoginProvider orcid = fromConfig(listed("orcid")).get(0);
 
         assertEquals("orcid", orcid.getName());
         assertEquals("ORCID", orcid.getLabel());
@@ -127,12 +118,12 @@ public class LoginProvidersTest
         assertEquals(URI.create("https://localhost:4443/oauth2/login/orcid"), orcid.getLoginURI(BASE));
     }
 
-    /** ORCID_ISSUER moves ORCID to its sandbox, endpoints and accepted issuer with it */
+    /** LOGIN_ORCID_ISSUER moves ORCID to its sandbox, endpoints and accepted issuer with it */
     @Test
     public void testOrcidSandbox()
     {
-        Map<String, String> config = orcid();
-        config.put(ORCID.issuer.getURI(), "https://sandbox.orcid.org");
+        Map<String, String> config = listed("orcid");
+        config.put(LoginProviders.parameter("orcid", LoginProviders.ISSUER), "https://sandbox.orcid.org");
         LoginProvider orcid = fromConfig(config).get(0);
 
         assertEquals(List.of("https://sandbox.orcid.org"), orcid.getIssuers());
@@ -140,26 +131,70 @@ public class LoginProvidersTest
         assertEquals(URI.create("https://sandbox.orcid.org/oauth/jwks"), orcid.getMetadata().getJWKSURI());
     }
 
-    /** A client ID without its secret configures no provider, as before */
+    /** Google's and ORCID's defaults are overridden like any provider's settings */
     @Test
-    public void testPresetWithoutSecretNotConfigured()
+    public void testDefaultsOverridden()
     {
-        assertTrue(fromConfig(Map.of(Google.clientID.getURI(), "google-client", ORCID.clientID.getURI(), "orcid-client")).isEmpty());
+        Map<String, String> config = listed("google");
+        config.put(LoginProviders.parameter("google", LoginProviders.LABEL), "Google Workspace");
+        config.put(LoginProviders.parameter("google", LoginProviders.SCOPE), "openid email");
+        config.put(LoginProviders.parameter("google", LoginProviders.TRUST_EMAIL), "true");
+        LoginProvider google = fromConfig(config).get(0);
+
+        assertEquals("Google Workspace", google.getLabel());
+        assertEquals("openid email", google.getScope());
+        assertTrue(google.isTrustEmail());
+        assertNotNull(google.getMetadata());
     }
 
-    /** Google and ORCID first, then the listed providers in the listed order */
+    /** Google on another issuer has its endpoints from that issuer's discovery document and accepts only that issuer */
+    @Test
+    public void testGoogleOtherIssuer()
+    {
+        Map<String, String> config = listed("google");
+        config.put(LoginProviders.parameter("google", LoginProviders.ISSUER), "https://accounts.example.com");
+        LoginProvider google = fromConfig(config).get(0);
+
+        assertNull(google.getMetadata());
+        assertEquals(List.of("https://accounts.example.com"), google.getIssuers());
+    }
+
+    /** Only listed providers are configured: a client without the name in LOGIN_PROVIDERS is no provider */
+    @Test
+    public void testUnlistedNotConfigured()
+    {
+        Map<String, String> config = listed("google");
+        config.remove(LDHC.loginProviders.getURI());
+
+        assertTrue(fromConfig(config).isEmpty());
+    }
+
+    /** A listed google or orcid without either half of its client is a configuration error */
+    @Test
+    public void testDefaultsNeedClient()
+    {
+        for (String name : new String[] { "google", "orcid" })
+            for (String setting : new String[] { LoginProviders.CLIENT_ID, LoginProviders.CLIENT_SECRET })
+            {
+                Map<String, String> config = listed(name);
+                config.remove(LoginProviders.parameter(name, setting));
+                assertThrows(IllegalArgumentException.class, () -> fromConfig(config), name + " " + setting);
+            }
+    }
+
+    /** The listed providers in the listed order, google and orcid wherever they are listed */
     @Test
     public void testOrder()
     {
         Map<String, String> config = new HashMap<>();
-        config.putAll(orcid());
-        config.putAll(google());
+        config.putAll(listed("orcid"));
+        config.putAll(listed("google"));
         config.putAll(provider("okta", "https://example.okta.com"));
         config.putAll(provider("microsoft", "https://login.microsoftonline.com/tenant/v2.0"));
-        config.put(LDHC.loginProviders.getURI(), " okta\tmicrosoft ");
+        config.put(LDHC.loginProviders.getURI(), " okta\tgoogle microsoft  orcid ");
 
-        assertEquals(List.of("google", "orcid", "okta", "microsoft"), fromConfig(config).stream().map(LoginProvider::getName).toList());
-        assertEquals(List.of("google", "orcid", "okta", "microsoft"), new LoginProviders(fromConfig(config)).list().stream().map(LoginProvider::getName).toList());
+        assertEquals(List.of("okta", "google", "microsoft", "orcid"), fromConfig(config).stream().map(LoginProvider::getName).toList());
+        assertEquals(List.of("okta", "google", "microsoft", "orcid"), new LoginProviders(fromConfig(config)).list().stream().map(LoginProvider::getName).toList());
     }
 
     /** A listed provider: its issuer, its endpoints left to discovery, its label and scope defaulted, its email not trusted */
@@ -208,17 +243,6 @@ public class LoginProvidersTest
         config.put(LoginProviders.parameter("okta", LoginProviders.TRUST_EMAIL), "yes");
 
         assertFalse(fromConfig(config).get(0).isTrustEmail());
-    }
-
-    @Test
-    public void testReservedNamesRefused()
-    {
-        for (String name : new String[] { "google", "orcid" })
-        {
-            Map<String, String> config = provider(name, "https://example.okta.com");
-            config.put(LDHC.loginProviders.getURI(), name);
-            assertThrows(IllegalArgumentException.class, () -> fromConfig(config), name);
-        }
     }
 
     /** A name is a path segment and part of variable and secret names: a-z, 0-9 and - only */
@@ -278,10 +302,10 @@ public class LoginProvidersTest
     public void testProviderByIssuer()
     {
         Map<String, String> config = new HashMap<>();
-        config.putAll(google());
+        config.putAll(listed("google"));
         config.putAll(provider("okta", "https://example.okta.com"));
         config.putAll(provider("keycloak", "https://idp.example.com/realms/staff"));
-        config.put(LDHC.loginProviders.getURI(), "okta keycloak");
+        config.put(LDHC.loginProviders.getURI(), "okta keycloak google");
         LoginProviders providers = new LoginProviders(fromConfig(config));
 
         assertEquals("okta", providers.getByIssuer("https://example.okta.com").orElseThrow().getName());
@@ -332,7 +356,7 @@ public class LoginProvidersTest
     @Test
     public void testPresetNotDiscovered()
     {
-        LoginProvider google = LoginProvider.google("client", "secret");
+        LoginProvider google = LoginProvider.of("google", null, null, null, false, "client", "secret");
 
         assertSame(LoginProvider.GOOGLE_METADATA, new LoginProviders(List.of(google)).getMetadata(google, uri -> { throw new AssertionError("discovered"); }));
     }
@@ -341,7 +365,7 @@ public class LoginProvidersTest
     @Test
     public void testSecretNotInToString()
     {
-        assertFalse(LoginProvider.google("client", "very-secret").toString().contains("very-secret"));
+        assertFalse(LoginProvider.of("google", null, null, null, false, "client", "very-secret").toString().contains("very-secret"));
     }
 
     private static JsonObject discovery(String issuer)

@@ -16,9 +16,7 @@
  */
 package com.atomgraph.linkeddatahub.server.login;
 
-import com.atomgraph.linkeddatahub.vocabulary.Google;
 import com.atomgraph.linkeddatahub.vocabulary.LDHC;
-import com.atomgraph.linkeddatahub.vocabulary.ORCID;
 import jakarta.json.JsonObject;
 import jakarta.ws.rs.ProcessingException;
 import jakarta.ws.rs.client.Client;
@@ -39,8 +37,7 @@ import org.slf4j.LoggerFactory;
  * The login providers of this deployment, in the order their sign-in buttons are shown, and their endpoints.
  * <p>
  * Read from the server's configuration, which the image's entrypoint writes from the environment and Docker secrets:
- * Google's and ORCID's settings as before, then the providers <code>LOGIN_PROVIDERS</code> names, each a context
- * parameter per setting (see {@link #parameter(String, String)}). An issuer's discovery document is read on the first
+ * the providers <code>LOGIN_PROVIDERS</code> names, in its order, each a context parameter per setting (see {@link #parameter(String, String)}). An issuer's discovery document is read on the first
  * login with the provider, not at startup, and kept; one that cannot be read is asked for again next time.
  *
  * @author Martynas Jusevičius {@literal <martynas@atomgraph.com>}
@@ -95,9 +92,9 @@ public class LoginProviders
     }
 
     /**
-     * Reads the providers from configuration parameters: Google's if its client is configured, ORCID's likewise, then
-     * those {@link LDHC#loginProviders} lists, in its order. The names <code>google</code> and <code>orcid</code> are
-     * Google's and ORCID's.
+     * Reads the providers from configuration parameters: those {@link LDHC#loginProviders} lists, in its order. A provider
+     * it does not list is not configured. <code>google</code> and <code>orcid</code> are names like any other, with
+     * defaults of their own (see {@link LoginProvider#of}).
      *
      * @param parameters configuration parameter names to values, null where unset
      * @return providers, in order
@@ -107,32 +104,16 @@ public class LoginProviders
     {
         List<LoginProvider> providers = new ArrayList<>();
 
-        String googleClientID = parameters.apply(Google.clientID.getURI());
-        String googleClientSecret = parameters.apply(Google.clientSecret.getURI());
-        if (googleClientID != null && googleClientSecret != null) providers.add(LoginProvider.google(googleClientID, googleClientSecret));
-
-        String orcidClientID = parameters.apply(ORCID.clientID.getURI());
-        String orcidClientSecret = parameters.apply(ORCID.clientSecret.getURI());
-        if (orcidClientID != null && orcidClientSecret != null)
-        {
-            String orcidIssuer = parameters.apply(ORCID.issuer.getURI());
-            providers.add(LoginProvider.orcid(orcidIssuer != null ? URI.create(orcidIssuer) : LoginProvider.ORCID_ISSUER, orcidClientID, orcidClientSecret));
-        }
-
         String names = parameters.apply(LDHC.loginProviders.getURI());
         if (names != null)
             for (String name : names.trim().split("\\s+"))
             {
                 if (name.isEmpty()) continue;
-                if (name.equals(LoginProvider.GOOGLE) || name.equals(LoginProvider.ORCID))
-                    throw new IllegalArgumentException("Login provider name '" + name + "' is reserved: it is configured with its own " + name + "_client_id and " + name + "_client_secret secrets");
-
                 String issuer = parameters.apply(parameter(name, ISSUER));
-                if (issuer == null) throw new IllegalArgumentException("Login provider '" + name + "' has no issuer");
 
-                providers.add(new LoginProvider(name,
+                providers.add(LoginProvider.of(name,
                     parameters.apply(parameter(name, LABEL)),
-                    URI.create(issuer),
+                    issuer != null ? URI.create(issuer) : null,
                     parameters.apply(parameter(name, SCOPE)),
                     Boolean.parseBoolean(parameters.apply(parameter(name, TRUST_EMAIL))),
                     parameters.apply(parameter(name, CLIENT_ID)),

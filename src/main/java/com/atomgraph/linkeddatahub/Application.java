@@ -434,7 +434,7 @@ public class Application extends ResourceConfig
             servletConfig.getServletContext().getInitParameter("mail.password") != null ? servletConfig.getServletContext().getInitParameter("mail.password") : null,
             servletConfig.getServletContext().getInitParameter("mail.smtp.host") != null ? servletConfig.getServletContext().getInitParameter("mail.smtp.host") : null,
             servletConfig.getServletContext().getInitParameter("mail.smtp.port") != null ? servletConfig.getServletContext().getInitParameter("mail.smtp.port") : null,
-            // Google's and ORCID's settings, then the providers ldhc:loginProviders lists, each with its own parameters
+            // the providers ldhc:loginProviders lists, in its order, each with its own parameters
             LoginProviders.fromConfig(servletConfig.getServletContext()::getInitParameter)
         );
     }

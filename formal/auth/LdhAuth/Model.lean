@@ -236,7 +236,7 @@ structure Token where
   expired : Bool
   nonce : Option Node
 
-/-- A configured login provider (Google, ORCID, or one `LOGIN_PROVIDERS` names). The two checks are `JWTVerifier`'s and are taken as given: what they check
+/-- A configured login provider (one `LOGIN_PROVIDERS` names, such as `google` or `orcid`). The two checks are `JWTVerifier`'s and are taken as given: what they check
 (RS256, the signature against the provider's JWKS, the issuer, the audience, and for `verified` the dates too) is
 auth0's and the provider's, which the model trusts. -/
 structure Provider where
@@ -350,8 +350,8 @@ structure Request where
 structure Env where
   V : Vocab
   web : Web
-  /-- The configured login providers, in order (`LoginProviders`): Google's, ORCID's, then those `LOGIN_PROVIDERS`
-  names. One filter checks a token with the first whose issuers name its `iss`. -/
+  /-- The configured login providers, in order (`LoginProviders`): those `LOGIN_PROVIDERS` names, in
+  its order. One filter checks a token with the first whose issuers name its `iss`. -/
   providers : List Provider
   /-- The string a node's term is written as: the token cache's key is built from them. -/
   name : Node → String

@@ -8,7 +8,8 @@
 # Written on every start from the configuration (see "Configuration documents" in README.md): edits to it do not
 # outlive a restart.
 
-# OAuth2 login / authorize endpoints of every configured login provider: Google's, ORCID's and those LOGIN_PROVIDERS names
+# OAuth2 login / authorize endpoints of the login providers LOGIN_PROVIDERS names; the entrypoint fills in the
+# acl:accessTo statement below, or nothing when there is none
 
 <acl/authorizations/oauth2/>
 {
@@ -21,7 +22,7 @@
     <acl/authorizations/oauth2/#this> a acl:Authorization ;
         rdfs:label "OAuth2 login access" ;
         rdfs:comment "Allows non-authenticated access to the OAuth2 login and authorize endpoints" ;
-        acl:accessTo ${login_access_to} ;
+        ${login_access_to}
         acl:mode acl:Read ;
         acl:agentClass foaf:Agent .
 

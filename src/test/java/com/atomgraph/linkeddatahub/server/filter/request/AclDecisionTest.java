@@ -124,7 +124,7 @@ public class AclDecisionTest
         admin = DatasetFactory.create();
         parse(admin, Files.readString(Path.of("platform/datasets/admin.trig")), ADMIN);
         parse(admin, Files.readString(Path.of("platform/namespace-ontology.trig.template")).replace("${end_user_origin}", END_USER.substring(0, END_USER.length() - 1)), ADMIN);
-        parse(admin, Files.readString(Path.of("platform/config-documents/admin/login-access.trig.template")).replace("${login_access_to}", "<" + END_USER + "oauth2/login/google>, <" + END_USER + "oauth2/authorize/google>"), ADMIN);
+        parse(admin, Files.readString(Path.of("platform/config-documents/admin/login-access.trig.template")).replace("${login_access_to}", "acl:accessTo <" + END_USER + "oauth2/login/google>, <" + END_USER + "oauth2/authorize/google> ;"), ADMIN);
         parse(admin, String.format("""
             <%1$s> { <%1$s#this> <http://xmlns.com/foaf/0.1/member> <%4$s> . }
             <%2$s> { <%2$s#this> <http://xmlns.com/foaf/0.1/member> <%5$s> . }

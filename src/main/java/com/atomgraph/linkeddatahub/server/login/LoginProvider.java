@@ -27,7 +27,8 @@ import java.util.regex.Pattern;
  * An OpenID Connect provider people sign in with: its name, which keys its settings and its addresses
  * (<code>oauth2/authorize/{name}</code> and <code>oauth2/login/{name}</code>), its issuer, the client registered with it,
  * and the words its sign-in button shows.
- * Google and ORCID are providers of the same kind, with their issuers and endpoints known in advance.
+ * Google and ORCID are providers of the same kind, named <code>google</code> and <code>orcid</code>, with defaults of their own:
+ * an issuer, a label and a scope, and their endpoints known in advance (see { #of}).
  *
  * @author Martynas Jusevičius {@literal <martynas@atomgraph.com>}
  */
@@ -58,6 +59,8 @@ public final class LoginProvider
     public static final String ORCID = "orcid";
     /** ORCID's production issuer; a client registered on the sandbox configures <code>https://sandbox.orcid.org</code> */
     public static final URI ORCID_ISSUER = URI.create("https://orcid.org");
+    /** ORCID's scope: <code>openid</code> is the one its OpenID Connect clients are given */
+    public static final String ORCID_SCOPE = "openid";
 
     private final String name, label, scope, clientID, clientSecret;
     private final URI issuer;
@@ -117,39 +120,87 @@ public final class LoginProvider
     }
 
     /**
-     * Returns Google's provider. Its ID tokens name the issuer with or without the scheme (Google's own documentation
-     * accepts both), it is asked for a refresh token, and its endpoints are known.
+     * Returns the issuer a provider has when none is configured: Google's for <code>google</code>, ORCID's for
+     * <code>orcid</code>, none for any other.
      *
-     * @param clientID client ID
-     * @param clientSecret client secret
-     * @return provider
+     * @param name provider name
+     * @return issuer, or null
      */
-    public static LoginProvider google(String clientID, String clientSecret)
+    public static URI defaultIssuer(String name)
     {
-        return new LoginProvider(GOOGLE, "Google", GOOGLE_ISSUER, DEFAULT_SCOPE, false, clientID, clientSecret,
-            List.of(GOOGLE_ISSUER.toString(), GOOGLE_ISSUER.getHost()),
-            Map.of("access_type", "offline"), // Google gives a refresh token only to an offline request
-            GOOGLE_METADATA);
+        if (GOOGLE.equals(name)) return GOOGLE_ISSUER;
+        if (ORCID.equals(name)) return ORCID_ISSUER;
+        return null;
     }
 
     /**
-     * Returns ORCID's provider, on the production issuer or the sandbox. ORCID is asked for the <code>openid</code> scope,
-     * the one its OpenID Connect clients are given, and its endpoints are known: they are under the issuer.
+     * Returns the label a provider has when none is configured: "Google", "ORCID", or the name.
      *
-     * @param issuer ORCID issuer
+     * @param name provider name
+     * @return label
+     */
+    public static String defaultLabel(String name)
+    {
+        if (GOOGLE.equals(name)) return "Google";
+        if (ORCID.equals(name)) return "ORCID";
+        return name;
+    }
+
+    /**
+     * Returns the scope a provider is asked for when none is configured: {@link #ORCID_SCOPE} for <code>orcid</code>,
+     * {@link #DEFAULT_SCOPE} for any other.
+     *
+     * @param name provider name
+     * @return scope
+     */
+    public static String defaultScope(String name)
+    {
+        return ORCID.equals(name) ? ORCID_SCOPE : DEFAULT_SCOPE;
+    }
+
+    /**
+     * Returns a provider, with Google's and ORCID's particulars when it is named <code>google</code> or
+     * <code>orcid</code>. Google's ID tokens name its issuer with or without the scheme (Google's documentation accepts
+     * both), it is asked for a refresh token (<code>access_type=offline</code>), and on its own issuer its endpoints are
+     * the ones its discovery document gives. ORCID's endpoints are under its issuer, the production one or the sandbox.
+     * Any other provider's endpoints are read from its issuer's discovery document.
+     *
+     * @param name name, matching {@link #NAME}
+     * @param label the words of its sign-in button, {@link #defaultLabel} if null
+     * @param issuer issuer, {@link #defaultIssuer} if null
+     * @param scope scope asked for, {@link #defaultScope} if null
+     * @param trustEmail true if a first login takes the provider's <code>email</code> without <code>email_verified</code>
      * @param clientID client ID
      * @param clientSecret client secret
      * @return provider
+     * @throws IllegalArgumentException if a setting is missing or invalid
      */
-    public static LoginProvider orcid(URI issuer, String clientID, String clientSecret)
+    public static LoginProvider of(String name, String label, URI issuer, String scope, boolean trustEmail, String clientID, String clientSecret)
     {
-        return new LoginProvider(ORCID, "ORCID", issuer, "openid", false, clientID, clientSecret,
-            List.of(issuer.toString()),
-            Map.of(),
-            new LoginProviderMetadata(UriBuilder.fromUri(issuer).path("oauth/authorize").build(),
-                UriBuilder.fromUri(issuer).path("oauth/token").build(),
-                UriBuilder.fromUri(issuer).path("oauth/userinfo").build(),
-                UriBuilder.fromUri(issuer).path("oauth/jwks").build()));
+        if (name == null || !NAME.matcher(name).matches()) throw new IllegalArgumentException("Login provider name '" + name + "' does not match " + NAME);
+        if (issuer == null) issuer = defaultIssuer(name);
+        if (issuer == null) throw new IllegalArgumentException("Login provider '" + name + "' has no issuer");
+        if (label == null || label.isBlank()) label = defaultLabel(name);
+        if (scope == null || scope.isBlank()) scope = defaultScope(name);
+
+        if (GOOGLE.equals(name))
+        {
+            boolean own = GOOGLE_ISSUER.equals(issuer);
+            return new LoginProvider(name, label, issuer, scope, trustEmail, clientID, clientSecret,
+                own ? List.of(issuer.toString(), issuer.getHost()) : List.of(issuer.toString()),
+                Map.of("access_type", "offline"), // Google gives a refresh token only to an offline request
+                own ? GOOGLE_METADATA : null);
+        }
+        if (ORCID.equals(name))
+            return new LoginProvider(name, label, issuer, scope, trustEmail, clientID, clientSecret,
+                List.of(issuer.toString()),
+                Map.of(),
+                new LoginProviderMetadata(UriBuilder.fromUri(issuer).path("oauth/authorize").build(),
+                    UriBuilder.fromUri(issuer).path("oauth/token").build(),
+                    UriBuilder.fromUri(issuer).path("oauth/userinfo").build(),
+                    UriBuilder.fromUri(issuer).path("oauth/jwks").build()));
+
+        return new LoginProvider(name, label, issuer, scope, trustEmail, clientID, clientSecret);
     }
 
     /**
