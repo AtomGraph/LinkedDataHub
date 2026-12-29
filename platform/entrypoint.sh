@@ -919,6 +919,15 @@ for app in "${apps[@]}"; do
 
             namespace_ontology_dataset_path="/var/linkeddatahub/datasets/${app_folder}/namespace-ontology.trig"
             mkdir -p "$(dirname "$namespace_ontology_dataset_path")"
+            # the login providers' sign-in addresses, which anyone may read: Google's, ORCID's and those LOGIN_PROVIDERS
+            # names (one whose name is not made of a-z, 0-9 and - is left out, and stops the start further down)
+            login_access_to="<${end_user_origin}/oauth2/login/google>, <${end_user_origin}/oauth2/authorize/google>, <${end_user_origin}/oauth2/login/orcid>, <${end_user_origin}/oauth2/authorize/orcid>"
+            for login_provider in $LOGIN_PROVIDERS; do
+                if echo "$login_provider" | grep -q -E '^[a-z0-9-]+$'; then
+                    login_access_to="${login_access_to}, <${end_user_origin}/oauth2/login/${login_provider}>, <${end_user_origin}/oauth2/authorize/${login_provider}>"
+                fi
+            done
+            export login_access_to
             export end_user_origin
             envsubst < namespace-ontology.trig.template > "$namespace_ontology_dataset_path"
 

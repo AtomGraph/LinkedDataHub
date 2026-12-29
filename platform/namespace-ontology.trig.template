@@ -223,7 +223,7 @@
     <acl/authorizations/oauth2/#this> a acl:Authorization ;
         rdfs:label "OAuth2 login access" ;
         rdfs:comment "Allows non-authenticated access to the OAuth2 login and authorize endpoints" ;
-        acl:accessTo <${end_user_origin}/oauth2/login/google>, <${end_user_origin}/oauth2/login/orcid>, <${end_user_origin}/oauth2/authorize/google>, <${end_user_origin}/oauth2/authorize/orcid> ;
+        acl:accessTo ${login_access_to} ;
         acl:mode acl:Read ;
         acl:agentClass foaf:Agent .
 

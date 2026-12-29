@@ -273,6 +273,8 @@ _:warning: Do not use blank nodes to identify applications or services. We recom
 
   Google and ORCID are login providers too, configured by their `google_client_*` and `orcid_client_*` secrets (and `ORCID_ISSUER`); their buttons come first. An account is keyed by its provider's issuer and its subject, so the same subject of two providers is two accounts.
 
+  Anyone may read the sign-in addresses of the providers configured when a dataspace's datasets are first loaded: its admin dataset's "OAuth2 login access" authorization lists them. A provider added to `LOGIN_PROVIDERS` later needs its two addresses added to that authorization (`acl:accessTo`), or its sign-in is answered `403`.
+
   ### Environment
 
   LinkedDataHub supports a range of configuration options that can be passed as environment parameters in `docker-compose.yml`. The most common ones are:
