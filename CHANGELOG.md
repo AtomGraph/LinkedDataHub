@@ -1,21 +1,30 @@
-## [Unreleased]
+## [6.9.0] - 2026-12-30
+### Migration
+- The assistant needs Web-Algebra 3.0.0: a deployment that pins `WEBALGEBRA_VERSION` to an earlier version moves it to `3.0.0` or `latest` (#689)
+- An icon that only a package or a deployment uses is listed in `src/main/fonts/extra-icons.txt`; one missing from the font shows as its name (#669)
+
 ### Added
-- Graph versioning into a bare git repository on the platform's own file system: a versioning repository whose `doap:location` is a `file:` URI is written with JGit, needs no `a:authToken`, and makes no network request. Memento URIs, version ids (commit SHAs), the TimeMap, the TimeGate and conditional requests are as with GitHub. The versioning service reaches either through one interface (`GitRepositoryClient`), which `GitHubClient` implements
-- `run.sh` of the HTTP suite runs only the suites named in `HTTP_TEST_SUITES` (space-separated) when it is set, signup always
-- The CLI library's `ClientFactory.builder()` builds a client that verifies the server's certificate and host name (`verifyServer`), has no certificate (an anonymous client), follows redirects (`followRedirects`) or has connect and read timeouts; `createClient` and `ldh` itself are unchanged
-- The CLI presents the whole certificate chain of a PEM file, not only its first certificate
+- Graph versioning into a bare git repository on the platform's own file system, for a versioning repository whose `doap:location` is a `file:` URI
+- `HTTP_TEST_SUITES` names the suites that `run.sh` of the HTTP suite runs; signup always runs
+- The CLI library's `ClientFactory.builder()` builds a client with server verification, no certificate, followed redirects or timeouts
+- The CLI presents the whole certificate chain of a PEM file
 
 ### Changed
-- CI's HTTP suite versions every document it writes into a local bare repository mounted into the test stack (`tests/http/docker-compose.versioning-git.yml`, `tests/http/config/versioning-git.trig`), so it makes no GitHub API call. The versioning tests alone still run against GitHub, in a second leg of the workflow planned where `VERSIONING_TEST_REPO` is set and skipped without the App's secrets; it reports the API calls it made. The versioning tests read the repository through `versioning_*` helpers in `run.sh`, with git or `gh api` as `VERSIONING_BACKEND` says
-- Reading a version (`?version=`) again costs no request to the versioning host: the datetime and the file content of a version are kept by document and commit SHA, the content up to 32 MiB in all, and a conditional request (`If-None-Match`) for a version whose datetime is kept is answered `304` without reading its file
-- Creating a versioned document costs one request to the versioning host, not two: the file of a document a write created (`201`) is committed without asking for its blob SHA
-- Writes of one document made in a burst no longer make a commit each: a queued commit leaves the work to a later one of the same document queued behind it, which commits the same state or a newer one. A write that leaves the document's graph as it was, such as a `PATCH` that changes nothing, makes no commit
-- A PEM file whose certificates are not a chain (the agent's own first, each next one the issuer of the one before) is refused; only its first certificate used to be read
+- The assistant reads Web-Algebra 3.0.0 plans and envelopes: operation names in kebab-case, named by QName (#689)
+- The icon font holds the icons the platform uses and weighs 37 KB, down from 5.4 MB (#669)
+- The client stylesheet starts on `DOMContentLoaded`; a page with charts also waits for Google Charts or `load`, whichever is first (#670)
+- An object block whose resource links no local URIs sends no label lookups (#671)
+- CI's HTTP suite versions its documents into a local bare repository; the versioning tests alone still run against GitHub
+- Reading a version (`?version=`) again costs no request to the versioning host
+- Creating a versioned document costs one request to the versioning host, down from two
+- Writes of one document made in a burst no longer make a commit each, and a write that changes nothing makes none
+- A PEM file whose certificates are not a chain is refused; only its first certificate used to be read
 
 ### Fixed
-- `Credentials.load` answers a PEM file with an encrypted key and no password with an `IllegalArgumentException` that says so, not a `NullPointerException`
-- An allowed access request can grant the documents below a container, not only its own page: the request dialog has a second row for a container, "and every document below it", sent as `acl:default` and stored as the new `lacl:requestDefault`, which the Allow form writes back as `acl:default` behind a checkbox the owner can untick; the dialog's send button no longer carries the class of the button that opens it, which could draw the dialog again after a request was sent (#685)
-- A chart block no longer logs "ixsl:remove-property: 'chart-page' not found" when its chart type changes or its query answers and no page of rows is set (every chart type but Table): the page is removed only where it is set
+- `Credentials.load` answers a PEM file with an encrypted key and no password with an `IllegalArgumentException` that says so
+- An allowed access request can grant the documents below a container too, as `acl:default` (#685)
+- The access request dialog is no longer drawn again after a request was sent (#685)
+- A chart block no longer logs "ixsl:remove-property: 'chart-page' not found" when its chart type changes or its query answers
 
 ## [6.8.1] - 2026-12-25
 ### Fixed
