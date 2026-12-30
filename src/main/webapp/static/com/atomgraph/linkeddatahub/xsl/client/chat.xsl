@@ -416,7 +416,7 @@ exclude-result-prefixes="#all"
         <xsl:param name="plan" as="element()?"/>
         <xsl:variable name="operation" select="$plan/*[not(self::wa:summary | self::wa:operations | self::wa:present | self::wa:message)][1]" as="element()?"/>
 
-        <xsl:sequence select="(some $name in $plan/wa:operations/wa:operation/@name satisfies ldh:operation-kind($name) ne 'read') or (some $op in (if (exists($operation)) then ldh:plan-operations($operation) else ()) satisfies ldh:operation-kind(ldh:operation-name($op)) ne 'read')"/>
+        <xsl:sequence select="(some $name in $plan/wa:operations/wa:operation/@name satisfies ldh:operation-kind(resolve-QName($name, $name/..)) ne 'read') or (some $op in (if (exists($operation)) then ldh:plan-operations($operation) else ()) satisfies ldh:operation-kind(node-name($op)) ne 'read')"/>
     </xsl:function>
 
     <!-- a stored turn from before turns held no data: drawn as the live card ended, the question, the answer, the plan's
@@ -1101,7 +1101,7 @@ exclude-result-prefixes="#all"
                      asked for by itself always does - in both cases only when every operation in it reads. One that writes
                      waits for Execute like any other, whatever the checkboxes say: a write cannot be taken back -->
                 <xsl:variable name="run" select="ixsl:get(($context('form')//input[@name = 'run'])[1], 'checked')" as="xs:boolean"/>
-                <xsl:if test="($run or xs:integer($card/@data-attempt) gt 0) and (every $name in $plan/wa:operations/wa:operation/@name satisfies ldh:operation-kind($name) = 'read')">
+                <xsl:if test="($run or xs:integer($card/@data-attempt) gt 0) and (every $name in $plan/wa:operations/wa:operation/@name satisfies ldh:operation-kind(resolve-QName($name, $name/..)) = 'read')">
                     <xsl:call-template name="ldh:ChatExecute">
                         <xsl:with-param name="card" select="$card"/>
                     </xsl:call-template>
@@ -1198,7 +1198,7 @@ exclude-result-prefixes="#all"
          does to data (reads, writes, can take away), its state says it is planned. Once the executor reports, the same
          row is a wa:step -->
     <xsl:template match="*" mode="ldh:OperationTree">
-        <xsl:variable name="kind" select="ldh:operation-kind(ldh:operation-name(.))" as="xs:string"/>
+        <xsl:variable name="kind" select="ldh:operation-kind(node-name(.))" as="xs:string"/>
         <xsl:variable name="nested" select="ldh:nested-operations(.)" as="element()*"/>
 
         <li>
@@ -1208,7 +1208,7 @@ exclude-result-prefixes="#all"
                         <xsl:value-of select="map{ 'read': 'visibility', 'write': 'edit', 'destructive': 'warning' }($kind)"/>
                     </span>
                     <span class="op">
-                        <xsl:value-of select="ldh:operation-name(.)"/>
+                        <xsl:value-of select="ldh:operation-label(node-name(.))"/>
                     </span>
                     <span class="mono muted"/>
                 </summary>
@@ -1224,19 +1224,19 @@ exclude-result-prefixes="#all"
 
     <!-- the operations directly inside an operation. Arguments are the children and the operations are the
          arguments' children in the algebra's namespace, anything else there being inline data - except for the
-         sequence form and a Variable, whose steps and value stand directly under them -->
+         sequence form and a variable, whose steps and value stand directly under them -->
     <xsl:function name="ldh:nested-operations" as="element()*">
         <xsl:param name="operation" as="element()"/>
 
-        <xsl:sequence select="if ($operation/self::wa:Sequence or $operation/self::wa:Variable) then $operation/*[namespace-uri() = ('&wa;', '&waldh;')] else $operation/*/*[namespace-uri() = ('&wa;', '&waldh;')]"/>
+        <xsl:sequence select="if ($operation/self::wa:sequence or $operation/self::wa:variable) then $operation/*[namespace-uri() = ('&wa;', '&waldh;')] else $operation/*/*[namespace-uri() = ('&wa;', '&waldh;')]"/>
     </xsl:function>
 
-    <!-- how the service names an operation: the algebra's own bare, LinkedDataHub's with the family's prefix, as
-         wa:operation/@name and wa:step/@operation carry it -->
-    <xsl:function name="ldh:operation-name" as="xs:string">
-        <xsl:param name="operation" as="element()"/>
+    <!-- an operation's name as a row shows it: the algebra's own bare, another family's with its prefix. The service names
+         operations by QName (wa:operation/@name, wa:step/@operation), resolved where they are read; this is for the eye -->
+    <xsl:function name="ldh:operation-label" as="xs:string">
+        <xsl:param name="name" as="xs:QName"/>
 
-        <xsl:sequence select="if (namespace-uri($operation) = '&waldh;') then 'waldh:' || local-name($operation) else local-name($operation)"/>
+        <xsl:sequence select="if (namespace-uri-from-QName($name) = '&wa;') then local-name-from-QName($name) else if (namespace-uri-from-QName($name) = '&waldh;') then 'waldh:' || local-name-from-QName($name) else string($name)"/>
     </xsl:function>
 
     <!-- the operation elements of a plan in the order the service lists them: an operation, then the operations
@@ -1260,14 +1260,16 @@ exclude-result-prefixes="#all"
         </xsl:for-each>
     </xsl:function>
 
-    <!-- what an operation does to data, by name: the algebra's writes and the waldh: family's creations and additions
-         change documents, PATCH and the removals can take content away, everything else only reads -->
+    <!-- what an operation does to data: the algebra's writes and LinkedDataHub's creations and additions change documents,
+         PATCH, DELETE and a block's removal can take content away, everything else only reads -->
     <xsl:function name="ldh:operation-kind" as="xs:string">
-        <xsl:param name="name" as="xs:string"/>
+        <xsl:param name="name" as="xs:QName"/>
 
         <xsl:sequence select="
-          if ($name = ('PATCH', 'DELETE', 'waldh:RemoveBlock')) then 'destructive'
-          else if ($name = ('PUT', 'POST') or starts-with($name, 'waldh:Create') or starts-with($name, 'waldh:Add')) then 'write'
+          if ($name = (QName('&wa;', 'PATCH'), QName('&wa;', 'DELETE'), QName('&waldh;', 'remove-block'))) then 'destructive'
+          else if ($name = (QName('&wa;', 'PUT'), QName('&wa;', 'POST'),
+            for $local in ('create-container', 'create-item', 'add-view', 'add-result-set-chart', 'add-select', 'add-construct',
+              'add-generic-service', 'add-object-block', 'add-xhtml-block') return QName('&waldh;', $local))) then 'write'
           else 'read'"/>
     </xsl:function>
 
@@ -1519,7 +1521,7 @@ exclude-result-prefixes="#all"
         <xsl:variable name="plan" select="if (ixsl:contains(ixsl:get(ixsl:window(), 'LinkedDataHub.chat'), string($card/@id))) then ixsl:get(ixsl:get(ixsl:window(), 'LinkedDataHub.chat'), string($card/@id)) else ()" as="element()?"/>
         <xsl:variable name="elements" select="if (exists($plan)) then ldh:plan-operations($plan/*[not(self::wa:summary | self::wa:operations | self::wa:present | self::wa:message)][1]) else ()" as="element()*"/>
         <xsl:variable name="entered" select="subsequence($elements, 1, count($steps))" as="element()*"/>
-        <xsl:variable name="matched" select="count($entered) = count($steps) and deep-equal($entered/ldh:operation-name(.), $steps/string(@operation))" as="xs:boolean"/>
+        <xsl:variable name="matched" select="count($entered) = count($steps) and deep-equal($entered/node-name(.), $steps/resolve-QName(@operation, .))" as="xs:boolean"/>
 
         <xsl:for-each select="$card/details[contains-token(@class, 'ldh-chat-trace')]/summary">
             <xsl:result-document href="?." method="ixsl:replace-content">
@@ -1614,7 +1616,7 @@ exclude-result-prefixes="#all"
                     </xsl:otherwise>
                 </xsl:choose>
                 <span class="op">
-                    <xsl:value-of select="@operation"/>
+                    <xsl:value-of select="ldh:operation-label(resolve-QName(@operation, .))"/>
                 </span>
                 <span class="mono muted">
                     <xsl:if test="@elapsed">

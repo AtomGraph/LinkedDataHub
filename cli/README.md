@@ -93,6 +93,29 @@ The published jar holds the classes alone, with their dependencies declared in i
 runnable jar the launcher and the release archive take, is built beside it and is not published. The CLI
 logs nothing (`slf4j-nop`), and leaves that choice to a program that depends on it: there it is optional.
 
+`ClientFactory.createClient(certFile, certPassword, proxy)` builds the client the commands use: it
+authenticates with the certificate, does not verify the server, does not follow redirects and has no
+timeouts. `ClientFactory.builder()` starts from the same defaults and changes what a program needs changed:
+
+```java
+Client client = ClientFactory.builder().
+    certificate(certFile, certPassword). // left out: an anonymous client, which presents no certificate
+    proxy(proxy).
+    verifyServer(true).                  // the JDK's trust store and the host name check
+    followRedirects(true).               // for reads; a redirected write did not happen where it was sent
+    connectTimeout(Duration.ofSeconds(10)).
+    readTimeout(Duration.ofSeconds(60)).
+    build();
+LDHClient ldh = new LDHClient(client, new MediaTypes());
+```
+
+With `verifyServer(true)` the server's certificate has to chain to an authority the JDK trusts (its default
+trust store, or the one named by `javax.net.ssl.trustStore`) and has to be issued for the host name of the
+request. A program that talks to anything but a development instance should set it.
+
+`Credentials.load(certFile, password)` gives the keystore alone. A PKCS12 keystore is never opened with a
+`null` password: one protected with an empty password takes `""`.
+
 ## Authentication
 
 Commands authenticate with the agent's WebID client certificate, in either format it comes in:
@@ -115,13 +138,18 @@ The format is read from the file's content, not from its extension, so a keystor
 PEM named `.p12` both load. `-p/--cert-password` is required for a keystore and for an encrypted PEM
 key, and is left out for an unencrypted one (`openssl ... -noenc`).
 
+A PEM file can carry the certificate's chain: the agent's own certificate first, then its issuer's, and so
+on. The whole chain is presented to the server. Certificates that do not follow from one another in that
+order are refused.
+
 Three PEM shapes are refused, each naming what is wrong: a certificate with no private key (client
 authentication needs both), a PKCS#1 or SEC1 key (`BEGIN RSA PRIVATE KEY`, `BEGIN EC PRIVATE KEY`),
 which the JDK cannot read and which the error offers to convert with
 `openssl pkcs8 -topk8`, and a file that is neither format.
 
 Server certificates are not validated (equivalent of `curl -k`), matching the shell scripts'
-behavior against self-signed development instances.
+behavior against self-signed development instances. A program that uses the CLI [as a library](#as-a-library)
+can build a client that validates them.
 
 ### Environment variable defaults
 

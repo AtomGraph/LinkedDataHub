@@ -164,6 +164,25 @@ exclude-result-prefixes="#all">
                     <xsl:with-param name="type" select="'hidden'"/>
                 </xsl:call-template>
             </xsl:for-each>
+            <!-- the documents below a container are reached by acl:default alone. It grants more than the container's
+                 own document, so it is the one value the owner can leave out: unticked, the pu has no ou and adds nothing -->
+            <xsl:for-each select="lacl:requestDefault/@rdf:resource">
+                <xsl:call-template name="xhtml:Input">
+                    <xsl:with-param name="name" select="'pu'"/>
+                    <xsl:with-param name="value" select="'&acl;default'"/>
+                    <xsl:with-param name="type" select="'hidden'"/>
+                </xsl:call-template>
+                <label class="ldh-check">
+                    <input type="checkbox" name="ou" value="{.}" checked="checked"/>
+                    <xsl:value-of>
+                        <xsl:apply-templates select="key('resources', 'including-documents-below', ldh:translations())" mode="ac:label"/>
+                    </xsl:value-of>
+                    <xsl:text> </xsl:text>
+                    <a href="{.}">
+                        <xsl:value-of select="."/>
+                    </a>
+                </label>
+            </xsl:for-each>
             <xsl:for-each select="lacl:requestMode/@rdf:resource">
                 <xsl:call-template name="xhtml:Input">
                     <xsl:with-param name="name" select="'pu'"/>

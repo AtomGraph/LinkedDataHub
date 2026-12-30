@@ -165,7 +165,7 @@ _:warning: Do not use blank nodes to identify applications or services. We recom
 
   ### Graph versioning
 
-  Since version 5.9.0, LinkedDataHub can mirror every document of a dataspace into a GitHub repository. Each document (named graph) becomes an N-Triples file, and every write (`POST`/`PUT`/`PATCH`/`DELETE`) becomes a commit authored with the agent's WebID — giving you a full history, audit trail, and undo capability using plain git tooling. Commits happen asynchronously in the background and are best-effort: if GitHub is unavailable or the token is invalid, writes succeed as usual and the failures are only logged.
+  Since version 5.9.0, LinkedDataHub can mirror every document of a dataspace into a GitHub repository, or (see below) into a git repository on its own file system. Each document (named graph) becomes an N-Triples file, and every write (`POST`/`PUT`/`PATCH`/`DELETE`) becomes a commit authored with the agent's WebID — giving you a full history, audit trail, and undo capability using plain git tooling. Commits happen asynchronously in the background and are best-effort: if GitHub is unavailable or the token is invalid, writes succeed as usual and the failures are only logged.
 
   Historical versions can be retrieved with the `version` query parameter using a commit SHA:
   ```shell
@@ -205,6 +205,20 @@ _:warning: Do not use blank nodes to identify applications or services. We recom
   6. Restart with `make up`. The startup log will confirm: `Graph versioning enabled for application <...>`.
 
   Multiple dataspaces can be versioned into different repositories with different tokens. The token never appears in the environment or the process table — it is merged into the internal context dataset from the Docker secret, the same mechanism used for SPARQL service credentials.
+
+  #### Versioning into a local git repository
+
+  A dataspace can be versioned into a bare git repository on the platform's own file system instead of GitHub: give the repository a `file:` location. It needs no token and no `credentials` secret, and makes no network request; the repository is created when versioning first uses it. Commits, version ids (commit SHAs), the TimeMap and the TimeGate are the same as with GitHub, and the repository can be cloned, pushed and read with plain git:
+  ```turtle
+  <urn:linkeddatahub:versioning/end-user>
+  {
+      <urn:linkeddatahub:versioning/end-user> a doap:GitRepository ;
+          doap:location <file:///var/linkeddatahub/versions/graphs.git> ;
+          github:branch "main" ;
+          github:pathPrefix "graphs" .
+  }
+  ```
+  The folder is inside the `linkeddatahub` container, so mount a volume or a host folder there (writable by the container's `ldh` user) to keep the history when the container is recreated. Several dataspaces may share one repository and branch under different path prefixes; their commits are made one at a time. The repository is the platform's alone while it runs: push it elsewhere for a copy, rather than committing into it.
 
   ### Secrets
 

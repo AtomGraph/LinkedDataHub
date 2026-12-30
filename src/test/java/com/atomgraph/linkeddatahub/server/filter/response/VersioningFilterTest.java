@@ -101,7 +101,18 @@ public class VersioningFilterTest
     {
         filter.filter(request, response);
 
-        verify(versioningService).commitAsync(serviceContext, APP_URI, BASE_URI, DOC_URI, "https://localhost:4443/agents/one/#this", "PUT");
+        // answered 201: the write created the document, which the commit is told
+        verify(versioningService).commitAsync(serviceContext, APP_URI, BASE_URI, DOC_URI, "https://localhost:4443/agents/one/#this", "PUT", true);
+    }
+
+    @Test
+    public void testWriteOfAnExistingDocumentIsNotSaidToCreateIt() throws IOException
+    {
+        when(response.getStatusInfo()).thenReturn(Response.Status.OK);
+
+        filter.filter(request, response);
+
+        verify(versioningService).commitAsync(serviceContext, APP_URI, BASE_URI, DOC_URI, "https://localhost:4443/agents/one/#this", "PUT", false);
     }
 
     @Test
@@ -176,7 +187,7 @@ public class VersioningFilterTest
 
     private void verifyNoCommit()
     {
-        verify(versioningService, never()).commitAsync(any(), anyString(), any(), any(), anyString(), anyString());
+        verify(versioningService, never()).commitAsync(any(), anyString(), any(), any(), anyString(), anyString(), org.mockito.ArgumentMatchers.anyBoolean());
     }
 
 }

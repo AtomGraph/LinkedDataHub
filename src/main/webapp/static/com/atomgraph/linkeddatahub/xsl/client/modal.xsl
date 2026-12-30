@@ -370,7 +370,9 @@ LIMIT   10
     
     <xsl:template match="rdf:RDF" mode="ldh:RequestAccessForm">
         <xsl:param name="id" select="'request-access'" as="xs:string?"/>
-        <xsl:param name="button-class" select="'ac-btn in-primary ap-solid sz-md btn-access-form'" as="xs:string?"/>
+        <!-- not btn-access-form: that is the class of the button that opens this dialog, and its click handler would fetch
+             the access again and draw the dialog anew once the request had closed it -->
+        <xsl:param name="button-class" select="'ac-btn in-primary ap-solid sz-md'" as="xs:string?"/>
         <xsl:param name="accept-charset" select="'UTF-8'" as="xs:string?"/>
         <xsl:param name="this" as="xs:anyURI"/>
         <xsl:param name="action" select="ldh:href(resolve-uri('access/request', lds:origin($this)))" as="xs:anyURI"/>
@@ -445,6 +447,11 @@ LIMIT   10
         <xsl:param name="agent" as="xs:anyURI"/>
         <!-- TO-DO: support agent-group? -->
         <xsl:param name="this" as="xs:anyURI"/>
+        <!-- the current document's types, when the page has read them. A refused document's are unknown: its 403 says
+             nothing of it, which is what keeps a missing document from being told apart from a refused one -->
+        <xsl:param name="this-types" as="xs:anyURI*"/>
+        <!-- the documents below can be asked for unless the page knows this is no container -->
+        <xsl:param name="holds-documents" select="empty($this-types) or $this-types = ('&dh;Container', '&def;Root')" as="xs:boolean"/>
         <xsl:param name="access-modes" select="(xs:anyURI('&acl;Read'), xs:anyURI('&acl;Append'), xs:anyURI('&acl;Write'))" as="xs:anyURI*"/>
         <xsl:param name="base" select="lds:origin($this)" as="xs:anyURI"/>
         
@@ -492,6 +499,29 @@ LIMIT   10
                         <xsl:with-param name="access-to" select="$this"/>
                         <xsl:with-param name="granted-access-modes" select="distinct-values($this-auths/acl:mode/@rdf:resource)"/>
                     </xsl:apply-templates>
+
+                    <!-- a container's own document is all acl:accessTo grants: the documents below it are reached by acl:default,
+                         so they are a row of their own, asking for both. Its modes are granted where an authorization covering
+                         this document does so with acl:default, which covers the documents below as well; an owner's does not,
+                         since owning a container is not owning what others put in it -->
+                    <xsl:if test="$holds-documents">
+                        <xsl:variable name="this-default-auth" as="element()">
+                            <rdf:Description>
+                                <rdf:type rdf:resource="&acl;Authorization"/>
+                                <acl:agent rdf:resource="{$agent}"/>
+                                <acl:accessTo rdf:resource="{$this}"/>
+                                <acl:default rdf:resource="{$this}"/>
+                            </rdf:Description>
+                        </xsl:variable>
+                        <xsl:variable name="default-auths" select="$this-auths[acl:default/@rdf:resource][not(acl:agentClass/@rdf:resource = '&lacl;OwnerAgent')]" as="element()*"/>
+                        <xsl:apply-templates select="$this-default-auth" mode="ldh:AccessToRow">
+                            <xsl:with-param name="agent" select="$agent"/>
+                            <xsl:with-param name="access-modes" select="$access-modes"/>
+                            <xsl:with-param name="access-to" select="$this"/>
+                            <xsl:with-param name="default" select="$this"/>
+                            <xsl:with-param name="granted-access-modes" select="distinct-values($default-auths/acl:mode/@rdf:resource)"/>
+                        </xsl:apply-templates>
+                    </xsl:if>
 
                     <xsl:for-each-group select="rdf:Description[acl:accessTo/@rdf:resource]" group-by="acl:accessTo/@rdf:resource[starts-with(., $base)][. != $this]">
                         <xsl:variable name="granted-access-modes" select="distinct-values(current-group()/acl:mode/@rdf:resource)" as="xs:anyURI*"/>
@@ -568,6 +598,8 @@ LIMIT   10
     <xsl:template match="rdf:Description" mode="ldh:AccessToRow">
         <xsl:param name="agent" as="xs:anyURI"/>
         <xsl:param name="access-to" as="xs:anyURI"/>
+        <!-- the container whose descendants the row asks for as well, with acl:default -->
+        <xsl:param name="default" as="xs:anyURI?"/>
         <xsl:param name="access-modes" as="xs:anyURI*"/>
         <xsl:param name="granted-access-modes" as="xs:anyURI*"/>
 
@@ -576,14 +608,24 @@ LIMIT   10
                 <a href="{$access-to}" target="_blank">
                     <xsl:value-of select="$access-to"/>
                 </a>
+                <xsl:if test="exists($default)">
+                    <xsl:text> </xsl:text>
+                    <xsl:value-of>
+                        <xsl:apply-templates select="key('resources', 'and-documents-below', ldh:translations())" mode="ac:label"/>
+                    </xsl:value-of>
+                </xsl:if>
                 
-                <input type="hidden" name="sb" value="access-to-class-{generate-id()}"/>
+                <input type="hidden" name="sb" value="access-to-{if (exists($default)) then 'default-' else 'class-'}{generate-id()}"/>
                 <input type="hidden" name="pu" value="&rdf;type"/>
                 <input type="hidden" name="ou" value="&acl;Authorization"/>
                 <input type="hidden" name="pu" value="&acl;agent"/> <!-- TO-DO: support acl:agentGroup -->
                 <input type="hidden" name="ou" value="{$agent}"/>
                 <input type="hidden" name="pu" value="&acl;accessTo"/>
                 <input type="hidden" name="ou" value="{$access-to}"/>
+                <xsl:if test="exists($default)">
+                    <input type="hidden" name="pu" value="&acl;default"/>
+                    <input type="hidden" name="ou" value="{$default}"/>
+                </xsl:if>
                 <input type="hidden" name="pu" value="&acl;mode"/>
             </td>
             
@@ -1302,13 +1344,16 @@ LIMIT   10
     <xsl:template match="button[contains-token(@class, 'btn-access-form')]" mode="ixsl:onclick">
         <!-- TO-DO: fix for admin apps -->
         <xsl:param name="this" select="ac:absolute-path(ldh:base-uri(.))" as="xs:anyURI"/>
+        <!-- the current document's types, carried by a button drawn on a page that has read the document; none on a 403 -->
+        <xsl:param name="this-types" select="input[@name = 'type']/@value ! xs:anyURI(.)" as="xs:anyURI*"/>
         <xsl:variable name="request-uri" select="ldh:href(ac:build-uri(resolve-uri('access', lds:origin($this)), map{ 'this': $this }))" as="xs:anyURI"/>
         <xsl:variable name="request" select="map{ 'method': 'GET', 'href': $request-uri, 'headers': map{ 'Accept': 'application/rdf+xml' } }" as="map(*)"/>
         <xsl:variable name="context" as="map(*)" select="
           map{
             'request': $request,
             'agent': $acl:agent,
-            'this': $this
+            'this': $this,
+            'this-types': $this-types
           }"/>
 
         <ixsl:promise select="
@@ -1919,6 +1964,7 @@ LIMIT   10
         <xsl:variable name="media-type" select="$response?media-type" as="xs:string?"/>
         <xsl:variable name="agent" select="$context('agent')" as="xs:anyURI"/>
         <xsl:variable name="this" select="$context('this')" as="xs:anyURI"/>
+        <xsl:variable name="this-types" select="$context('this-types')" as="xs:anyURI*"/>
 
         <xsl:message>ldh:access-response</xsl:message>
 
@@ -1942,6 +1988,7 @@ LIMIT   10
                         <xsl:apply-templates select="$body/rdf:RDF" mode="ldh:RequestAccessMatrix">
                             <xsl:with-param name="agent" select="$agent"/>
                             <xsl:with-param name="this" select="$this"/>
+                            <xsl:with-param name="this-types" select="$this-types"/>
                         </xsl:apply-templates>
                     </xsl:result-document>
                 </xsl:for-each>

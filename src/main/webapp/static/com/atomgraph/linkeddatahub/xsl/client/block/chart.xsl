@@ -508,7 +508,7 @@ exclude-result-prefixes="#all"
         <xsl:variable name="block-uri" select="if ($block/@about) then $block/@about else (if ($block-id) then xs:anyURI(ac:absolute-path(ldh:base-uri(.)) || '#' || $block-id) else ac:absolute-path(ldh:base-uri(.)))" as="xs:anyURI"/>
         <xsl:variable name="cache" select="ixsl:get(ixsl:get(ixsl:window(), 'LinkedDataHub.contents'), '`' || $block-uri || '`')"/>
 
-        <xsl:if test="contains-token(@class, 'chart-type')">
+        <xsl:if test="contains-token(@class, 'chart-type') and ixsl:contains($cache, 'chart-page')">
             <ixsl:remove-property name="chart-page" object="$cache"/>
         </xsl:if>
 
@@ -803,7 +803,9 @@ exclude-result-prefixes="#all"
                         <xsl:for-each select="$context('pager-container-id')">
                             <ixsl:set-property name="pager-container-id" select="." object="$context('cache')"/>
                         </xsl:for-each>
-                        <ixsl:remove-property name="chart-page" object="$context('cache')"/>
+                        <xsl:if test="ixsl:contains($context('cache'), 'chart-page')">
+                            <ixsl:remove-property name="chart-page" object="$context('cache')"/>
+                        </xsl:if>
 
                         <!-- Mark query response as complete -->
                         <xsl:sequence select="ldh:update-progress-counter($context('cache'), $context, 'complete', ())"/>

@@ -21,6 +21,8 @@ import java.nio.file.Path;
 import java.security.KeyStore;
 import java.security.PrivateKey;
 import java.security.cert.Certificate;
+import java.security.cert.X509Certificate;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Enumeration;
 import org.junit.jupiter.api.BeforeAll;
@@ -35,7 +37,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Tests for {@link Credentials}, covering both accepted formats and the PEM shapes that are not.
  * <code>test-cert.pem</code> is the same credential as <code>test-keystore.p12</code> exported by
  * openssl, so it carries the PBES2 encryption the platform's own PEMs do; the remaining shapes need
- * no encryption and are derived from the keystore in-test.
+ * no encryption and are derived from the keystore in-test. <code>test-chain.pem</code> is a certificate
+ * followed by its encrypted key and by the certificate of the test authority that issued it.
  */
 public class CredentialsTest
 {
@@ -65,6 +68,11 @@ public class CredentialsTest
     static Path certPEMPath() throws Exception
     {
         return Path.of(CredentialsTest.class.getResource("/test-cert.pem").toURI());
+    }
+
+    static Path chainPEMPath() throws Exception
+    {
+        return Path.of(CredentialsTest.class.getResource("/test-chain.pem").toURI());
     }
 
     // fixtures
@@ -148,7 +156,48 @@ public class CredentialsTest
         assertFalse(Credentials.requiresPassword(Path.of("/nonexistent.p12")));
     }
 
+    // certificate chain
+
+    @Test
+    public void keepsEveryCertificateOfAPEMFile() throws Exception
+    {
+        KeyStore keyStore = Credentials.load(chainPEMPath(), PASSWORD);
+        String alias = keyStore.aliases().nextElement();
+        X509Certificate[] chain = Arrays.copyOf(keyStore.getCertificateChain(alias), 2, X509Certificate[].class);
+
+        assertEquals(2, keyStore.getCertificateChain(alias).length);
+        assertTrue(chain[0].getSubjectX500Principal().getName().contains("CN=Test Chain Agent"), "the first certificate is not the agent's own");
+        assertTrue(chain[1].getSubjectX500Principal().getName().contains("CN=Test CA"), "the second certificate is not its issuer's");
+        assertEquals(chain[1].getSubjectX500Principal(), chain[0].getIssuerX500Principal());
+    }
+
+    @Test
+    public void rejectsCertificatesThatAreNotAChain() throws Exception
+    {
+        // the same certificate twice: the second is not the issuer of the first
+        Path twice = write("twice.pem", pem("CERTIFICATE", chainLeaf().getEncoded()) + pem("CERTIFICATE", chainLeaf().getEncoded()) + pem("PRIVATE KEY", key.getEncoded()));
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () -> Credentials.load(twice, null));
+
+        assertTrue(ex.getMessage().contains("chain"), ex.getMessage());
+    }
+
+    private static Certificate chainLeaf() throws Exception
+    {
+        KeyStore keyStore = Credentials.load(chainPEMPath(), PASSWORD);
+
+        return keyStore.getCertificate(keyStore.aliases().nextElement());
+    }
+
     // rejected shapes
+
+    @Test
+    public void rejectsAnEncryptedPEMKeyWithoutAPassword() throws Exception
+    {
+        Path pem = certPEMPath();
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () -> Credentials.load(pem, null));
+
+        assertTrue(ex.getMessage().contains("without a password"), ex.getMessage());
+    }
 
     @Test
     public void rejectsCertificateWithoutKey() throws Exception

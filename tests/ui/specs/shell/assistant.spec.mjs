@@ -23,6 +23,7 @@ import { adminBase, endUserBase } from '../../lib/stack.mjs';
 import { CONTENT_MODE, inMode } from '../../lib/mode.mjs';
 
 const WA = 'https://w3id.org/atomgraph/web-algebra';
+const WALDH = 'https://w3id.org/atomgraph/web-algebra/linkeddatahub';
 const XHTML = 'http://www.w3.org/1999/xhtml';
 const SEEDED_QUESTION = 'Which titles are in the seeded chat?';
 const SEEDED_ANSWER = 'Two titles: Seeded alpha and Seeded beta.';
@@ -62,7 +63,7 @@ async function seedChat(doc, name = 'seeded') {
     const turn = `${doc}#${name}-turn-1`;
     await ldh(['add', 'object-block', '--title', `${name} block`, '--uri', `#${name}-block`, '--value', chat, doc]);
     const plan = `<wa:plan xmlns:wa="${WA}"><wa:summary>Lists the titles</wa:summary><SELECT xmlns="${WA}"><endpoint>${endUserBase}sparql</endpoint><query>SELECT ?title WHERE { GRAPH ?g { ?s &lt;http://purl.org/dc/terms/title&gt; ?title } } LIMIT 2</query></SELECT></wa:plan>`;
-    const execution = `<wa:execution xmlns:wa="${WA}"><wa:status>complete</wa:status><wa:steps><wa:step operation="SELECT" depth="0" outcome="complete" elapsed="120"/></wa:steps><wa:result><sparql xmlns="http://www.w3.org/2005/sparql-results#"><head><variable name="title"/></head><results><result><binding name="title"><literal>Seeded alpha</literal></binding></result><result><binding name="title"><literal>Seeded beta</literal></binding></result></results></sparql></wa:result></wa:execution>`;
+    const execution = `<wa:execution xmlns:wa="${WA}"><wa:status>complete</wa:status><wa:steps><wa:step operation="wa:SELECT" depth="0" outcome="complete" elapsed="120"/></wa:steps><wa:result><sparql xmlns="http://www.w3.org/2005/sparql-results#"><head><variable name="title"/></head><results><result><binding name="title"><literal>Seeded alpha</literal></binding></result><result><binding name="title"><literal>Seeded beta</literal></binding></result></results></sparql></wa:result></wa:execution>`;
     const turtle = `@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
 @prefix ldh: <https://w3id.org/atomgraph/linkeddatahub#> .
 @prefix dct: <http://purl.org/dc/terms/> .
@@ -210,9 +211,9 @@ test('a step shows the value it resolved to, and the operation around it shows t
     const turn = `${scratch.container}#resolved-turn-1`;
     const generated = 'SELECT ?title WHERE { GRAPH ?g { ?s <http://purl.org/dc/terms/title> ?title } }';
     await ldh(['add', 'object-block', '--title', 'resolved block', '--uri', '#resolved-block', '--value', chat, scratch.container]);
-    const plan = `<wa:plan xmlns:wa="${WA}"><wa:summary>Lists the titles</wa:summary><SELECT xmlns="${WA}"><endpoint>${endUserBase}sparql</endpoint><query><SPARQLString><endpoint>${endUserBase}sparql</endpoint><question>Which titles are there?</question></SPARQLString></query></SELECT></wa:plan>`;
+    const plan = `<wa:plan xmlns:wa="${WA}"><wa:summary>Lists the titles</wa:summary><SELECT xmlns="${WA}"><endpoint>${endUserBase}sparql</endpoint><query><sparql-string><endpoint>${endUserBase}sparql</endpoint><question>Which titles are there?</question></sparql-string></query></SELECT></wa:plan>`;
     const escaped = generated.replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    const execution = `<wa:execution xmlns:wa="${WA}"><wa:status>complete</wa:status><wa:steps><wa:step operation="SELECT" depth="0" outcome="complete" elapsed="900"/><wa:step operation="SPARQLString" depth="1" outcome="complete" elapsed="800"><wa:value>${escaped}</wa:value></wa:step></wa:steps></wa:execution>`;
+    const execution = `<wa:execution xmlns:wa="${WA}"><wa:status>complete</wa:status><wa:steps><wa:step operation="wa:SELECT" depth="0" outcome="complete" elapsed="900"/><wa:step operation="wa:sparql-string" depth="1" outcome="complete" elapsed="800"><wa:value>${escaped}</wa:value></wa:step></wa:steps></wa:execution>`;
     await ldh(['post', '--content-type', 'text/turtle', scratch.container], { stdin: `@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
 @prefix ldh: <https://w3id.org/atomgraph/linkeddatahub#> .
 <${chat}> a ldh:Chat ; rdf:_1 <${turn}> .
@@ -226,13 +227,13 @@ test('a step shows the value it resolved to, and the operation around it shows t
     await card.locator('details.ldh-chat-trace > summary').click();
     const [select, sparqlString] = [card.locator('.ldh-chat-step').nth(0), card.locator('.ldh-chat-step').nth(1)];
     await expect(select.locator('.op')).toHaveText('SELECT');
-    await expect(sparqlString.locator('.op')).toHaveText('SPARQLString');
+    await expect(sparqlString.locator('.op')).toHaveText('sparql-string');
 
     // the SELECT as it ran: the query it executed where the call was
     await select.locator('> summary').click();
     // (as XML, so the query's angle brackets are escaped), declaring no namespace the plan did not use
     await expect(select.locator('> .ac-codefield pre')).toContainText(escaped);
-    await expect(select.locator('> .ac-codefield pre')).not.toContainText('SPARQLString');
+    await expect(select.locator('> .ac-codefield pre')).not.toContainText('sparql-string');
     await expect(select.locator('> .ac-codefield pre')).not.toContainText('xmlns:j.');
 
     // the SPARQLString as written, and what it resolved to
@@ -246,11 +247,11 @@ test('a plan that shows a grid draws its graph as cards with their images, also 
     await requireAssistant();
     // the plan service answered by the spec: a CONSTRUCT shown as a grid, and its graph of two depicted resources
     const AC = 'https://w3id.org/atomgraph/client#';
-    const plan = `<wa:plan xmlns:wa="${WA}"><wa:summary>Shows two presidents with their portraits.</wa:summary><wa:present xmlns:ac="${AC}" ac:mode="${AC}GridMode"/><wa:operations><wa:operation name="CONSTRUCT"/></wa:operations><CONSTRUCT xmlns="${WA}"><endpoint>https://query.wikidata.org/sparql</endpoint><query>CONSTRUCT { ?p &lt;http://xmlns.com/foaf/0.1/depiction&gt; ?image } WHERE { ?p &lt;http://www.wikidata.org/prop/direct/P18&gt; ?image } LIMIT 2</query></CONSTRUCT></wa:plan>`;
+    const plan = `<wa:plan xmlns:wa="${WA}"><wa:summary>Shows two presidents with their portraits.</wa:summary><wa:present xmlns:ac="${AC}" ac:mode="${AC}GridMode"/><wa:operations><wa:operation name="wa:CONSTRUCT"/></wa:operations><CONSTRUCT xmlns="${WA}"><endpoint>https://query.wikidata.org/sparql</endpoint><query>CONSTRUCT { ?p &lt;http://xmlns.com/foaf/0.1/depiction&gt; ?image } WHERE { ?p &lt;http://www.wikidata.org/prop/direct/P18&gt; ?image } LIMIT 2</query></CONSTRUCT></wa:plan>`;
     const people = [['Q76', 'Barack Obama'], ['Q207', 'George W. Bush']];
     const graph = `<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#" xmlns:foaf="http://xmlns.com/foaf/0.1/">${people.map(([q, name]) =>
         `<rdf:Description rdf:about="http://www.wikidata.org/entity/${q}"><rdfs:label>${name}</rdfs:label><foaf:depiction rdf:resource="https://images.example/${q}.svg"/></rdf:Description>`).join('')}</rdf:RDF>`;
-    const execution = `<wa:execution xmlns:wa="${WA}"><wa:id>grid</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="CONSTRUCT" depth="0" outcome="complete" elapsed="300"/></wa:steps><wa:result>${graph}</wa:result></wa:execution>`;
+    const execution = `<wa:execution xmlns:wa="${WA}"><wa:id>grid</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="wa:CONSTRUCT" depth="0" outcome="complete" elapsed="300"/></wa:steps><wa:result>${graph}</wa:result></wa:execution>`;
     await page.route(/\/webalgebra\/plans$/, route => route.fulfill({ status: 200, contentType: 'application/xml', body: plan }));
     await page.route(/\/webalgebra$/, route => route.fulfill({ status: 202, contentType: 'application/xml', body: `<wa:execution xmlns:wa="${WA}"><wa:id>grid</wa:id></wa:execution>` }));
     await page.route(/\/webalgebra\/grid\/result$/, route => route.fulfill({ status: 200, contentType: 'application/xml', body: execution }));
@@ -291,11 +292,11 @@ test(`a graph the envelope names is fetched from the result by Accept and drawn 
     await requireAssistant();
     allowNoise.push({ pattern: /^HTTP 406: .*\/webalgebra\/named\/result$/, reason: 'a server that names a graph it does not give as RDF/XML answers 406' });
     const AC = 'https://w3id.org/atomgraph/client#';
-    const plan = `<wa:plan xmlns:wa="${WA}"><wa:summary>Shows two presidents with their portraits.</wa:summary><wa:present xmlns:ac="${AC}" ac:mode="${AC}GridMode"/><wa:operations><wa:operation name="CONSTRUCT"/></wa:operations><CONSTRUCT xmlns="${WA}"><endpoint>https://query.wikidata.org/sparql</endpoint><query>CONSTRUCT { ?p &lt;http://xmlns.com/foaf/0.1/depiction&gt; ?image } WHERE { ?p &lt;http://www.wikidata.org/prop/direct/P18&gt; ?image } LIMIT 2</query></CONSTRUCT></wa:plan>`;
+    const plan = `<wa:plan xmlns:wa="${WA}"><wa:summary>Shows two presidents with their portraits.</wa:summary><wa:present xmlns:ac="${AC}" ac:mode="${AC}GridMode"/><wa:operations><wa:operation name="wa:CONSTRUCT"/></wa:operations><CONSTRUCT xmlns="${WA}"><endpoint>https://query.wikidata.org/sparql</endpoint><query>CONSTRUCT { ?p &lt;http://xmlns.com/foaf/0.1/depiction&gt; ?image } WHERE { ?p &lt;http://www.wikidata.org/prop/direct/P18&gt; ?image } LIMIT 2</query></CONSTRUCT></wa:plan>`;
     const people = [['Q76', 'Barack Obama'], ['Q207', 'George W. Bush']];
     const graph = `<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#" xmlns:foaf="http://xmlns.com/foaf/0.1/">${people.map(([q, name]) =>
         `<rdf:Description rdf:about="http://www.wikidata.org/entity/${q}"><rdfs:label>${name}</rdfs:label><foaf:depiction rdf:resource="https://images.example/${q}.svg"/></rdf:Description>`).join('')}</rdf:RDF>`;
-    const execution = `<wa:execution xmlns:wa="${WA}"><wa:id>named</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="CONSTRUCT" depth="0" outcome="complete" elapsed="300"/></wa:steps><wa:result><wa:graph triples="${people.length * 2}" media-type="application/rdf+xml"/></wa:result></wa:execution>`;
+    const execution = `<wa:execution xmlns:wa="${WA}"><wa:id>named</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="wa:CONSTRUCT" depth="0" outcome="complete" elapsed="300"/></wa:steps><wa:result><wa:graph triples="${people.length * 2}" media-type="application/rdf+xml"/></wa:result></wa:execution>`;
     const accepted = [];
     await page.route(/\/webalgebra\/plans$/, route => route.fulfill({ status: 200, contentType: 'application/xml', body: plan }));
     await page.route(/\/webalgebra$/, route => route.fulfill({ status: 202, contentType: 'application/xml', body: `<wa:execution xmlns:wa="${WA}"><wa:id>named</wa:id></wa:execution>` }));
@@ -334,8 +335,8 @@ test(`a graph the envelope names is fetched from the result by Accept and drawn 
 test('a plan the service kept from an earlier question says it was approved, and when', { tag: '@owner' }, async ({ page }) => {
     const chatUri = await seedChat(scratch.container, 'kept');
     // the plan service answers with a plan a person approved earlier: the operation, then its wa:kept mark
-    const plan = `<wa:plan xmlns:wa="${WA}"><wa:summary>Lists the titles</wa:summary><wa:operations><wa:operation name="SELECT"/></wa:operations><SELECT xmlns="${WA}"><endpoint>${endUserBase}sparql</endpoint><query>SELECT ?title WHERE { GRAPH ?g { ?s &lt;http://purl.org/dc/terms/title&gt; ?title } } LIMIT 2</query></SELECT><wa:kept turn="${scratch.container}#earlier-turn" accepted="2026-12-17T10:00:00Z"/></wa:plan>`;
-    const execution = `<wa:execution xmlns:wa="${WA}"><wa:id>kept</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="SELECT" depth="0" outcome="complete" elapsed="50"/></wa:steps><wa:result><sparql xmlns="http://www.w3.org/2005/sparql-results#"><head><variable name="title"/></head><results/></sparql></wa:result></wa:execution>`;
+    const plan = `<wa:plan xmlns:wa="${WA}"><wa:summary>Lists the titles</wa:summary><wa:operations><wa:operation name="wa:SELECT"/></wa:operations><SELECT xmlns="${WA}"><endpoint>${endUserBase}sparql</endpoint><query>SELECT ?title WHERE { GRAPH ?g { ?s &lt;http://purl.org/dc/terms/title&gt; ?title } } LIMIT 2</query></SELECT><wa:kept turn="${scratch.container}#earlier-turn" accepted="2026-12-17T10:00:00Z"/></wa:plan>`;
+    const execution = `<wa:execution xmlns:wa="${WA}"><wa:id>kept</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="wa:SELECT" depth="0" outcome="complete" elapsed="50"/></wa:steps><wa:result><sparql xmlns="http://www.w3.org/2005/sparql-results#"><head><variable name="title"/></head><results/></sparql></wa:result></wa:execution>`;
     await page.route(/\/webalgebra\/plans$/, route => route.fulfill({ status: 200, contentType: 'application/xml', body: plan }));
     await page.route(/\/webalgebra$/, route => route.fulfill({ status: 202, contentType: 'application/xml', body: `<wa:execution xmlns:wa="${WA}"><wa:id>kept</wa:id></wa:execution>` }));
     await page.route(/\/webalgebra\/kept\/result$/, route => route.fulfill({ status: 200, contentType: 'application/xml', body: execution }));
@@ -357,13 +358,13 @@ test('a plan that shows a timeline draws each row as a span, the one still under
     const AC = 'https://w3id.org/atomgraph/client#';
     const LDH = 'https://w3id.org/atomgraph/linkeddatahub#';
     const XSD = 'http://www.w3.org/2001/XMLSchema#';
-    const plan = `<wa:plan xmlns:wa="${WA}"><wa:summary>Shows the latest presidents' terms.</wa:summary><wa:present xmlns:ac="${AC}" xmlns:ldh="${LDH}" ac:mode="${AC}ChartMode" ldh:chartType="${AC}Timeline" ldh:categoryVarName="name" ldh:seriesVarName="start until"/><wa:operations><wa:operation name="SELECT"/></wa:operations><SELECT xmlns="${WA}"><endpoint>https://query.wikidata.org/sparql</endpoint><query>SELECT ?name ?start (COALESCE(?end, NOW()) AS ?until) WHERE { ?p &lt;http://example.org/name&gt; ?name ; &lt;http://example.org/start&gt; ?start . OPTIONAL { ?p &lt;http://example.org/end&gt; ?end } } ORDER BY ?start</query></SELECT></wa:plan>`;
+    const plan = `<wa:plan xmlns:wa="${WA}"><wa:summary>Shows the latest presidents' terms.</wa:summary><wa:present xmlns:ac="${AC}" xmlns:ldh="${LDH}" ac:mode="${AC}ChartMode" ldh:chartType="${AC}Timeline" ldh:categoryVarName="name" ldh:seriesVarName="start until"/><wa:operations><wa:operation name="wa:SELECT"/></wa:operations><SELECT xmlns="${WA}"><endpoint>https://query.wikidata.org/sparql</endpoint><query>SELECT ?name ?start (COALESCE(?end, NOW()) AS ?until) WHERE { ?p &lt;http://example.org/name&gt; ?name ; &lt;http://example.org/start&gt; ?start . OPTIONAL { ?p &lt;http://example.org/end&gt; ?end } } ORDER BY ?start</query></SELECT></wa:plan>`;
     // the last term has no end of its own: COALESCE gave it the time of the query
     const terms = [['Barack Obama', '2009-01-20T00:00:00Z', '2017-01-20T00:00:00Z'], ['Joe Biden', '2021-01-20T00:00:00Z', '2025-01-20T00:00:00Z'], ['Donald Trump', '2025-01-20T00:00:00Z', '2026-10-04T12:00:00.000Z']];
     const literal = value => `<literal datatype="${XSD}dateTime">${value}</literal>`;
     const rows = terms.map(([name, start, until]) => `<result><binding name="name"><literal xml:lang="en">${name}</literal></binding><binding name="start">${literal(start)}</binding><binding name="until">${literal(until)}</binding></result>`).join('');
     const results = `<sparql xmlns="http://www.w3.org/2005/sparql-results#"><head><variable name="name"/><variable name="start"/><variable name="until"/></head><results>${rows}</results></sparql>`;
-    const execution = `<wa:execution xmlns:wa="${WA}"><wa:id>timeline</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="SELECT" depth="0" outcome="complete" elapsed="300"/></wa:steps><wa:result>${results}</wa:result></wa:execution>`;
+    const execution = `<wa:execution xmlns:wa="${WA}"><wa:id>timeline</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="wa:SELECT" depth="0" outcome="complete" elapsed="300"/></wa:steps><wa:result>${results}</wa:result></wa:execution>`;
     await page.route(/\/webalgebra\/plans$/, route => route.fulfill({ status: 200, contentType: 'application/xml', body: plan }));
     await page.route(/\/webalgebra$/, route => route.fulfill({ status: 202, contentType: 'application/xml', body: `<wa:execution xmlns:wa="${WA}"><wa:id>timeline</wa:id></wa:execution>` }));
     await page.route(/\/webalgebra\/timeline\/result$/, route => route.fulfill({ status: 200, contentType: 'application/xml', body: execution }));
@@ -389,9 +390,9 @@ test('an answer is XHTML: its list and links are drawn, anything else is not, an
     // with what a model must not get into the page: a script, an attribute, an element outside the answer's, a
     // javascript: link and an element left empty
     const customers = [['https://example.org/customers/SAVEA/#this', 'Save-a-lot Markets', '17'], ['https://example.org/customers/ERNSH/#this', 'Ernst Handel', '15']];
-    const plan = `<wa:plan xmlns:wa="${WA}"><wa:summary>Finds the customers with the most orders.</wa:summary><wa:operations><wa:operation name="SELECT"/></wa:operations><SELECT xmlns="${WA}"><endpoint>${endUserBase}sparql</endpoint><query>SELECT ?customer ?orders WHERE { ?customer ?p ?orders } LIMIT 2</query></SELECT></wa:plan>`;
+    const plan = `<wa:plan xmlns:wa="${WA}"><wa:summary>Finds the customers with the most orders.</wa:summary><wa:operations><wa:operation name="wa:SELECT"/></wa:operations><SELECT xmlns="${WA}"><endpoint>${endUserBase}sparql</endpoint><query>SELECT ?customer ?orders WHERE { ?customer ?p ?orders } LIMIT 2</query></SELECT></wa:plan>`;
     const rows = customers.map(([uri, , orders]) => `<result><binding name="customer"><uri>${uri}</uri></binding><binding name="orders"><literal>${orders}</literal></binding></result>`).join('');
-    const execution = `<wa:execution xmlns:wa="${WA}"><wa:id>answer</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="SELECT" depth="0" outcome="complete" elapsed="300"/></wa:steps><wa:result><sparql xmlns="http://www.w3.org/2005/sparql-results#"><head><variable name="customer"/><variable name="orders"/></head><results>${rows}</results></sparql></wa:result></wa:execution>`;
+    const execution = `<wa:execution xmlns:wa="${WA}"><wa:id>answer</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="wa:SELECT" depth="0" outcome="complete" elapsed="300"/></wa:steps><wa:result><sparql xmlns="http://www.w3.org/2005/sparql-results#"><head><variable name="customer"/><variable name="orders"/></head><results>${rows}</results></sparql></wa:result></wa:execution>`;
     const items = customers.map(([uri, name, orders]) => `<li><a href="${uri}">${name}</a>: <strong>${orders}</strong> orders</li>`).join('');
     const answer = `<div xmlns="${XHTML}"><p class="lead" onclick="alert(1)">The customers with the most orders:<script>alert(2)</script></p><ol>${items}<li><span>Also</span> <a href="javascript:alert(3)">this</a><em></em></li></ol></div>`;
     await page.route(/\/webalgebra\/plans$/, route => route.fulfill({ status: 200, contentType: 'application/xml', body: plan }));
@@ -460,8 +461,8 @@ test('a value the service did not find in the result is underlined and explained
     await requireAssistant();
     // the plan service answered by the spec: a SELECT that returned one row with 14, and an answer that says 15 - which
     // the service has marked, as it marks a number or a date it looked up in the result and did not find there
-    const plan = `<wa:plan xmlns:wa="${WA}"><wa:summary>Counts the customers.</wa:summary><wa:operations><wa:operation name="SELECT"/></wa:operations><SELECT xmlns="${WA}"><endpoint>${endUserBase}sparql</endpoint><query>SELECT (COUNT(*) AS ?customers) WHERE { ?customer ?p ?o }</query></SELECT></wa:plan>`;
-    const execution = `<wa:execution xmlns:wa="${WA}"><wa:id>marked</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="SELECT" depth="0" outcome="complete" elapsed="300"/></wa:steps><wa:result><sparql xmlns="http://www.w3.org/2005/sparql-results#"><head><variable name="customers"/></head><results><result><binding name="customers"><literal>14</literal></binding></result></results></sparql></wa:result></wa:execution>`;
+    const plan = `<wa:plan xmlns:wa="${WA}"><wa:summary>Counts the customers.</wa:summary><wa:operations><wa:operation name="wa:SELECT"/></wa:operations><SELECT xmlns="${WA}"><endpoint>${endUserBase}sparql</endpoint><query>SELECT (COUNT(*) AS ?customers) WHERE { ?customer ?p ?o }</query></SELECT></wa:plan>`;
+    const execution = `<wa:execution xmlns:wa="${WA}"><wa:id>marked</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="wa:SELECT" depth="0" outcome="complete" elapsed="300"/></wa:steps><wa:result><sparql xmlns="http://www.w3.org/2005/sparql-results#"><head><variable name="customers"/></head><results><result><binding name="customers"><literal>14</literal></binding></result></results></sparql></wa:result></wa:execution>`;
     const answer = `<div xmlns="${XHTML}"><p>There are <mark>15</mark> customers.</p></div>`;
     let asked;
     await page.route(/\/webalgebra\/plans$/, route => route.fulfill({ status: 200, contentType: 'application/xml', body: plan }));
@@ -504,8 +505,8 @@ test('a plan that shows a map or a 3D graph draws its canvas, both on one page, 
     const AC = 'https://w3id.org/atomgraph/client#';
     const construct = `<CONSTRUCT xmlns="${WA}"><endpoint>https://query.wikidata.org/sparql</endpoint><query>CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o } LIMIT 2</query></CONSTRUCT>`;
     const plans = [
-        ['map', `<wa:plan xmlns:wa="${WA}"><wa:summary>Shows two capitals on a map.</wa:summary><wa:present xmlns:ac="${AC}" ac:mode="${AC}MapMode"/><wa:operations><wa:operation name="CONSTRUCT"/></wa:operations>${construct}</wa:plan>`],
-        ['graph', `<wa:plan xmlns:wa="${WA}"><wa:summary>Shows how two capitals connect.</wa:summary><wa:present xmlns:ac="${AC}" ac:mode="${AC}GraphMode"/><wa:operations><wa:operation name="CONSTRUCT"/></wa:operations>${construct}</wa:plan>`],
+        ['map', `<wa:plan xmlns:wa="${WA}"><wa:summary>Shows two capitals on a map.</wa:summary><wa:present xmlns:ac="${AC}" ac:mode="${AC}MapMode"/><wa:operations><wa:operation name="wa:CONSTRUCT"/></wa:operations>${construct}</wa:plan>`],
+        ['graph', `<wa:plan xmlns:wa="${WA}"><wa:summary>Shows how two capitals connect.</wa:summary><wa:present xmlns:ac="${AC}" ac:mode="${AC}GraphMode"/><wa:operations><wa:operation name="wa:CONSTRUCT"/></wa:operations>${construct}</wa:plan>`],
     ];
     const capitals = [['Q1748', 'Copenhagen', 55.6761, 12.5683], ['Q216', 'Vilnius', 54.6872, 25.2797]];
     const rdf = body => `<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#" xmlns:geo="http://www.w3.org/2003/01/geo/wgs84_pos#" xmlns:schema="https://schema.org/">${body}</rdf:RDF>`;
@@ -518,7 +519,7 @@ test('a plan that shows a map or a 3D graph draws its canvas, both on one page, 
     await page.route(/\/webalgebra$/, route => route.fulfill({ status: 202, contentType: 'application/xml', body: `<wa:execution xmlns:wa="${WA}"><wa:id>${plans[executed++][0]}</wa:id></wa:execution>` }));
     await page.route(/\/webalgebra\/(map|graph)\/result$/, route => {
         const id = route.request().url().match(/\/webalgebra\/(map|graph)\/result$/)[1];
-        route.fulfill({ status: 200, contentType: 'application/xml', body: `<wa:execution xmlns:wa="${WA}"><wa:id>${id}</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="CONSTRUCT" depth="0" outcome="complete" elapsed="300"/></wa:steps><wa:result>${graphs[id]}</wa:result></wa:execution>` });
+        route.fulfill({ status: 200, contentType: 'application/xml', body: `<wa:execution xmlns:wa="${WA}"><wa:id>${id}</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="wa:CONSTRUCT" depth="0" outcome="complete" elapsed="300"/></wa:steps><wa:result>${graphs[id]}</wa:result></wa:execution>` });
     });
     await page.route(/\/webalgebra\/answers$/, route => route.fulfill({ status: 200, contentType: 'application/xml', body: `<wa:answer xmlns:wa="${WA}"><div xmlns="${XHTML}"><p>Two capitals.</p></div></wa:answer>` }));
     // the map's tiles, answered blank: what is drawn is the map, not the tile server's availability
@@ -602,7 +603,7 @@ test('two chat blocks on one page are independent, and the first question writes
 // result's digest, how it went, the documents it wrote - and no rows and no answer. Seeded by one POST of the chat, the
 // object block that places it and its turn; `extra` is Turtle about the turn
 const LDH_NS = 'https://w3id.org/atomgraph/linkeddatahub#';
-const SELECT_PLAN = `<wa:plan xmlns:wa="${WA}"><wa:summary>Lists the titles</wa:summary><wa:operations><wa:operation name="SELECT"/></wa:operations><SELECT xmlns="${WA}"><endpoint>${endUserBase}sparql</endpoint><query>SELECT ?title WHERE { GRAPH ?g { ?s &lt;http://purl.org/dc/terms/title&gt; ?title } } LIMIT 2</query></SELECT></wa:plan>`;
+const SELECT_PLAN = `<wa:plan xmlns:wa="${WA}"><wa:summary>Lists the titles</wa:summary><wa:operations><wa:operation name="wa:SELECT"/></wa:operations><SELECT xmlns="${WA}"><endpoint>${endUserBase}sparql</endpoint><query>SELECT ?title WHERE { GRAPH ?g { ?s &lt;http://purl.org/dc/terms/title&gt; ?title } } LIMIT 2</query></SELECT></wa:plan>`;
 const TWO_TITLES = `<sparql xmlns="http://www.w3.org/2005/sparql-results#"><head><variable name="title"/></head><results><result><binding name="title"><literal>Replayed alpha</literal></binding></result><result><binding name="title"><literal>Replayed beta</literal></binding></result></results></sparql>`;
 async function seedFactsTurn(doc, { name = 'facts', plan = SELECT_PLAN, extra = '' } = {}) {
     const chat = `${doc}#${name}-chat`;
@@ -640,7 +641,7 @@ test('a turn the page writes holds the question, the plan and the facts of the r
     // writes the turn itself
     const chatUri = await seedChat(scratch.container);
     const plan = SELECT_PLAN.replace('Lists the titles', 'Lists two titles');
-    const execution = `<wa:execution xmlns:wa="${WA}" rows="2" digest="digest-of-two"><wa:id>facts</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="SELECT" depth="0" outcome="complete" elapsed="100"/></wa:steps><wa:result>${TWO_TITLES}</wa:result></wa:execution>`;
+    const execution = `<wa:execution xmlns:wa="${WA}" rows="2" digest="digest-of-two"><wa:id>facts</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="wa:SELECT" depth="0" outcome="complete" elapsed="100"/></wa:steps><wa:result>${TWO_TITLES}</wa:result></wa:execution>`;
     const turns = [];
     await page.route(/\/webalgebra\/plans$/, route => route.fulfill({ status: 200, contentType: 'application/xml', body: plan }));
     await page.route(/\/webalgebra$/, route => route.fulfill({ status: 202, contentType: 'application/xml', body: `<wa:execution xmlns:wa="${WA}"><wa:id>facts</wa:id></wa:execution>` }));
@@ -734,7 +735,7 @@ test('opening a page with a stored turn runs nothing: it shows the question, the
 
 test('Replay runs the plan as the reader, draws their result, says when it differs from when it was asked, and writes the answer only when asked', { tag: '@owner' }, async ({ page }) => {
     const { chat } = await seedFactsTurn(scratch.container, { extra: 'ldh:resultCount "12"^^xsd:long ; ldh:resultDigest "digest-when-asked" ;' });
-    const execution = `<wa:execution xmlns:wa="${WA}" rows="15" digest="digest-now"><wa:id>replayed</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="SELECT" depth="0" outcome="complete" elapsed="100"/></wa:steps><wa:result>${TWO_TITLES}</wa:result></wa:execution>`;
+    const execution = `<wa:execution xmlns:wa="${WA}" rows="15" digest="digest-now"><wa:id>replayed</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="wa:SELECT" depth="0" outcome="complete" elapsed="100"/></wa:steps><wa:result>${TWO_TITLES}</wa:result></wa:execution>`;
     const replays = [], answers = [];
     await page.route(/\/webalgebra\/replays$/, route => {
         replays.push(route.request().postData());
@@ -770,7 +771,7 @@ test('Replay runs the plan as the reader, draws their result, says when it diffe
 
 test('a replay whose result is the one stored says nothing about it', { tag: '@owner' }, async ({ page }) => {
     const { chat } = await seedFactsTurn(scratch.container, { extra: 'ldh:resultCount "2"^^xsd:long ; ldh:resultDigest "digest-of-two" ;' });
-    const execution = `<wa:execution xmlns:wa="${WA}" rows="2" digest="digest-of-two"><wa:id>same</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="SELECT" depth="0" outcome="complete" elapsed="100"/></wa:steps><wa:result>${TWO_TITLES}</wa:result></wa:execution>`;
+    const execution = `<wa:execution xmlns:wa="${WA}" rows="2" digest="digest-of-two"><wa:id>same</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="wa:SELECT" depth="0" outcome="complete" elapsed="100"/></wa:steps><wa:result>${TWO_TITLES}</wa:result></wa:execution>`;
     await page.route(/\/webalgebra\/replays$/, route => route.fulfill({ status: 202, contentType: 'application/xml', body: `<wa:execution xmlns:wa="${WA}"><wa:id>same</wa:id></wa:execution>` }));
     await page.route(/\/webalgebra\/same\/result$/, route => route.fulfill({ status: 200, contentType: 'application/xml', body: execution }));
     await goto(page, inMode(scratch.container, CONTENT_MODE));
@@ -785,7 +786,7 @@ test('a replay whose result is the one stored says nothing about it', { tag: '@o
 test('a replay without a digest is compared by its row count alone', { tag: '@owner' }, async ({ page }) => {
     // a deployment without a key states no digest: a missing one is no change, and the counts are still compared
     const { chat } = await seedFactsTurn(scratch.container, { extra: 'ldh:resultCount "2"^^xsd:long ; ldh:resultDigest "hmac-sha256:digest-when-asked" ;' });
-    const execution = rows => `<wa:execution xmlns:wa="${WA}" rows="${rows}"><wa:id>nodigest</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="SELECT" depth="0" outcome="complete" elapsed="100"/></wa:steps><wa:result>${TWO_TITLES}</wa:result></wa:execution>`;
+    const execution = rows => `<wa:execution xmlns:wa="${WA}" rows="${rows}"><wa:id>nodigest</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="wa:SELECT" depth="0" outcome="complete" elapsed="100"/></wa:steps><wa:result>${TWO_TITLES}</wa:result></wa:execution>`;
     let rows = 2;
     await page.route(/\/webalgebra\/replays$/, route => route.fulfill({ status: 202, contentType: 'application/xml', body: `<wa:execution xmlns:wa="${WA}"><wa:id>nodigest</wa:id></wa:execution>` }));
     await page.route(/\/webalgebra\/nodigest\/result$/, route => route.fulfill({ status: 200, contentType: 'application/xml', body: execution(rows) }));
@@ -866,7 +867,7 @@ test('a replay the plan service refuses says why, in its own words',{ tag: '@own
 
 test('a turn whose plan wrote is not offered Replay: it shows the documents it wrote', { tag: '@owner' }, async ({ page }) => {
     const written = `${scratch.container}written-by-the-plan/`;
-    const plan = `<wa:plan xmlns:wa="${WA}"><wa:summary>Writes one document.</wa:summary><wa:operations><wa:operation name="PUT"/></wa:operations><PUT xmlns="${WA}"><url>${written}</url><graph/></PUT></wa:plan>`;
+    const plan = `<wa:plan xmlns:wa="${WA}"><wa:summary>Writes one document.</wa:summary><wa:operations><wa:operation name="wa:PUT"/></wa:operations><PUT xmlns="${WA}"><url>${written}</url><graph/></PUT></wa:plan>`;
     const { chat } = await seedFactsTurn(scratch.container, { plan, extra: `<http://www.w3.org/ns/prov#generated> <${written}> ;` });
     const sent = watchPlanService(page);
     await goto(page, inMode(scratch.container, CONTENT_MODE));
@@ -964,10 +965,9 @@ test('a plan that adds a block to the page being read reloads the page with the 
     await requireAssistant();
     // the plan service and the executor answered by the spec; the executor's write is a real one, made with the
     // CLI, so the page that catches up reads a document that has the block
-    const WALDH = 'https://w3id.org/atomgraph/web-algebra/linkeddatahub';
     const block = `${scratch.container}#added-block`;
-    const plan = `<wa:plan xmlns:wa="${WA}"><wa:summary>Adds a block to this document.</wa:summary><wa:operations><wa:operation name="waldh:AddObjectBlock"/></wa:operations><waldh:AddObjectBlock xmlns:waldh="${WALDH}" xmlns="${WA}"><url>${scratch.container}</url><value>${endUserBase}</value><title>Added block</title></waldh:AddObjectBlock></wa:plan>`;
-    const execution = `<wa:execution xmlns:wa="${WA}"><wa:id>added</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="waldh:AddObjectBlock" depth="0" outcome="complete" elapsed="200"/></wa:steps><wa:written><wa:document uri="${scratch.container}"/></wa:written></wa:execution>`;
+    const plan = `<wa:plan xmlns:wa="${WA}" xmlns:waldh="${WALDH}"><wa:summary>Adds a block to this document.</wa:summary><wa:operations><wa:operation name="waldh:add-object-block"/></wa:operations><waldh:add-object-block xmlns:waldh="${WALDH}" xmlns="${WA}"><url>${scratch.container}</url><value>${endUserBase}</value><title>Added block</title></waldh:add-object-block></wa:plan>`;
+    const execution = `<wa:execution xmlns:wa="${WA}" xmlns:waldh="${WALDH}"><wa:id>added</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="waldh:add-object-block" depth="0" outcome="complete" elapsed="200"/></wa:steps><wa:written><wa:document uri="${scratch.container}"/></wa:written></wa:execution>`;
     await page.route(/\/webalgebra\/plans$/, route => route.fulfill({ status: 200, contentType: 'application/xml', body: plan }));
     await page.route(/\/webalgebra$/, async route => {
         await ldh(['add', 'object-block', '--title', 'Added block', '--uri', '#added-block', '--value', endUserBase, scratch.container]);
@@ -1004,9 +1004,9 @@ test('a write reported with ?url alone, as an executor that applies the writes a
     // an executor with strict effects applies a plan's writes after evaluating it, so a write's value is the one row with
     // ?url, the status known only when the write is made (Web-Algebra's D1); the plan service and the executor are the spec's
     const written = `${scratch.container}stubbed-write/`;
-    const plan = `<wa:plan xmlns:wa="${WA}"><wa:summary>Writes one document.</wa:summary><wa:operations><wa:operation name="PUT"/></wa:operations><PUT xmlns="${WA}"><url>${written}</url><graph/></PUT></wa:plan>`;
+    const plan = `<wa:plan xmlns:wa="${WA}"><wa:summary>Writes one document.</wa:summary><wa:operations><wa:operation name="wa:PUT"/></wa:operations><PUT xmlns="${WA}"><url>${written}</url><graph/></PUT></wa:plan>`;
     const report = `<sparql xmlns="http://www.w3.org/2005/sparql-results#"><head><variable name="url"/></head><results><result><binding name="url"><uri>${written}</uri></binding></result></results></sparql>`;
-    const execution = `<wa:execution xmlns:wa="${WA}"><wa:id>urlonly</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="PUT" depth="0" outcome="complete" elapsed="50"/></wa:steps><wa:result>${report}</wa:result><wa:written><wa:document uri="${written}"/></wa:written></wa:execution>`;
+    const execution = `<wa:execution xmlns:wa="${WA}"><wa:id>urlonly</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="wa:PUT" depth="0" outcome="complete" elapsed="50"/></wa:steps><wa:result>${report}</wa:result><wa:written><wa:document uri="${written}"/></wa:written></wa:execution>`;
     await page.route(/\/webalgebra\/plans$/, route => route.fulfill({ status: 200, contentType: 'application/xml', body: plan }));
     await page.route(/\/webalgebra$/, route => route.fulfill({ status: 202, contentType: 'application/xml', body: `<wa:execution xmlns:wa="${WA}"><wa:id>urlonly</wa:id></wa:execution>` }));
     await page.route(/\/webalgebra\/urlonly\/result$/, route => route.fulfill({ status: 200, contentType: 'application/xml', body: execution }));
@@ -1032,9 +1032,9 @@ test('an upload reported with ?url and ?sha1 is listed, not drawn as a result', 
     await requireAssistant();
     // waldh:AddFile with deferred writes: ?url is the uploaded file, known before the upload is made, ?sha1 its bytes' digest
     const file = `${scratch.container}uploads/0beec7b5ea3f0fdbc95d0dd47f3c5bc275da8a33`;
-    const plan = `<wa:plan xmlns:wa="${WA}"><wa:summary>Uploads one file.</wa:summary><wa:operations><wa:operation name="waldh:AddFile"/></wa:operations><PUT xmlns="${WA}"><url>${file}</url><graph/></PUT></wa:plan>`;
+    const plan = `<wa:plan xmlns:wa="${WA}" xmlns:waldh="${WALDH}"><wa:summary>Uploads one file.</wa:summary><wa:operations><wa:operation name="waldh:add-file"/></wa:operations><PUT xmlns="${WA}"><url>${file}</url><graph/></PUT></wa:plan>`;
     const report = `<sparql xmlns="http://www.w3.org/2005/sparql-results#"><head><variable name="url"/><variable name="sha1"/></head><results><result><binding name="url"><uri>${file}</uri></binding><binding name="sha1"><literal>0beec7b5ea3f0fdbc95d0dd47f3c5bc275da8a33</literal></binding></result></results></sparql>`;
-    const execution = `<wa:execution xmlns:wa="${WA}"><wa:id>upload</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="waldh:AddFile" depth="0" outcome="complete" elapsed="50"/></wa:steps><wa:result>${report}</wa:result><wa:written><wa:document uri="${scratch.container}"/></wa:written></wa:execution>`;
+    const execution = `<wa:execution xmlns:wa="${WA}" xmlns:waldh="${WALDH}"><wa:id>upload</wa:id><wa:status>complete</wa:status><wa:steps><wa:step operation="waldh:add-file" depth="0" outcome="complete" elapsed="50"/></wa:steps><wa:result>${report}</wa:result><wa:written><wa:document uri="${scratch.container}"/></wa:written></wa:execution>`;
     await page.route(/\/webalgebra\/plans$/, route => route.fulfill({ status: 200, contentType: 'application/xml', body: plan }));
     await page.route(/\/webalgebra$/, route => route.fulfill({ status: 202, contentType: 'application/xml', body: `<wa:execution xmlns:wa="${WA}"><wa:id>upload</wa:id></wa:execution>` }));
     await page.route(/\/webalgebra\/upload\/result$/, route => route.fulfill({ status: 200, contentType: 'application/xml', body: execution }));

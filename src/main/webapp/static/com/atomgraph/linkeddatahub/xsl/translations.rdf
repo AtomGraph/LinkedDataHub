@@ -676,6 +676,15 @@
         <rdfs:label xml:lang="en-US">URL</rdfs:label>
         <rdfs:label xml:lang="es-ES">URL</rdfs:label>
     </rdf:Description>
+    <!-- access through a container: its own document, and with acl:default the documents below it -->
+    <rdf:Description rdf:nodeID="and-documents-below">
+        <rdfs:label xml:lang="en-US">and every document below it</rdfs:label>
+        <rdfs:label xml:lang="es-ES">y todos los documentos bajo él</rdfs:label>
+    </rdf:Description>
+    <rdf:Description rdf:nodeID="including-documents-below">
+        <rdfs:label xml:lang="en-US">Including every document below</rdfs:label>
+        <rdfs:label xml:lang="es-ES">Incluidos todos los documentos bajo</rdfs:label>
+    </rdf:Description>
     <rdf:Description rdf:nodeID="class-based-access">
         <rdfs:label xml:lang="en-US">Class-based access</rdfs:label>
         <rdfs:label xml:lang="es-ES">Acceso basado en clase</rdfs:label>

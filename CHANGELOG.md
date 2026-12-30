@@ -1,3 +1,31 @@
+## [6.9.0] - 2026-12-30
+### Migration
+- The assistant needs Web-Algebra 3.0.0: a deployment that pins `WEBALGEBRA_VERSION` to an earlier version moves it to `3.0.0` or `latest` (#689)
+- An icon that only a package or a deployment uses is listed in `src/main/fonts/extra-icons.txt`; one missing from the font shows as its name (#669)
+
+### Added
+- Graph versioning into a bare git repository on the platform's own file system, for a versioning repository whose `doap:location` is a `file:` URI
+- `HTTP_TEST_SUITES` names the suites that `run.sh` of the HTTP suite runs; signup always runs
+- The CLI library's `ClientFactory.builder()` builds a client with server verification, no certificate, followed redirects or timeouts
+- The CLI presents the whole certificate chain of a PEM file
+
+### Changed
+- The assistant reads Web-Algebra 3.0.0 plans and envelopes: operation names in kebab-case, named by QName (#689)
+- The icon font holds the icons the platform uses and weighs 37 KB, down from 5.4 MB (#669)
+- The client stylesheet starts on `DOMContentLoaded`; a page with charts also waits for Google Charts or `load`, whichever is first (#670)
+- An object block whose resource links no local URIs sends no label lookups (#671)
+- CI's HTTP suite versions its documents into a local bare repository; the versioning tests alone still run against GitHub
+- Reading a version (`?version=`) again costs no request to the versioning host
+- Creating a versioned document costs one request to the versioning host, down from two
+- Writes of one document made in a burst no longer make a commit each, and a write that changes nothing makes none
+- A PEM file whose certificates are not a chain is refused; only its first certificate used to be read
+
+### Fixed
+- `Credentials.load` answers a PEM file with an encrypted key and no password with an `IllegalArgumentException` that says so
+- An allowed access request can grant the documents below a container too, as `acl:default` (#685)
+- The access request dialog is no longer drawn again after a request was sent (#685)
+- A chart block no longer logs "ixsl:remove-property: 'chart-page' not found" when its chart type changes or its query answers
+
 ## [6.8.1] - 2026-12-25
 ### Fixed
 - A document changed right after it was created no longer loses its commit to the versioning host: a commit sends the blob SHA the graph's last commit returned, a write refused with `422` is read again and retried as a `409` is, and a commit that fails logs what the host answered (#659)

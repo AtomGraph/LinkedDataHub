@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# requires a dataspace configured with lds:versioningRepository (branch "main", path prefix "graphs")
-# pointing at $VERSIONING_TEST_REPO ("owner/repo"), with the token in secrets/credentials.trig
+# requires the end-user dataspace configured with lds:versioningRepository, under the path prefix $VERSIONING_PATH_PREFIX
+# ("graphs" by default), and VERSIONING_BACKEND naming where it is (see versioning_enabled in run.sh)
 
-if [ -z "${VERSIONING_TEST_REPO:-}" ] || [ -z "${GITHUB_TOKEN:-}" ] || ! command -v gh > /dev/null; then
-    echo "SKIPPED: VERSIONING_TEST_REPO/GITHUB_TOKEN not set or gh CLI not available"
+if ! versioning_enabled; then
+    echo "SKIPPED: graph versioning is not configured for the suite"
     exit 0
 fi
 
@@ -45,7 +45,7 @@ echo "<${doc_url}> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://w3
 found=""
 
 for i in $(seq 1 30); do
-    if gh api "repos/${VERSIONING_TEST_REPO}/contents/${path}?ref=${VERSIONING_TEST_BRANCH:-main}" > /dev/null 2>&1; then
+    if versioning_file_exists "$path"; then
         found=1
         break
     fi
@@ -64,7 +64,7 @@ ldh delete \
   "$doc_url"
 
 for i in $(seq 1 30); do
-    if ! gh api "repos/${VERSIONING_TEST_REPO}/contents/${path}?ref=${VERSIONING_TEST_BRANCH:-main}" > /dev/null 2>&1; then
+    if ! versioning_file_exists "$path"; then
         exit 0
     fi
     sleep 1

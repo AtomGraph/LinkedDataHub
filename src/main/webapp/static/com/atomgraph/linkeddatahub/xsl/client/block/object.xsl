@@ -141,9 +141,12 @@ exclude-result-prefixes="#all"
         <xsl:message>ldh:object-metadata-thunk</xsl:message>
         <xsl:choose>
             <xsl:when test="map:contains($context, 'object-metadata-request')">
+                <!-- an object with no URIs to label has its lookups answered locally, as ldh:http-request-threaded answers the second -->
                 <xsl:sequence select="
-                    ixsl:http-request($context('object-metadata-request')) =>
-                        ixsl:then(ldh:rethread-response($context, ?, 'object-metadata-response')) =>
+                    (if ($context('object-metadata-request-empty') = true())
+                     then ixsl:resolve(ldh:rethread-response($context, ldh:empty-rdf-response(), 'object-metadata-response'))
+                     else ixsl:http-request($context('object-metadata-request')) =>
+                        ixsl:then(ldh:rethread-response($context, ?, 'object-metadata-response'))) =>
                         ixsl:then(ldh:handle-response(?, 'object-metadata-response')) =>
                         ixsl:then(ldh:http-request-threaded(?, 'ns-object-metadata-request', 'ns-object-metadata-response')) =>
                         ixsl:then(ldh:handle-response(?, 'ns-object-metadata-response')) =>
@@ -258,9 +261,12 @@ exclude-result-prefixes="#all"
                                 <!-- second request resolves ontology-term object labels (rdf:type/class values etc.) from the /ns endpoint; merged with the /sparql result in ldh:block-object-metadata-response -->
                                 <xsl:variable name="ns-query-string" select="$ldh:object-metadata-ns-query || $values" as="xs:string"/>
                                 <xsl:variable name="ns-request" select="map{ 'method': 'POST', 'href': ldh:href(resolve-uri('ns', lds:base())), 'media-type': 'application/sparql-query', 'body': $ns-query-string, 'headers': map{ 'Accept': 'application/rdf+xml' } }" as="map(*)"/>
+                                <!-- the '-empty' flags mark lookups with no URIs, which ldh:object-metadata-thunk answers without a request -->
                                 <xsl:sequence select="map:put(map:merge(($context, map{
                                     'object-metadata-request': $request,
                                     'ns-object-metadata-request': $ns-request,
+                                    'object-metadata-request-empty': empty($object-uris),
+                                    'ns-object-metadata-request-empty': empty($object-uris),
                                     'resource': $resource
                                 })), 'show-edit-button', $show-edit-button)"/>
                             </xsl:when>
