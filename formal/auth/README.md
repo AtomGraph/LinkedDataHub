@@ -113,7 +113,7 @@ formal/auth/tracks-code.sh origin/develop
 | `accountModelOf`, `hasAccount`, `Env.root` | `IDTokenFilterBase.authenticate`'s cache miss, `getRootAgentService`, `Application.getRootAdminDataspace` |
 | `tokens` | `IDTokenFilterBase.filter`: the login and authorize URLs it skips |
 | `callback`, `nonceOk` | `LoginBase.get`, `isNonce`; the nonce and its cookie in `AuthorizeBase.get` |
-| `login`, `agentByMbox` | `LoginBase.get`, `isKnownSubject`, `userAccountExists`, `findAgentByEmail`, `getAgentService`, `agentQuery` (`web.xml`); the claims `getUserInfo` gives it (`google/Login`, `orcid/Login`) |
+| `login`, `agentByMbox` | `LoginBase.get`, `isKnownSubject`, `userAccountExists`, `findAgentByEmail`, `getAgentService`, `agentQuery` (`web.xml`); the claims `getUserInfo` gives it (`google/Login`, `orcid/Login`, `oidc/Login`), and `verified` as `getEmail` reads them |
 | `loginAgent`, `enrolment` | `LoginBase.get`: the agent it links, and the `acl:delegates` it writes for a new agent and adds to an existing one's; `SignUp.post` writes the same for an agent with a certificate |
 | `Proxy.target`, `Proxy.delegate` | the `targets` function of `ProxyRequestFilter.filter`; `GraphStoreClient.delegate`, `WebIDDelegationFilter`, `IDTokenDelegationFilter` |
 | `Proxy.follow`, `Proxy.methods` | `RedirectingClient.invoke` |
@@ -127,6 +127,19 @@ The filters live in `server/filter/request/` and `server/filter/request/auth/`, 
 `LoginBase.get` queues a version commit of each document a login writes (the agent, its authorization, the account)
 on a versioned dataspace. The commit runs after the login has answered and records what the store already has, so it
 changes no login, account or delegation of this model, which stands.
+
+The OpenID Connect providers configured by their issuers (`resource/oauth2/oidc/`, `server/filter/request/auth/oidc/`) change
+three things the model reads, and it stands:
+
+- **`verified`** is what `LoginBase.getEmail` says of the claims. By default, as before, that the provider sent
+  `email_verified`; for a provider configured with `TRUST_EMAIL`, that it sent an address at all, its administrators being
+  the ones who set it. The model takes `verified` as an input, so every theorem over it holds as stated, and "Linking by
+  email" below now counts a trusted provider's word for an address as its check.
+- **The refresh token** is stored by the issuer and the subject, and one stored by the subject alone, as before, is still
+  found. The model says only that a refresh needs a refresh token stored for the token's subject; which key finds it is
+  not part of it.
+- **The redirect URI** an authorize request names is `AuthorizeBase.getRedirectURI`, the provider's own login endpoint,
+  which the model does not read: the callback's nonce check (`nonceOk`) is the same at every endpoint.
 
 ## Results
 
