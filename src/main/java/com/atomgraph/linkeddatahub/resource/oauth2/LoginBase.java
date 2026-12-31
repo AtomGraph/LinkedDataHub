@@ -200,7 +200,7 @@ public abstract class LoginBase
                 String refreshToken = response.getString("refresh_token");
                 try
                 {
-                    getSystem().storeRefreshToken(jwt.getSubject(), refreshToken); // store for later use in IDTokenFilter
+                    getSystem().storeRefreshToken(com.atomgraph.linkeddatahub.Application.refreshTokenKey(jwt.getIssuer(), jwt.getSubject()), refreshToken); // store for later use in IDTokenFilter
                 }
                 catch (IOException ex)
                 {
@@ -212,7 +212,7 @@ public abstract class LoginBase
             if (!isKnownSubject(jwt.getSubject(), jwt.getIssuer())) // UserAccount with this ID does not exist yet
             {
                 Map<String, String> userInfo = getUserInfo(jwt, accessToken);
-                Optional<String> email = verifiedEmail(userInfo);
+                Optional<String> email = getEmail(userInfo);
                 Optional<Resource> mbox = email.map(e -> "mailto:" + e).map(ResourceFactory::createResource);
 
                 Model accountModel = ModelFactory.createDefaultModel();
@@ -424,6 +424,18 @@ public abstract class LoginBase
     public static Optional<String> verifiedEmail(Map<String, String> userInfo)
     {
         return Optional.ofNullable(userInfo.get("email")).filter(e -> Boolean.parseBoolean(userInfo.get("email_verified")));
+    }
+
+    /**
+     * Returns the address a first login gives its agent: by default the verified one.
+     *
+     * @param userInfo claims of the agent
+     * @return address, if there is one to take
+     * @see #verifiedEmail(Map)
+     */
+    protected Optional<String> getEmail(Map<String, String> userInfo)
+    {
+        return verifiedEmail(userInfo);
     }
 
     /**

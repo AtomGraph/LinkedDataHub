@@ -84,10 +84,7 @@ public abstract class AuthorizeBase
     @GET
     public Response get(@QueryParam(REFERER_PARAM_NAME) String originUri)
     {
-        // the redirect URI must be on the domain, not sub-domains (i.e. on the root dataspace)
-        URI redirectUri = UriBuilder.fromUri(getSystem().getBaseURI()).
-            path(getLoginClass()).
-            build();
+        URI redirectUri = getRedirectURI();
 
         // the referer must be on one of this instance's dataspaces
         URI referer = checkReferer(getSystem(), getEndUserDataspace().getBaseURI(), originUri);
@@ -175,6 +172,18 @@ public abstract class AuthorizeBase
      * @return Login class
      */
     protected abstract Class<?> getLoginClass();
+
+    /**
+     * Returns the redirect URI: the login endpoint, which must be on the domain, not sub-domains (i.e. on the root dataspace).
+     *
+     * @return redirect URI
+     */
+    protected URI getRedirectURI()
+    {
+        return UriBuilder.fromUri(getSystem().getBaseURI()).
+            path(getLoginClass()).
+            build();
+    }
 
     /**
      * Builds a URI for the OAuth 2.0 / OpenID Connect authorization request.

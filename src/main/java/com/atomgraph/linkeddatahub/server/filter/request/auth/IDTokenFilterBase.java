@@ -220,7 +220,7 @@ public abstract class IDTokenFilterBase extends AuthenticationFilter
 
         if (jwt.getExpiresAt().before(new Date()))
         {
-            String refreshToken = getSystem().getRefreshToken(jwt.getSubject());
+            String refreshToken = getSystem().getRefreshToken(jwt.getIssuer(), jwt.getSubject());
             if (refreshToken != null)
             {
                 if (log.isDebugEnabled()) log.debug("ID token for subject '{}' has expired at {}, refreshing it", jwt.getSubject(), jwt.getExpiresAt());

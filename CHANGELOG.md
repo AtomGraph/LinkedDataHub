@@ -1,3 +1,10 @@
+## [Unreleased]
+### Added
+- Login with OpenID Connect providers (Microsoft Entra ID, Okta, Keycloak and the like), several at once, each configured by its issuer: `OIDC_PROVIDERS` lists them by name, and each has `OIDC_{NAME}_ISSUER`, optional `OIDC_{NAME}_LABEL`, `OIDC_{NAME}_SCOPE` and `OIDC_{NAME}_TRUST_EMAIL`, and the secrets `oidc_{name}_client_id` and `oidc_{name}_client_secret`; the endpoints come from the issuer's discovery document, the redirect URI is `/oauth2/login/{name}` (#687)
+
+### Changed
+- Refresh tokens are stored by issuer and subject; one stored by the subject alone is still found
+
 ## [6.9.0] - 2026-12-30
 ### Migration
 - The assistant needs Web-Algebra 3.0.0: a deployment that pins `WEBALGEBRA_VERSION` to an earlier version moves it to `3.0.0` or `latest` (#689)

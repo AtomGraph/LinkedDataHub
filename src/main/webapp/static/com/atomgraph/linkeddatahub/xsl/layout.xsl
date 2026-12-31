@@ -9,6 +9,7 @@
     <!ENTITY ldhc   "https://w3id.org/atomgraph/linkeddatahub/config#">
     <!ENTITY google "https://w3id.org/atomgraph/linkeddatahub/services/google#">
     <!ENTITY orcid  "https://w3id.org/atomgraph/linkeddatahub/services/orcid#">
+    <!ENTITY oidc   "https://w3id.org/atomgraph/linkeddatahub/services/oidc#">
     <!ENTITY ac     "https://w3id.org/atomgraph/client#">
     <!ENTITY a      "https://w3id.org/atomgraph/core#">
     <!ENTITY rdf    "http://www.w3.org/1999/02/22-rdf-syntax-ns#">
@@ -64,6 +65,7 @@ xmlns:geo="&geo;"
 xmlns:srx="&srx;"
 xmlns:google="&google;"
 xmlns:orcid="&orcid;"
+xmlns:oidc="&oidc;"
 xmlns:schema="&schema;"
 exclude-result-prefixes="#all">
 
@@ -98,6 +100,8 @@ exclude-result-prefixes="#all">
     <xsl:param name="ldh:renderSystemResources" select="false()" as="xs:boolean"/>
     <xsl:param name="google:clientID" as="xs:string?"/>
     <xsl:param name="orcid:clientID" as="xs:string?"/>
+    <!-- the OpenID Connect providers configured by their issuers, each a map of its name and its label -->
+    <xsl:param name="oidc:providers" as="map(xs:string, xs:string)*"/>
     <!-- The client-side half of prefix-mapping.ttl: each namespace here is resolved through the ?uri= proxy
          rather than over the network. Keep the two lists in step - a namespace dropped from the mapping file
          and left here asks the proxy for something the server no longer maps. A namespace earns a place by
@@ -665,12 +669,13 @@ WHERE
         <!-- resolve links against the origin URI of the admin app -->
         <xsl:param name="google-signup" select="exists($google:clientID)" as="xs:boolean"/>
         <xsl:param name="orcid-signup" select="exists($orcid:clientID)" as="xs:boolean"/>
+        <xsl:param name="oidc-signup" select="exists($oidc:providers)" as="xs:boolean"/>
         <xsl:param name="webid-signup" select="$ldhc:enableWebIDSignUp" as="xs:boolean"/>
         <xsl:param name="admin-origin" select="lds:dataspace-description()/lds:admin/@rdf:resource/xs:anyURI(.)" as="xs:anyURI"/>
         <xsl:param name="webid-signup-uri" select="ac:build-uri(resolve-uri('sign%20up', $admin-origin), map{ 'referer': string(ac:absolute-path(ldh:request-uri())) })" as="xs:anyURI"/>
 
         <!-- OAuth providers menu -->
-        <xsl:if test="$google-signup or $orcid-signup">
+        <xsl:if test="$google-signup or $orcid-signup or $oidc-signup">
             <div class="ac-menu-anchor">
                 <button type="button" class="drop-toggle ac-btn in-primary ap-solid sz-md" aria-haspopup="menu" aria-expanded="false">
                     <xsl:value-of>
@@ -696,6 +701,16 @@ WHERE
                             </xsl:value-of>
                         </a>
                     </xsl:if>
+                    <xsl:for-each select="$oidc:providers">
+                        <xsl:variable name="oidc-signup-uri" select="ac:build-uri(resolve-uri('oauth2/authorize/' || encode-for-uri(?name), $ac:contextUri), map{ 'referer': string(ac:absolute-path(ldh:request-uri())) })" as="xs:anyURI"/>
+                        <a class="ac-menu-item" role="menuitem" href="{$oidc-signup-uri}">
+                            <xsl:value-of>
+                                <xsl:apply-templates select="key('resources', 'login-with', document('translations.rdf'))" mode="ac:label"/>
+                                <xsl:text> </xsl:text>
+                                <xsl:value-of select="?label"/>
+                            </xsl:value-of>
+                        </a>
+                    </xsl:for-each>
                 </div>
             </div>
         </xsl:if>

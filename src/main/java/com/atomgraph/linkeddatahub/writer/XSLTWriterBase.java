@@ -24,6 +24,7 @@ import com.atomgraph.linkeddatahub.vocabulary.LDH;
 import com.atomgraph.linkeddatahub.vocabulary.LDHT;
 import com.atomgraph.linkeddatahub.vocabulary.Google;
 import com.atomgraph.linkeddatahub.vocabulary.ORCID;
+import com.atomgraph.linkeddatahub.vocabulary.OIDC;
 import com.atomgraph.linkeddatahub.server.util.Link;
 import com.atomgraph.linkeddatahub.vocabulary.LDS;
 import com.atomgraph.linkeddatahub.server.security.AuthorizationContext;
@@ -152,6 +153,12 @@ public abstract class XSLTWriterBase extends com.atomgraph.client.writer.XSLTWri
                 params.put(new QName("google", Google.clientID.getNameSpace(), Google.clientID.getLocalName()), new XdmAtomicValue((String)getSystem().getProperty(Google.clientID.getURI())));
             if (getSystem().getProperty(ORCID.clientID.getURI()) != null)
                 params.put(new QName("orcid", ORCID.clientID.getNameSpace(), ORCID.clientID.getLocalName()), new XdmAtomicValue((String)getSystem().getProperty(ORCID.clientID.getURI())));
+            if (!getSystem().getOIDCProviders().isEmpty())
+                params.put(new QName("oidc", OIDC.providers.getNameSpace(), OIDC.providers.getLocalName()), XdmValue.makeSequence(getSystem().getOIDCProviders().values().stream().
+                    map(provider -> new XdmMap().
+                        put(new XdmAtomicValue("name"), new XdmAtomicValue(provider.getName())).
+                        put(new XdmAtomicValue("label"), new XdmAtomicValue(provider.getLabel()))).
+                    toList()));
 
             return params;
         }

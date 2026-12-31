@@ -133,7 +133,7 @@ public class IDTokenFilterBaseTest
         jwksCache.put(JWKS_ENDPOINT.toString(), Json.createObjectBuilder().add("keys", Json.createArrayBuilder().add(jwk)).build());
         lenient().when(system.getJWKSCache()).thenReturn(jwksCache);
         // a refresh token is stored for every subject
-        lenient().when(system.getRefreshToken(anyString())).thenReturn("stored-refresh-token");
+        lenient().when(system.getRefreshToken(anyString(), anyString())).thenReturn("stored-refresh-token");
         lenient().when(adminDataspace.getBaseURI()).thenReturn(ADMIN_BASE);
         now = Instant.now();
         Clock clock = new Clock()
@@ -155,7 +155,7 @@ public class IDTokenFilterBaseTest
         sendCookie(createToken(Instant.now().minusSeconds(3600), Algorithm.none()));
 
         assertNull(filter.authenticate(request));
-        verify(system, never()).getRefreshToken(anyString());
+        verify(system, never()).getRefreshToken(anyString(), anyString());
     }
 
     /** A token signed with an unpublished key is not authenticated and no refresh token is read */
@@ -165,7 +165,7 @@ public class IDTokenFilterBaseTest
         sendCookie(createToken(Instant.now().minusSeconds(3600), rsa(otherKeyPair)));
 
         assertNull(filter.authenticate(request));
-        verify(system, never()).getRefreshToken(anyString());
+        verify(system, never()).getRefreshToken(anyString(), anyString());
     }
 
     @Test
@@ -184,7 +184,7 @@ public class IDTokenFilterBaseTest
         sendCookie(createToken(Instant.now().minusSeconds(3600), Algorithm.HMAC256(secret)));
 
         assertNull(filter.authenticate(request));
-        verify(system, never()).getRefreshToken(anyString());
+        verify(system, never()).getRefreshToken(anyString(), anyString());
     }
 
     @Test
@@ -193,18 +193,18 @@ public class IDTokenFilterBaseTest
         sendCookie("not-a-jwt");
 
         assertNull(filter.authenticate(request));
-        verify(system, never()).getRefreshToken(anyString());
+        verify(system, never()).getRefreshToken(anyString(), anyString());
     }
 
     /** An expired token with a valid signature reaches the refresh; with no refresh token stored, the expiry is reported */
     @Test
     public void testGenuineExpiredTokenIsRefreshable()
     {
-        when(system.getRefreshToken(SUBJECT)).thenReturn(null);
+        when(system.getRefreshToken(ISSUER, SUBJECT)).thenReturn(null);
         sendCookie(createToken(Instant.now().minusSeconds(3600), rsa(keyPair)));
 
         assertThrows(TokenExpiredException.class, () -> filter.authenticate(request));
-        verify(system).getRefreshToken(SUBJECT);
+        verify(system).getRefreshToken(ISSUER, SUBJECT);
     }
 
     /** After a refresh, the security context carries the refreshed token */
@@ -261,7 +261,7 @@ public class IDTokenFilterBaseTest
         sessions.end(token);
 
         assertNull(filter.authenticate(request));
-        verify(system, never()).getRefreshToken(anyString());
+        verify(system, never()).getRefreshToken(anyString(), anyString());
     }
 
     /** A session is in force for a limited time after its login, whether or not the provider would go on refreshing it */
@@ -272,7 +272,7 @@ public class IDTokenFilterBaseTest
         now = now.plus(Duration.ofDays(7));
 
         assertNull(filter.authenticate(request));
-        verify(system, never()).getRefreshToken(anyString());
+        verify(system, never()).getRefreshToken(anyString(), anyString());
     }
 
     /** The token a refresh returns is its session's: in force with it, and ended with it */

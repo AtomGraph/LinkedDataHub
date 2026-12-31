@@ -135,6 +135,7 @@ import com.atomgraph.linkeddatahub.vocabulary.LDHC;
 import com.atomgraph.linkeddatahub.vocabulary.Google;
 import com.atomgraph.linkeddatahub.vocabulary.LDS;
 import com.atomgraph.linkeddatahub.vocabulary.ORCID;
+import com.atomgraph.linkeddatahub.resource.oauth2.oidc.Provider;
 import com.atomgraph.linkeddatahub.server.util.PackageService;
 import com.atomgraph.linkeddatahub.writer.Mode;
 import com.atomgraph.linkeddatahub.writer.ResultSetXSLTWriter;
@@ -176,6 +177,8 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.ServiceLoader;
 import java.util.Map;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Properties;
 import java.util.Set;
 import jakarta.mail.Authenticator;
@@ -345,6 +348,7 @@ public class Application extends ResourceConfig
     private final String oidcRefreshTokensPropertiesPath;
     private final Properties oidcRefreshTokens;
     private final Sessions sessions;
+    private final Map<String, Provider> oidcProviders;
     private final URI contextDatasetURI;
     // SPARQL access to the dataspace descriptions, and the only thing here that knows where they are
     // kept. Reads are served from memory; a change is stored before it is published. A deployment
@@ -439,7 +443,10 @@ public class Application extends ResourceConfig
             servletConfig.getServletContext().getInitParameter(Google.clientSecret.getURI()) != null ? servletConfig.getServletContext().getInitParameter(Google.clientSecret.getURI()) : null,
             servletConfig.getServletContext().getInitParameter(ORCID.clientID.getURI()) != null ? servletConfig.getServletContext().getInitParameter(ORCID.clientID.getURI()) : null,
             servletConfig.getServletContext().getInitParameter(ORCID.clientSecret.getURI()) != null ? servletConfig.getServletContext().getInitParameter(ORCID.clientSecret.getURI()) : null,
-            servletConfig.getServletContext().getInitParameter(ORCID.issuer.getURI()) != null ? servletConfig.getServletContext().getInitParameter(ORCID.issuer.getURI()) : ORCID_ISSUER
+            servletConfig.getServletContext().getInitParameter(ORCID.issuer.getURI()) != null ? servletConfig.getServletContext().getInitParameter(ORCID.issuer.getURI()) : ORCID_ISSUER,
+            // from the environment: the providers are a list, each with settings named after it, which neither the ROOT.xml transform
+            // (no argument slots left) nor CATALINA_OPTS (split at spaces, which a label has) can carry
+            Provider.fromEnvironment(System.getenv(), Path.of(System.getProperty("com.atomgraph.linkeddatahub.secretsDir", "/run/secrets")))
         );
     }
     
@@ -505,6 +512,7 @@ public class Application extends ResourceConfig
      * @param orcidClientID client ID for ORCID's OAuth
      * @param orcidClientSecret client secret for ORCID's OAuth
      * @param orcidIssuer ORCID environment the client is registered with (production or sandbox)
+     * @param oidcProviders the OpenID Connect providers to log in with, in the order of their login buttons
      * @param frontendProxyString frontend (Varnish) proxy URI used for cache invalidation BAN requests, or null
      * @param backendProxyAdminString backend proxy URI for the admin SPARQL service (endpoint URI rewriting + cache invalidation), or null
      * @param backendProxyEndUserString backend proxy URI for the end-user SPARQL service (endpoint URI rewriting + cache invalidation), or null
@@ -528,7 +536,8 @@ public class Application extends ResourceConfig
             final String frontendProxyString, final String backendProxyAdminString, final String backendProxyEndUserString,
             final String mailUser, final String mailPassword, final String smtpHost, final String smtpPort,
             final String googleClientID, final String googleClientSecret,
-            final String orcidClientID, final String orcidClientSecret, final String orcidIssuer)
+            final String orcidClientID, final String orcidClientSecret, final String orcidIssuer,
+            final List<Provider> oidcProviders)
     {
         if (contextDatasetURIString == null)
         {
@@ -674,6 +683,8 @@ public class Application extends ResourceConfig
         if (orcidClientID != null) this.property(ORCID.clientID.getURI(), orcidClientID);
         if (orcidClientSecret != null) this.property(ORCID.clientSecret.getURI(), orcidClientSecret);
         this.property(ORCID.issuer.getURI(), URI.create(orcidIssuer));
+        this.oidcProviders = new LinkedHashMap<>();
+        oidcProviders.forEach(provider -> this.oidcProviders.put(provider.getName(), provider));
 
         try
         {
@@ -701,6 +712,11 @@ public class Application extends ResourceConfig
         {
             if (log.isErrorEnabled()) log.error("Google OIDC signup is enabled (clientID client is provided) but refresh token cache is not configured (ldhc:oidcRefreshTokens)");
             throw new IllegalStateException("Google OIDC signup is enabled (clientID client is provided) but refresh token cache is not configured (ldhc:oidcRefreshTokens)");
+        }
+        if (!oidcProviders.isEmpty() && oidcRefreshTokensPropertiesPath == null)
+        {
+            if (log.isErrorEnabled()) log.error("OpenID Connect providers are configured but refresh token cache is not (ldhc:oidcRefreshTokens)");
+            throw new IllegalStateException("OpenID Connect providers are configured but refresh token cache is not (ldhc:oidcRefreshTokens)");
         }
         if (oidcRefreshTokensPropertiesPath != null)
         {
@@ -1313,6 +1329,14 @@ public class Application extends ResourceConfig
             register(com.atomgraph.linkeddatahub.resource.oauth2.orcid.Login.class);
             if (log.isDebugEnabled()) log.debug("ORCID OAuth endpoints registered");
         }
+
+        // Conditionally register the OpenID Connect endpoints if configured
+        if (!getOIDCProviders().isEmpty())
+        {
+            register(com.atomgraph.linkeddatahub.resource.oauth2.oidc.Authorize.class);
+            register(com.atomgraph.linkeddatahub.resource.oauth2.oidc.Login.class);
+            if (log.isDebugEnabled()) log.debug("OpenID Connect endpoints registered");
+        }
     }
     
     /**
@@ -1351,6 +1375,13 @@ public class Application extends ResourceConfig
         {
             register(com.atomgraph.linkeddatahub.server.filter.request.auth.orcid.IDTokenFilter.class);
             if (log.isDebugEnabled()) log.debug("ORCID OAuth filter registered");
+        }
+
+        // Conditionally register the OpenID Connect filter if configured
+        if (!getOIDCProviders().isEmpty())
+        {
+            register(com.atomgraph.linkeddatahub.server.filter.request.auth.oidc.IDTokenFilter.class);
+            if (log.isDebugEnabled()) log.debug("OpenID Connect filter registered");
         }
     }
 
@@ -3144,30 +3175,56 @@ public class Application extends ResourceConfig
     }
 
     /**
-     * Gets refresh token from persistent storage.
-     * 
-     * @param clientID OAuth client ID
-     * @return refresh token
+     * Returns the OpenID Connect providers agents may log in with, by name, in the order of their login buttons.
+     *
+     * @return providers by name
      */
-    public String getRefreshToken(String clientID)
+    public Map<String, Provider> getOIDCProviders()
     {
-        return oidcRefreshTokens.getProperty(clientID);
+        return Collections.unmodifiableMap(oidcProviders);
     }
-    
+
+    /**
+     * Returns the key a refresh token is stored by: the issuer and the subject. A subject is unique only within its
+     * issuer (OpenID Connect Core 1.0, 2), so with several providers the subject alone could name two people.
+     *
+     * @param issuer the ID token's issuer
+     * @param subject the ID token's subject
+     * @return storage key
+     */
+    public static String refreshTokenKey(String issuer, String subject)
+    {
+        return issuer + " " + subject;
+    }
+
+    /**
+     * Gets the refresh token of an ID token's subject from persistent storage. A token stored by the subject alone, as
+     * before tokens were stored by issuer and subject, is still found.
+     *
+     * @param issuer the ID token's issuer
+     * @param subject the ID token's subject
+     * @return refresh token, or null
+     */
+    public String getRefreshToken(String issuer, String subject)
+    {
+        String refreshToken = oidcRefreshTokens.getProperty(refreshTokenKey(issuer, subject));
+        return refreshToken != null ? refreshToken : oidcRefreshTokens.getProperty(subject);
+    }
+
     /**
      * Persistently stores refresh token.
      * 
-     * @param clientID OAuth client ID
+     * @param key storage key, as {@link #refreshTokenKey(String, String)} gives it
      * @param refreshToken refresh token value
      * @throws IOException error writing the properties file
      */
-    public void storeRefreshToken(String clientID, String refreshToken) throws IOException
+    public void storeRefreshToken(String key, String refreshToken) throws IOException
     {
         // serialized + written via temp file and atomic move: concurrent OAuth callbacks opening the same
         // file with truncating streams would interleave and corrupt the token store
         synchronized (oidcRefreshTokens)
         {
-            oidcRefreshTokens.put(clientID, refreshToken);
+            oidcRefreshTokens.put(key, refreshToken);
 
             java.io.File targetFile = new java.io.File(oidcRefreshTokensPropertiesPath);
             java.io.File tempFile = java.io.File.createTempFile(targetFile.getName(), null, targetFile.getParentFile());

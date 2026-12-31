@@ -23,6 +23,10 @@ secrets:
   #   file: ./secrets/orcid/client_id.txt
   # orcid_client_secret:
   #   file: ./secrets/orcid/client_secret.txt
+  # oidc_microsoft_client_id:
+  #   file: ./secrets/oidc/microsoft/client_id.txt
+  # oidc_microsoft_client_secret:
+  #   file: ./secrets/oidc/microsoft/client_secret.txt
   # credentials:
   #   file: ./secrets/credentials.trig
 volumes:
@@ -85,6 +89,11 @@ services:
       # how long after its login an OAuth session is in force, in seconds (a week when not set): from then on its ID token
       # authenticates nothing and is not refreshed
       - OIDC_SESSION_MAX_AGE=${OIDC_SESSION_MAX_AGE:-}
+      # the OpenID Connect providers to log in with (Microsoft Entra ID, Okta, Keycloak, ...), by short name separated by spaces. Each
+      # is configured by OIDC_{NAME}_ISSUER, whose discovery document gives its endpoints, and optionally OIDC_{NAME}_LABEL (its
+      # name on the login button), OIDC_{NAME}_SCOPE and OIDC_{NAME}_TRUST_EMAIL, added to this list in an override file, and by
+      # the secrets oidc_{name}_client_id and oidc_{name}_client_secret. Its redirect URI is /oauth2/login/{name}
+      - OIDC_PROVIDERS=${OIDC_PROVIDERS:-}
       # the SPARQL endpoints, beside this deployment's own dataspaces and mounts, trusted with what its agents may read,
       # separated by commas: a query naming any other SERVICE target is answered as an anonymous agent's
       - SERVICE_TRUSTED_ENDPOINTS=${SERVICE_TRUSTED_ENDPOINTS:-}
@@ -120,6 +129,8 @@ services:
       # - google_client_secret
       # - orcid_client_id
       # - orcid_client_secret
+      # - oidc_microsoft_client_id
+      # - oidc_microsoft_client_secret
       # - credentials
     volumes:
       - /var/linkeddatahub/oidc

@@ -53,6 +53,7 @@ export STATUS_PRECONDITION_REQUIRED=428
 export STATUS_INTERNAL_SERVER_ERROR=500
 export STATUS_NOT_IMPLEMENTED=501
 export STATUS_BAD_GATEWAY=502
+export STATUS_SERVICE_UNAVAILABLE=503
 
 # Millisecond epoch. Uses GNU date when available, otherwise falls back to Python.
 _ms_probe=$(date +%s%3N 2>/dev/null)

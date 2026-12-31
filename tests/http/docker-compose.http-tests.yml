@@ -23,11 +23,18 @@ services:
       # the OAuth logins are offered with placeholder clients (config/oauth), so tests/http/oauth runs a login's requests through
       # Varnish; the ORCID issuer is a name that does not resolve, so its token request fails at once without the network
       - ORCID_ISSUER=https://orcid.invalid
+      # the OpenID Connect issuer does not resolve either: its discovery document cannot be read, which the login answers
+      # with 503 and the token filter with an anonymous request (oauth/oidc-issuer-unreachable.sh)
+      - OIDC_PROVIDERS=test
+      - OIDC_TEST_ISSUER=https://oidc.invalid
+      - OIDC_TEST_LABEL=Test provider
     secrets:
       - google_client_id
       - google_client_secret
       - orcid_client_id
       - orcid_client_secret
+      - oidc_test_client_id
+      - oidc_test_client_secret
     volumes:
       - ./tests/http/config/dataspaces.trig:/var/linkeddatahub/datasets/dataspaces.trig:ro
       - ./tests/http/config/system.trig:/var/linkeddatahub/datasets/system.trig:ro
@@ -184,3 +191,7 @@ secrets:
     file: ./tests/http/config/oauth/orcid_client_id.txt
   orcid_client_secret:
     file: ./tests/http/config/oauth/orcid_client_secret.txt
+  oidc_test_client_id:
+    file: ./tests/http/config/oauth/oidc_test_client_id.txt
+  oidc_test_client_secret:
+    file: ./tests/http/config/oauth/oidc_test_client_secret.txt
