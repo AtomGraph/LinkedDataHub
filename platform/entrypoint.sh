@@ -919,17 +919,6 @@ for app in "${apps[@]}"; do
 
             namespace_ontology_dataset_path="/var/linkeddatahub/datasets/${app_folder}/namespace-ontology.trig"
             mkdir -p "$(dirname "$namespace_ontology_dataset_path")"
-            # the login and authorize endpoints of the OpenID Connect providers listed in OIDC_PROVIDERS, which anonymous agents
-            # reach as they do Google's and ORCID's. A provider listed after the app was seeded is added to the authorization by hand
-            oidc_access_to=""
-            for oidc_provider in $OIDC_PROVIDERS; do
-                case "$oidc_provider" in
-                    *[!a-z0-9-]*) printf "\n### Skipping OpenID Connect provider name '%s': not of the form [a-z0-9-]+\n" "$oidc_provider" ;;
-                    *) oidc_access_to="${oidc_access_to}, <${end_user_origin}/oauth2/login/${oidc_provider}>, <${end_user_origin}/oauth2/authorize/${oidc_provider}>" ;;
-                esac
-            done
-            export oidc_access_to
-
             export end_user_origin
             envsubst < namespace-ontology.trig.template > "$namespace_ontology_dataset_path"
 

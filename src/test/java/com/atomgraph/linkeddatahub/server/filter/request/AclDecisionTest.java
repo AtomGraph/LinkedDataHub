@@ -123,8 +123,7 @@ public class AclDecisionTest
         // the admin dataset of a fresh install: admin.trig and the namespace ontology, as the entrypoint loads them
         admin = DatasetFactory.create();
         parse(admin, Files.readString(Path.of("platform/datasets/admin.trig")), ADMIN);
-        parse(admin, Files.readString(Path.of("platform/namespace-ontology.trig.template")).replace("${end_user_origin}", END_USER.substring(0, END_USER.length() - 1)).
-            replace("${oidc_access_to}", ""), ADMIN); // no OpenID Connect providers listed: envsubst leaves the list empty
+        parse(admin, Files.readString(Path.of("platform/namespace-ontology.trig.template")).replace("${end_user_origin}", END_USER.substring(0, END_USER.length() - 1)), ADMIN);
         parse(admin, String.format("""
             <%1$s> { <%1$s#this> <http://xmlns.com/foaf/0.1/member> <%4$s> . }
             <%2$s> { <%2$s#this> <http://xmlns.com/foaf/0.1/member> <%5$s> . }

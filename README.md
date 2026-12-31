@@ -240,6 +240,10 @@ _:warning: Do not use blank nodes to identify applications or services. We recom
     <dd>Login with Google authentication is enabled when this value is provided</dd>
     <dt><code>google_client_secret</code></dt>
     <dd>Google's OAuth client secret</dd>
+    <dt><code>oidc_{name}_client_id</code></dt>
+    <dd>Client ID of the OpenID Connect provider <code>{name}</code> listed in <a href="#environment"><code>OIDC_PROVIDERS</code></a></dd>
+    <dt><code>oidc_{name}_client_secret</code></dt>
+    <dd>Client secret of the OpenID Connect provider <code>{name}</code></dd>
     <dt><code>credentials</code></dt>
     <dd>TriG dataset (<code>secrets/credentials.trig</code>) with service credentials such as SPARQL auth and <a href="#graph-versioning">graph versioning</a> tokens, merged into the system dataset at startup</dd>
   </dl>
@@ -251,6 +255,16 @@ _:warning: Do not use blank nodes to identify applications or services. We recom
   <dl>
     <dt><code>CATALINA_OPTS</code></dt>
     <dd>Tomcat's <a href="https://tomcat.apache.org/tomcat-9.0-doc/RUNNING.txt">command line options</a></dd>
+    <dt><code>OIDC_PROVIDERS</code></dt>
+    <dd>OpenID Connect providers agents may log in with (Microsoft Entra ID, Okta, Keycloak, ...), by short name (<code>[a-z0-9-]+</code>, not <code>google</code> or <code>orcid</code>) separated by spaces, in the order of their login buttons. Each provider <code>{name}</code> is configured by the variables below, named with the name in upper case and hyphens as underscores, and by the secrets <code>oidc_{name}_client_id</code> and <code>oidc_{name}_client_secret</code>. Its endpoints come from its issuer's discovery document. The redirect URI to register with the provider is <code>/oauth2/login/{name}</code> on the root dataspace. Its login addresses are open to agents that are not logged in, with no authorization to add</dd>
+    <dt><code>OIDC_{NAME}_ISSUER</code></dt>
+    <dd>Issuer identifier of the provider, required: for Entra ID <code>https://login.microsoftonline.com/{tenant-id}/v2.0</code> (a tenant's own; <code>common</code> and <code>organizations</code> are not accepted)</dd>
+    <dt><code>OIDC_{NAME}_LABEL</code></dt>
+    <dd>Name of the provider on its login button; the short name by default</dd>
+    <dt><code>OIDC_{NAME}_SCOPE</code></dt>
+    <dd>Scope a login asks for; by default <code>openid email profile</code>, and <code>offline_access</code> where the provider lists it</dd>
+    <dt><code>OIDC_{NAME}_TRUST_EMAIL</code></dt>
+    <dd><code>false</code> by default: a first login takes the provider's <code>email</code> claim only when its <code>email_verified</code> claim is true. <code>true</code> takes the address without it, which a first login then also uses to join an existing account with the same <code>foaf:mbox</code>. Set it only for a single organisation's tenant whose directory controls its email domain, so that no one but the organisation can give an account that address (Entra ID often sends no <code>email_verified</code>). Never for a provider anyone can sign up with</dd>
     <dt><code>SELF_SIGNED_CERT</code></dt>
     <dd><code>true</code> if the server certificate is self-signed</dd>
     <dt><code>SIGN_UP_CERT_VALIDITY</code></dt>

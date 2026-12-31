@@ -1,6 +1,6 @@
 ## [Unreleased]
 ### Added
-- Login with OpenID Connect providers (Microsoft Entra ID, Okta, Keycloak and the like), several at once, each configured by its issuer: `OIDC_PROVIDERS` lists them by name, and each has `OIDC_{NAME}_ISSUER`, optional `OIDC_{NAME}_LABEL`, `OIDC_{NAME}_SCOPE` and `OIDC_{NAME}_TRUST_EMAIL`, and the secrets `oidc_{name}_client_id` and `oidc_{name}_client_secret`; the endpoints come from the issuer's discovery document, the redirect URI is `/oauth2/login/{name}` (#687)
+- Login with OpenID Connect providers (Microsoft Entra ID, Okta, Keycloak and the like), several at once, each configured by its issuer: `OIDC_PROVIDERS` lists them by name, and each has `OIDC_{NAME}_ISSUER`, optional `OIDC_{NAME}_LABEL`, `OIDC_{NAME}_SCOPE` and `OIDC_{NAME}_TRUST_EMAIL`, and the secrets `oidc_{name}_client_id` and `oidc_{name}_client_secret`; the endpoints come from the issuer's discovery document, the redirect URI is `/oauth2/login/{name}` (#687). A provider's login addresses are open to agents that are not logged in, with no authorization to add; `TRUST_EMAIL` is false by default
 
 ### Changed
 - Refresh tokens are stored by issuer and subject; one stored by the subject alone is still found

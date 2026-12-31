@@ -45,12 +45,13 @@ import org.slf4j.LoggerFactory;
  * <li><code>OIDC_{NAME}_LABEL</code>: the provider's name on the login button, the name itself by default;</li>
  * <li><code>OIDC_{NAME}_SCOPE</code>: the scope asked for, by default <code>openid email profile</code> and
  * <code>offline_access</code> where the provider lists it;</li>
- * <li><code>OIDC_{NAME}_TRUST_EMAIL</code>: <code>true</code> takes the <code>email</code> claim as the agent's address
- * without <code>email_verified</code>, for a provider whose addresses its administrators set;</li>
+ * <li><code>OIDC_{NAME}_TRUST_EMAIL</code>, <code>false</code> by default: <code>true</code> takes the <code>email</code> claim as the
+ * agent's address without <code>email_verified</code>, and a first login joins an existing account with that address. Only
+ * for a single organisation's tenant whose directory controls its email domain;</li>
  * <li>the secrets <code>oidc_{name}_client_id</code> and <code>oidc_{name}_client_secret</code>, required.</li>
  * </ul>
  * The login is at <code>oauth2/authorize/{name}</code>, and <code>oauth2/login/{name}</code> on the root dataspace is the
- * redirect URI to register with the provider.
+ * redirect URI to register with the provider. Both are open to every agent ({@link com.atomgraph.linkeddatahub.server.filter.request.AuthorizationFilter#isLoginAddress}).
  *
  * @author Martynas Jusevičius {@literal <martynas@atomgraph.com>}
  */

@@ -114,10 +114,7 @@ upload's is `formal/uploads`' `upload_context`.
 
 Of `platform/namespace-ontology.trig.template` the model takes the owner's authorization alone. The template's other
 statements, such as the namespace ontology's own description (it no longer carries an `owl:versionInfo`), grant
-nothing, and a change to them leaves the model as it stands. The OAuth2 login access authorization grants
-anonymous reads of the login endpoints, whose list the entrypoint completes with the OpenID Connect providers it is
-given (`${oidc_access_to}`); it is an `acl:accessTo` grant like any other, over URIs that are no documents, and a change
-to its list leaves the model as it stands.
+nothing, and a change to them leaves the model as it stands.
 
 `app/admin/adm.ttl` also declares the admin app's views, which name the classes they apply to (`ldh:appliesTo`), the view
 of an authorization's agents among them. They say what a page shows and grant nothing, so a change to them leaves the
@@ -219,6 +216,10 @@ The other two are facts about the platform rather than its data, and nothing a r
 
 - **`rdfs:subClassOf*`:** fixed. Class axioms are admin data, and a write to them is an admin write.
 - **The read-allowed dataspace shortcut:** a dataspace marked readable skips the decision for `GET` and `HEAD`.
+- **The OpenID Connect login addresses:** a `GET` or `HEAD` of a configured provider's `oauth2/authorize/{name}` or
+  `oauth2/login/{name}` on the current dataspace skips the decision too (`AuthorizationFilter.isLoginAddress`), for every
+  agent: one not logged in has to reach them. They are no documents and hold nothing, and the decision over everything
+  else is this model's.
 - **Authentication:** WebID, OAuth and `On-Behalf-Of` delegation. The agent is an input.
 - **Uploads:** a file under `uploads/` has no graph of its own. Its context names it by its URI and
   `nfo:FileDataObject` only, and a read the decision does not grant there goes to `authorizeUpload`, which asks this

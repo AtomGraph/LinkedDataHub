@@ -182,3 +182,6 @@ workflow diffs that copy against the model's output.
 - Class statistics: `AuthorizationFilter` decides a request for the dataset description (`.well-known/void`) as one
   for the SPARQL endpoint, and the graph store updates the class counts after a write; neither reads nor writes an
   upload.
+- Login addresses: `AuthorizationFilter` opens a configured OpenID Connect provider's `oauth2/authorize/{name}` and
+  `oauth2/login/{name}` to every agent for `GET` and `HEAD` (`isLoginAddress`); neither is under `uploads/`, so no
+  upload is read through them.

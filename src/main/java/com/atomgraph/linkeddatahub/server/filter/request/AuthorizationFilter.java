@@ -102,6 +102,12 @@ public class AuthorizationFilter implements ContainerRequestFilter
             }
         }
 
+        if (isLoginAddress(request))
+        {
+            if (log.isTraceEnabled()) log.trace("Login address of an OpenID Connect provider, open to every agent: {}", request.getUriInfo().getAbsolutePath());
+            return;
+        }
+
         final Agent agent;
         if (request.getSecurityContext().getUserPrincipal() instanceof Agent) agent = ((Agent)(request.getSecurityContext().getUserPrincipal()));
         else agent = null; // public access
@@ -168,6 +174,25 @@ public class AuthorizationFilter implements ContainerRequestFilter
         if (authorizations == null && ACL.Read.equals(accessMode)) return authorizeUpload(request, agent);
 
         return authorizations;
+    }
+
+    /**
+     * Returns true if the request reads the login or authorize address of an OpenID Connect provider configured by its
+     * issuer, on the current dataspace. An agent that is not logged in has to reach them to log in, so they are open to
+     * every agent for <code>GET</code> and <code>HEAD</code>, whichever providers are configured, with no authorization to
+     * keep in step with the list.
+     *
+     * @param request current request
+     * @return true if the request reads a login address
+     */
+    public boolean isLoginAddress(ContainerRequestContext request)
+    {
+        if (!HttpMethod.GET.equals(request.getMethod()) && !HttpMethod.HEAD.equals(request.getMethod())) return false;
+
+        URI address = request.getUriInfo().getAbsolutePath();
+        return getSystem().getOIDCProviders().keySet().stream().anyMatch(name ->
+            address.equals(request.getUriInfo().getBaseUriBuilder().path(com.atomgraph.linkeddatahub.resource.oauth2.oidc.Login.class).build(name)) ||
+            address.equals(request.getUriInfo().getBaseUriBuilder().path(com.atomgraph.linkeddatahub.resource.oauth2.oidc.Authorize.class).build(name)));
     }
 
     /**

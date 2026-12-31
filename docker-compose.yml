@@ -93,6 +93,8 @@ services:
       # is configured by OIDC_{NAME}_ISSUER, whose discovery document gives its endpoints, and optionally OIDC_{NAME}_LABEL (its
       # name on the login button), OIDC_{NAME}_SCOPE and OIDC_{NAME}_TRUST_EMAIL, added to this list in an override file, and by
       # the secrets oidc_{name}_client_id and oidc_{name}_client_secret. Its redirect URI is /oauth2/login/{name}
+      # (TRUST_EMAIL is false by default; true only for a single organisation's tenant whose directory controls its email domain:
+      # a first login then joins an existing account with the same address. See README.md, Environment)
       - OIDC_PROVIDERS=${OIDC_PROVIDERS:-}
       # the SPARQL endpoints, beside this deployment's own dataspaces and mounts, trusted with what its agents may read,
       # separated by commas: a query naming any other SERVICE target is answered as an anonymous agent's
