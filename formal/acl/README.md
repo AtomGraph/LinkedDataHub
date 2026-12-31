@@ -114,7 +114,10 @@ upload's is `formal/uploads`' `upload_context`.
 
 Of `platform/namespace-ontology.trig.template` the model takes the owner's authorization alone. The template's other
 statements, such as the namespace ontology's own description (it no longer carries an `owl:versionInfo`), grant
-nothing, and a change to them leaves the model as it stands.
+nothing, and a change to them leaves the model as it stands. The OAuth2 login access authorization grants
+anonymous reads of the login endpoints, whose list the entrypoint completes with the OpenID Connect providers it is
+given (`${oidc_access_to}`); it is an `acl:accessTo` grant like any other, over URIs that are no documents, and a change
+to its list leaves the model as it stands.
 
 `app/admin/adm.ttl` also declares the admin app's views, which name the classes they apply to (`ldh:appliesTo`), the view
 of an authorization's agents among them. They say what a page shows and grant nothing, so a change to them leaves the
