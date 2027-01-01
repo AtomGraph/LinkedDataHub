@@ -262,7 +262,7 @@ _:warning: Do not use blank nodes to identify applications or services. We recom
     <dt><code>LOGIN_&lt;NAME&gt;_LABEL</code></dt>
     <dd>The words of the provider's sign-in button, after "Login with". The name by default ("Google" and "ORCID" for <code>google</code> and <code>orcid</code>)</dd>
     <dt><code>LOGIN_&lt;NAME&gt;_SCOPE</code></dt>
-    <dd>The scope asked for. <code>openid email profile</code> by default (<code>openid</code> for <code>orcid</code>)</dd>
+    <dd>The scope asked for. <code>openid email profile</code> by default, plus <code>offline_access</code> when the provider's discovery document lists it, so that it issues a refresh token (<code>openid</code> for <code>orcid</code>)</dd>
     <dt><code>LOGIN_&lt;NAME&gt;_TRUST_EMAIL</code></dt>
     <dd><code>true</code> to take the provider's <code>email</code> on a first login without <code>email_verified</code>, which Microsoft Entra ID often does not send. The address links the login to the agent who has it, so trust a provider only if its addresses are set by one organisation: a single tenant (<code>https://login.microsoftonline.com/&lt;tenant&gt;/v2.0</code>), never a multi-tenant issuer such as Entra's <code>common</code> or <code>organizations</code>, where anyone's tenant could claim anyone's address. Otherwise only a verified address is taken</dd>
   </dl>

@@ -64,7 +64,7 @@ public final class LoginProvider
 
     private final String name, label, scope, clientID, clientSecret;
     private final URI issuer;
-    private final boolean trustEmail;
+    private final boolean trustEmail, scopeConfigured;
     private final List<String> issuers;
     private final Map<String, String> authorizeParameters;
     private final LoginProviderMetadata metadata;
@@ -75,7 +75,7 @@ public final class LoginProvider
      * @param name name, matching {@link #NAME}
      * @param label the words of its sign-in button
      * @param issuer issuer, the only one whose ID tokens are accepted
-     * @param scope scope asked for, {@link #DEFAULT_SCOPE} if null
+     * @param scope scope asked for, {@link #defaultScope} if null
      * @param trustEmail true if a first login takes the provider's <code>email</code> without <code>email_verified</code>
      * @param clientID client ID
      * @param clientSecret client secret
@@ -91,7 +91,7 @@ public final class LoginProvider
      * @param name name, matching {@link #NAME}
      * @param label the words of its sign-in button
      * @param issuer issuer
-     * @param scope scope asked for, {@link #DEFAULT_SCOPE} if null
+     * @param scope scope asked for, {@link #defaultScope} if null
      * @param trustEmail true if a first login takes the provider's <code>email</code> without <code>email_verified</code>
      * @param clientID client ID
      * @param clientSecret client secret
@@ -110,7 +110,8 @@ public final class LoginProvider
         this.name = name;
         this.label = label != null && !label.isBlank() ? label : name;
         this.issuer = issuer;
-        this.scope = scope != null && !scope.isBlank() ? scope : DEFAULT_SCOPE;
+        this.scopeConfigured = scope != null && !scope.isBlank();
+        this.scope = scopeConfigured ? scope : defaultScope(name);
         this.trustEmail = trustEmail;
         this.clientID = clientID;
         this.clientSecret = clientSecret;
@@ -181,7 +182,6 @@ public final class LoginProvider
         if (issuer == null) issuer = defaultIssuer(name);
         if (issuer == null) throw new IllegalArgumentException("Login provider '" + name + "' has no issuer");
         if (label == null || label.isBlank()) label = defaultLabel(name);
-        if (scope == null || scope.isBlank()) scope = defaultScope(name);
 
         if (GOOGLE.equals(name))
         {
@@ -283,6 +283,20 @@ public final class LoginProvider
      */
     public String getScope()
     {
+        return scope;
+    }
+
+    /**
+     * Returns the scope a login asks for: the configured one as it is; otherwise the default, with
+     * {@value LoginProviderMetadata#OFFLINE_ACCESS} added when the provider lists it, so that it issues a refresh token.
+     *
+     * @param metadata the provider's endpoints and scopes
+     * @return space-separated scope
+     */
+    public String getScope(LoginProviderMetadata metadata)
+    {
+        if (!scopeConfigured && metadata.getScopesSupported().contains(LoginProviderMetadata.OFFLINE_ACCESS))
+            return scope + " " + LoginProviderMetadata.OFFLINE_ACCESS;
         return scope;
     }
 

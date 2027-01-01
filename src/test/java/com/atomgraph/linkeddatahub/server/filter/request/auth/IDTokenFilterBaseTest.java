@@ -380,6 +380,17 @@ public class IDTokenFilterBaseTest
         verify(system, never()).getRefreshToken(anyString(), anyString());
     }
 
+    /** A token of a provider whose keys cannot be read leaves the request anonymous instead of failing it */
+    @Test
+    public void testTokenOfUnreachableProviderNotAuthenticated()
+    {
+        ((TestIDTokenFilter) filter).unreachable = true;
+        sendCookie(createToken(Instant.now().plusSeconds(3600), rsa(keyPair)));
+
+        assertNull(filter.authenticate(request));
+        verify(system, never()).getRefreshToken(anyString(), anyString());
+    }
+
     /** The account is looked up by the token's issuer and subject together */
     @Test
     public void testAccountLookedUpByIssuerAndSubject()
@@ -521,6 +532,7 @@ public class IDTokenFilterBaseTest
         private final com.atomgraph.linkeddatahub.Application system;
         private final AdminDataspace adminDataspace;
         private String refreshedToken;
+        private boolean unreachable; // the provider's discovery document cannot be read
         private int accountQueries;
         private QuerySolutionMap lastBindings;
         private final com.atomgraph.linkeddatahub.model.Service localService = mock(com.atomgraph.linkeddatahub.model.Service.class);
@@ -576,6 +588,13 @@ public class IDTokenFilterBaseTest
         {
             if (refreshedToken == null) throw new IllegalStateException("No refresh expected");
             return JWT.decode(refreshedToken);
+        }
+
+        @Override
+        protected LoginProviderMetadata getMetadata(LoginProvider provider)
+        {
+            if (unreachable) throw new IllegalStateException("The discovery document cannot be read");
+            return super.getMetadata(provider);
         }
 
         @Override

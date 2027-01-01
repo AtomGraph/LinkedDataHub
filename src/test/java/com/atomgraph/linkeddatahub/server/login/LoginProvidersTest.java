@@ -23,6 +23,7 @@ import java.net.URI;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -232,6 +233,26 @@ public class LoginProvidersTest
         assertTrue(microsoft.isTrustEmail());
         assertEquals("microsoft-client", microsoft.getClientID());
         assertEquals("microsoft-secret", microsoft.getClientSecret());
+    }
+
+    /** A provider that lists offline_access is asked for it, so that it issues a refresh token, unless a scope is configured */
+    @Test
+    public void testOfflineAccessWhenListed()
+    {
+        URI issuer = URI.create("https://example.okta.com");
+        LoginProviderMetadata offline = new LoginProviderMetadata(URI.create("https://example.okta.com/authorize"), URI.create("https://example.okta.com/token"), null,
+            URI.create("https://example.okta.com/keys"), Set.of("openid", "email", "profile", "offline_access"));
+        LoginProviderMetadata online = new LoginProviderMetadata(URI.create("https://example.okta.com/authorize"), URI.create("https://example.okta.com/token"), null,
+            URI.create("https://example.okta.com/keys"));
+
+        LoginProvider defaulted = LoginProvider.of("okta", null, issuer, null, false, "client", "secret");
+        assertEquals("openid email profile offline_access", defaulted.getScope(offline));
+        assertEquals(LoginProvider.DEFAULT_SCOPE, defaulted.getScope(online));
+        assertEquals("openid email", LoginProvider.of("okta", null, issuer, "openid email", false, "client", "secret").getScope(offline));
+        LoginProvider orcid = LoginProvider.of("orcid", null, null, null, false, "client", "secret");
+        assertEquals(LoginProvider.ORCID_SCOPE, orcid.getScope(orcid.getMetadata())); // its endpoints are fixed and list no scopes
+        LoginProvider google = LoginProvider.of("google", null, null, null, false, "client", "secret");
+        assertEquals(LoginProvider.DEFAULT_SCOPE, google.getScope(google.getMetadata())); // asked with access_type=offline instead
     }
 
     /** TRUST_EMAIL is on only when it says true */

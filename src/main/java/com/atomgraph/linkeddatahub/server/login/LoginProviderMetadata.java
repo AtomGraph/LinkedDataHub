@@ -24,6 +24,8 @@ import jakarta.json.JsonValue;
 import jakarta.ws.rs.core.UriBuilder;
 import java.net.URI;
 import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * The endpoints of a login provider: where the browser is sent to sign in, where the code is exchanged for tokens, where
@@ -39,10 +41,14 @@ public final class LoginProviderMetadata
     /** Path of the discovery document, relative to the issuer */
     public static final String DISCOVERY_PATH = ".well-known/openid-configuration";
 
+    /** The scope that asks for a refresh token (OpenID Connect Core 1.0, 11) */
+    public static final String OFFLINE_ACCESS = "offline_access";
+
     private final URI authorizationEndpoint, tokenEndpoint, userInfoEndpoint, jwksURI;
+    private final Set<String> scopesSupported;
 
     /**
-     * Constructs the metadata.
+     * Constructs the metadata of a provider that lists no scopes.
      *
      * @param authorizationEndpoint authorization endpoint
      * @param tokenEndpoint token endpoint
@@ -51,6 +57,21 @@ public final class LoginProviderMetadata
      */
     public LoginProviderMetadata(URI authorizationEndpoint, URI tokenEndpoint, URI userInfoEndpoint, URI jwksURI)
     {
+        this(authorizationEndpoint, tokenEndpoint, userInfoEndpoint, jwksURI, Set.of());
+    }
+
+    /**
+     * Constructs the metadata.
+     *
+     * @param authorizationEndpoint authorization endpoint
+     * @param tokenEndpoint token endpoint
+     * @param userInfoEndpoint UserInfo endpoint, or null if the provider has none
+     * @param jwksURI URI of the provider's JSON Web Key Set
+     * @param scopesSupported the scopes the provider lists (<code>scopes_supported</code>)
+     */
+    public LoginProviderMetadata(URI authorizationEndpoint, URI tokenEndpoint, URI userInfoEndpoint, URI jwksURI, Set<String> scopesSupported)
+    {
+        this.scopesSupported = Set.copyOf(Objects.requireNonNull(scopesSupported, "scopesSupported is required"));
         this.authorizationEndpoint = Objects.requireNonNull(authorizationEndpoint, "authorization_endpoint is required");
         this.tokenEndpoint = Objects.requireNonNull(tokenEndpoint, "token_endpoint is required");
         this.userInfoEndpoint = userInfoEndpoint;
@@ -99,7 +120,18 @@ public final class LoginProviderMetadata
         return new LoginProviderMetadata(uri(document, "authorization_endpoint", true),
             uri(document, "token_endpoint", true),
             uri(document, "userinfo_endpoint", false),
-            uri(document, "jwks_uri", true));
+            uri(document, "jwks_uri", true),
+            strings(document, "scopes_supported"));
+    }
+
+    private static Set<String> strings(JsonObject document, String key)
+    {
+        JsonValue value = document.get(key);
+        if (!(value instanceof JsonArray array)) return Set.of();
+        return array.stream().
+            filter(JsonString.class::isInstance).
+            map(item -> ((JsonString) item).getString()).
+            collect(Collectors.toUnmodifiableSet());
     }
 
     private static String string(JsonObject document, String key)
@@ -160,6 +192,16 @@ public final class LoginProviderMetadata
     public URI getJWKSURI()
     {
         return jwksURI;
+    }
+
+    /**
+     * Returns the scopes the provider lists.
+     *
+     * @return scopes, empty if it lists none
+     */
+    public Set<String> getScopesSupported()
+    {
+        return scopesSupported;
     }
 
 }

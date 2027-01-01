@@ -105,7 +105,7 @@ public class Authorize extends AuthorizeBase
     @Override
     protected String getScope()
     {
-        return getProvider().getScope();
+        return getProvider().getScope(metadata(getSystem(), getProvider()));
     }
 
     @Override

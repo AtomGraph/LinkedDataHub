@@ -20,6 +20,7 @@ import jakarta.json.Json;
 import jakarta.json.JsonObject;
 import jakarta.json.JsonObjectBuilder;
 import java.net.URI;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -64,6 +65,16 @@ public class LoginProviderMetadataTest
         assertEquals(URI.create("https://login.example.com/tenant/oauth2/v2.0/token"), metadata.getTokenEndpoint());
         assertEquals(URI.create("https://graph.example.com/oidc/userinfo"), metadata.getUserInfoEndpoint());
         assertEquals(URI.create("https://login.example.com/tenant/discovery/v2.0/keys"), metadata.getJWKSURI());
+    }
+
+    /** The scopes a provider lists are read; a provider that lists none has none */
+    @Test
+    public void testScopesSupported()
+    {
+        JsonObject listed = document(ISSUER.toString()).add("scopes_supported", Json.createArrayBuilder().add("openid").add("offline_access")).build();
+
+        assertEquals(Set.of("openid", "offline_access"), LoginProviderMetadata.parse(listed, ISSUER).getScopesSupported());
+        assertEquals(Set.of(), LoginProviderMetadata.parse(document(ISSUER.toString()).build(), ISSUER).getScopesSupported());
     }
 
     /** A provider without a UserInfo endpoint is usable: the ID token's claims are what there is */
