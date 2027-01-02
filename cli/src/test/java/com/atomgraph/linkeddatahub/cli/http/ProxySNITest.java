@@ -73,7 +73,9 @@ public class ProxySNITest
             acceptor.start();
 
             URI proxy = URI.create("https://127.0.0.1:" + server.getLocalPort() + "/");
-            LDHClient client = new LDHClient(ClientFactory.createClient(ClientFactoryTest.keyStorePath(), "changeit", proxy), new MediaTypes());
+            LDHClient client = new LDHClient(ClientFactory.builder().certificate(ClientFactoryTest.keyStorePath(), "changeit").proxy(proxy).
+                verifyServer(false). // the stub's certificate is for none of the names below: what is checked is the name sent
+                build(), new MediaTypes());
             // the end-user dataspace, its admin dataspace, then the end-user one again: what make-public does
             for (String uri : List.of("https://docs.example.org/", "https://admin.docs.example.org/", "https://docs.example.org/"))
                 try (Response response = client.head(URI.create(uri), new MediaType[] { MediaType.WILDCARD_TYPE }))

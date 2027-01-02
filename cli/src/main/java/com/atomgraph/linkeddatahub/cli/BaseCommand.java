@@ -23,6 +23,7 @@ import com.atomgraph.linkeddatahub.cli.http.LDHClient;
 import com.atomgraph.linkeddatahub.cli.http.Links;
 import com.atomgraph.linkeddatahub.cli.mixin.CertAuthMixin;
 import com.atomgraph.linkeddatahub.cli.mixin.ProxyMixin;
+import com.atomgraph.linkeddatahub.cli.mixin.ServerVerifyMixin;
 import com.atomgraph.linkeddatahub.rdf.vocabulary.LDS;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.HttpHeaders;
@@ -49,7 +50,7 @@ import picocli.CommandLine.ParameterException;
 import picocli.CommandLine.Spec;
 
 /**
- * Base class for all commands: WebID certificate authentication, proxy handling
+ * Base class for all commands: WebID certificate authentication, server verification, proxy handling
  * and shared RDF/HTTP helpers.
  *
  * @author Martynas Jusevičius {@literal <martynas@atomgraph.com>}
@@ -76,6 +77,9 @@ public abstract class BaseCommand implements Callable<Integer>
     @Mixin
     private ProxyMixin proxyMixin;
 
+    @Mixin
+    private ServerVerifyMixin serverVerify;
+
     private LDHClient client;
 
     /**
@@ -88,7 +92,13 @@ public abstract class BaseCommand implements Callable<Integer>
         if (client == null)
         {
             getCertAuth().validate(getSpec());
-            client = new LDHClient(ClientFactory.createClient(getCertAuth().getCertFile(), getCertAuth().getCertPassword(), getProxyMixin().getProxy()),
+            getServerVerify().validate(getSpec());
+            client = new LDHClient(ClientFactory.builder().
+                certificate(getCertAuth().getCertFile(), getCertAuth().getCertPassword()).
+                proxy(getProxyMixin().getProxy()).
+                verifyServer(getServerVerify().isVerifyServer()).
+                trustStore(getServerVerify().getCaFile(), getServerVerify().getCaPassword()).
+                build(),
                 new MediaTypes());
         }
 
@@ -306,6 +316,16 @@ public abstract class BaseCommand implements Callable<Integer>
     protected ProxyMixin getProxyMixin()
     {
         return proxyMixin;
+    }
+
+    /**
+     * Returns the server certificate options.
+     *
+     * @return server verification mixin
+     */
+    protected ServerVerifyMixin getServerVerify()
+    {
+        return serverVerify;
     }
 
 }

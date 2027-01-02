@@ -30,6 +30,8 @@ FOAF_AGENT="http://xmlns.com/foaf/0.1/Agent"
 export LDH_BASE="$base"
 export LDH_CERT_FILE="${OWNER_CERT_KEYSTORE:-${root}/tests/http/ssl/owner/keystore.p12}"
 export LDH_CERT_PASSWORD="${OWNER_CERT_PWD:-$(cat "${root}/secrets/owner_cert_password.txt")}"
+# ldh verifies the server against the stack's self-signed certificate, beside the owner's keystore
+[ "${LDH_INSECURE:-}" = true ] || export LDH_CACERT="${LDH_CACERT:-$(dirname "$LDH_CERT_FILE")/../server/server.crt}"
 
 hash ldh 2>/dev/null || { echo >&2 "ldh not on \$PATH (make cli). Aborting."; exit 1; }
 

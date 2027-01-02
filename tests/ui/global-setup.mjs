@@ -6,7 +6,7 @@ import { delimiter, join } from 'node:path';
 import { accessSync, constants } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { get } from './lib/http.mjs';
-import { adminBase, composedSefPrefix, endUserBase, localSef, remoteEndUserBase, repoRoot, sefDir, sefPath } from './lib/stack.mjs';
+import { adminBase, composedSefPrefix, endUserBase, localSef, remoteEndUserBase, repoRoot, sefDir, sefPath, serverCert } from './lib/stack.mjs';
 import { fixtures as fixtureUris, itemCount, seed, teardown } from './lib/fixtures.mjs';
 import { seedTaxonomy, taxonomyPackage, teardownTaxonomy, waitForPackageStylesheet } from './lib/taxonomy.mjs';
 
@@ -88,6 +88,11 @@ function cli() {
             + `            export PATH="${join(repoRoot, 'cli/bin')}:$PATH"`);
     }
     console.log('  ldh        on $PATH');
+    if (process.env.LDH_INSECURE !== 'true' && !existsSync(serverCert)) {
+        throw new Error(`ldh verifies the server, and its certificate is not at ${serverCert}.\n`
+            + `        Name the stack's server certificate with:\n`
+            + `            export LDH_CACERT=<checkout>/ssl/server/server.crt`);
+    }
 }
 
 // Does the browser run the code in the working tree? Local-only by construction:

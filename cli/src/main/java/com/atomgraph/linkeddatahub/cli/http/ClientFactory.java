@@ -30,6 +30,7 @@ import javax.net.ssl.KeyManager;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManager;
+import javax.net.ssl.TrustManagerFactory;
 import javax.net.ssl.X509TrustManager;
 import org.apache.http.conn.ssl.NoopHostnameVerifier;
 import org.glassfish.jersey.apache.connector.ApacheConnectorProvider;
@@ -43,11 +44,12 @@ import org.glassfish.jersey.media.multipart.MultiPartFeature;
  * Builds a Jersey HTTP client, by default authenticated with the agent's WebID client certificate, read
  * from a PKCS12 keystore or a PEM file by {@link Credentials}.
  * <p>
- * {@link #createClient(Path, String, URI)} is the client the <code>ldh</code> commands use. It mirrors
- * <code>Application.getClient()</code> in LinkedDataHub, with server certificate checks disabled
- * (equivalent of <code>curl -k</code> against self-signed dev instances) and redirects not followed.
- * {@link #builder()} starts from the same defaults and lets a program that uses this module as a library
- * change them: verify the server, leave the certificate out, follow redirects, set timeouts.
+ * {@link #createClient(Path, String, URI)} builds the client the <code>ldh</code> commands use by default. It mirrors
+ * <code>Application.getClient()</code> in LinkedDataHub, except that it verifies the server, as <code>curl</code>
+ * does without <code>-k</code>, and does not follow redirects. {@link #builder()} starts from the same defaults and
+ * lets a program that uses this module as a library change them: trust other authorities (a development
+ * instance's self-signed certificate), stop verifying the server, leave the certificate out, follow redirects,
+ * set timeouts.
  *
  * @author Martynas Jusevičius {@literal <martynas@atomgraph.com>}
  */
@@ -57,8 +59,8 @@ public final class ClientFactory
     private ClientFactory() { }
 
     /**
-     * Builds the client instance the <code>ldh</code> commands use: authenticated with the certificate,
-     * not verifying the server, not following redirects, without timeouts.
+     * Builds the client instance the <code>ldh</code> commands use by default: authenticated with the certificate,
+     * verifying the server against the JDK's trusted authorities and the host name, not following redirects, without timeouts.
      *
      * @param certFile PKCS12 keystore or PEM file with the WebID certificate and private key
      * @param certPassword keystore password, or the passphrase of an encrypted PEM key; null for an unencrypted PEM
@@ -93,7 +95,9 @@ public final class ClientFactory
         private Path certFile;
         private String certPassword;
         private URI proxy;
-        private boolean verifyServer;
+        private boolean verifyServer = true;
+        private Path trustFile;
+        private String trustPassword;
         private boolean followRedirects;
         private Duration connectTimeout;
         private Duration readTimeout;
@@ -132,9 +136,11 @@ public final class ClientFactory
          * Sets whether the server's certificate is checked. When it is, the certificate has to chain to
          * a certificate authority the JDK trusts (its default trust store, or the one named by
          * <code>javax.net.ssl.trustStore</code>) and has to be issued for the host name of the request.
-         * When it is not, which is the default, any certificate is accepted, as with <code>curl -k</code>:
-         * right for a development instance with a self-signed certificate and for nothing else, because
-         * the client certificate and every write go to whoever answers at the address.
+         * It is by default. When it is not, any certificate is accepted, as with <code>curl -k</code>: the client
+         * certificate and every write then go to whoever answers at the address. A development instance with a
+         * self-signed certificate is better verified against that certificate, with {@link #trustStore(Path, String)}.
+         * <p>
+         * {@link #trustStore(Path, String)} replaces the JDK's certificate authorities with others.
          *
          * @param verifyServer true to check the server's certificate and host name
          * @return this builder
@@ -142,6 +148,24 @@ public final class ClientFactory
         public Builder verifyServer(boolean verifyServer)
         {
             this.verifyServer = verifyServer;
+            return this;
+        }
+
+        /**
+         * Sets the certificate authorities the server's certificate has to chain to, in place of the JDK's,
+         * as <code>curl --cacert</code> does: a PEM file of certificates (a self-signed server certificate
+         * itself, or the authority that issued it) or a PKCS12 trust store. The host name is checked as well, and
+         * a client given one cannot be built with {@link #verifyServer(boolean)} off.
+         *
+         * @param trustFile PEM file of certificates, or PKCS12 trust store; null for the JDK's
+         * @param trustPassword password of a PKCS12 trust store; null for a PEM file
+         * @return this builder
+         * @see Credentials#loadTrustStore(Path, String)
+         */
+        public Builder trustStore(Path trustFile, String trustPassword)
+        {
+            this.trustFile = trustFile;
+            this.trustPassword = trustPassword;
             return this;
         }
 
@@ -186,10 +210,30 @@ public final class ClientFactory
          * Builds the client instance.
          *
          * @return client instance
-         * @throws IllegalArgumentException if the certificate cannot be loaded
+         * @throws IllegalArgumentException if the certificate or the trust store cannot be loaded
+         * @throws IllegalStateException if a trust store is given and server verification is turned off
          */
         public Client build()
         {
+            if (trustFile != null && !verifyServer)
+                throw new IllegalStateException("A trust store is given, but the server is not to be verified: the two contradict each other");
+
+            TrustManager[] trustManagers = null; // null trust managers are the JDK's default ones
+            if (!verifyServer) trustManagers = new TrustManager[] { TRUST_ALL };
+            else if (trustFile != null)
+            {
+                try
+                {
+                    TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+                    tmf.init(Credentials.loadTrustStore(trustFile, trustPassword));
+                    trustManagers = tmf.getTrustManagers();
+                }
+                catch (GeneralSecurityException ex)
+                {
+                    throw new IllegalArgumentException("Could not set up server verification with '" + trustFile + "': " + ex.getMessage(), ex);
+                }
+            }
+
             SSLContext ctx;
             try
             {
@@ -204,8 +248,7 @@ public final class ClientFactory
                 }
 
                 ctx = SSLContext.getInstance("TLS");
-                // null trust managers are the JDK's default ones
-                ctx.init(keyManagers, verifyServer ? null : new TrustManager[] { TRUST_ALL }, new SecureRandom());
+                ctx.init(keyManagers, trustManagers, new SecureRandom());
             }
             catch (GeneralSecurityException ex)
             {

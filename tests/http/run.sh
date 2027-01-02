@@ -25,6 +25,15 @@ do
     [ -f "$keystore" ] || { echo >&2 "PKCS12 keystore not found next to the certificate: $keystore. Aborting."; exit 1; }
 done
 
+# ldh verifies the server, so it is given the stack's self-signed server certificate, which
+# server-cert-gen.sh writes to ssl/server/ beside ssl/owner/. LDH_CACERT names another one
+if [ -z "${LDH_CACERT:-}" ]; then
+    LDH_CACERT="$(dirname "$OWNER_CERT_FILE")/../server/server.crt"
+    [ -f "$LDH_CACERT" ] || { echo >&2 "Server certificate not found: $LDH_CACERT. Set LDH_CACERT to the stack's server certificate. Aborting."; exit 1; }
+    LDH_CACERT="$(realpath "$LDH_CACERT")"
+fi
+export LDH_CACERT
+
 export STATUS_OK=200
 export STATUS_DELETE_SUCCESS='200|204'
 export STATUS_PATCH_SUCCESS='200|201|204'

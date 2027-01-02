@@ -94,14 +94,15 @@ runnable jar the launcher and the release archive take, is built beside it and i
 logs nothing (`slf4j-nop`), and leaves that choice to a program that depends on it: there it is optional.
 
 `ClientFactory.createClient(certFile, certPassword, proxy)` builds the client the commands use: it
-authenticates with the certificate, does not verify the server, does not follow redirects and has no
-timeouts. `ClientFactory.builder()` starts from the same defaults and changes what a program needs changed:
+authenticates with the certificate, verifies the server against the JDK's trusted authorities, does not
+follow redirects and has no timeouts. `ClientFactory.builder()` starts from the same defaults and changes what a program needs changed:
 
 ```java
 Client client = ClientFactory.builder().
     certificate(certFile, certPassword). // left out: an anonymous client, which presents no certificate
     proxy(proxy).
-    verifyServer(true).                  // the JDK's trust store and the host name check
+    trustStore(caFile, null).            // these authorities in place of the JDK's; the host name is checked all the same
+    // verifyServer(false).              // or no verification at all, as curl -k: not with trustStore
     followRedirects(true).               // for reads; a redirected write did not happen where it was sent
     connectTimeout(Duration.ofSeconds(10)).
     readTimeout(Duration.ofSeconds(60)).
@@ -109,9 +110,12 @@ Client client = ClientFactory.builder().
 LDHClient ldh = new LDHClient(client, new MediaTypes());
 ```
 
-With `verifyServer(true)` the server's certificate has to chain to an authority the JDK trusts (its default
-trust store, or the one named by `javax.net.ssl.trustStore`) and has to be issued for the host name of the
-request. A program that talks to anything but a development instance should set it.
+By default the server's certificate has to chain to an authority the JDK trusts (its default trust store, or
+the one named by `javax.net.ssl.trustStore`) and has to be issued for the host name of the request.
+`trustStore(file, password)` trusts the authorities of a PEM file of certificates, or of a PKCS12 trust store
+(which needs its password), in place of the JDK's: a development instance's self-signed certificate, for
+one. `verifyServer(false)` accepts any server, as `curl -k` does, and a client given both is refused when
+it is built.
 
 `Credentials.load(certFile, password)` gives the keystore alone. A PKCS12 keystore is never opened with a
 `null` password: one protected with an empty password takes `""`.
@@ -127,10 +131,12 @@ Commands authenticate with the agent's WebID client certificate, in either forma
 ```bash
 ldh get --accept text/turtle \
   -c ssl/owner/keystore.p12 -p "$OWNER_CERT_PWD" \
+  --cacert ssl/server/server.crt \
   https://localhost:4443/
 
 ldh get --accept text/turtle \
   -c ssl/owner/cert.pem -p "$OWNER_CERT_PWD" \
+  --cacert ssl/server/server.crt \
   https://localhost:4443/
 ```
 
@@ -147,9 +153,40 @@ authentication needs both), a PKCS#1 or SEC1 key (`BEGIN RSA PRIVATE KEY`, `BEGI
 which the JDK cannot read and which the error offers to convert with
 `openssl pkcs8 -topk8`, and a file that is neither format.
 
-Server certificates are not validated (equivalent of `curl -k`), matching the shell scripts'
-behavior against self-signed development instances. A program that uses the CLI [as a library](#as-a-library)
-can build a client that validates them.
+### Server verification
+
+`ldh` verifies the server, as `curl` does: the server's certificate has to chain to an authority the JDK
+trusts (its default trust store, or the one named by `javax.net.ssl.trustStore`) and has to be issued for
+the host name of the request. A server that fails verification is refused while the connection is set up,
+before the client certificate or any request is sent.
+
+A development instance's certificate is self-signed, which no authority vouches for. Give it to `--cacert`:
+
+```bash
+ldh get --accept text/turtle \
+  -c ssl/owner/keystore.p12 -p "$OWNER_CERT_PWD" \
+  --cacert ssl/server/server.crt \
+  https://localhost:4443/
+```
+
+- `--cacert CA_FILE` trusts the certificates of `CA_FILE` instead of the JDK's, as `curl --cacert` does:
+  a PEM file of one or more certificates (the authority that issued the server's certificate, or a
+  self-signed server certificate itself), or a PKCS12 trust store, whose password goes to
+  `--cacert-password`. The host name is checked all the same. `ssl/server/server.crt`, which
+  `bin/server-cert-gen.sh` writes, names the host and every subdomain of it (`*.HOST`), so it covers the
+  root dataspace and its admin origin. A dataspace at a subdomain has its admin origin one level further
+  down (`admin.inventory.localhost`), which `*.HOST` does not cover: generate the certificate with that
+  dataspace's wildcard as well (`bin/server-cert-gen.sh .env nginx ssl '*.inventory.localhost'`, or
+  `make cert CERT_NAMES='*.inventory.localhost'`) and restart nginx.
+- `-k/--insecure` accepts any server, as `curl -k` does. The client certificate and every request then go to
+  whoever answers at the address, so it is for a throwaway instance whose certificate is not at hand, and
+  nothing else. `--no-insecure` turns it off again over `LDH_INSECURE=true`.
+
+`--cacert` and `-k` contradict each other, and a command given both (either of them from the environment
+included) is refused as a usage error rather than one of them ignored.
+
+A program that uses the CLI [as a library](#as-a-library) gets the same: its client verifies the server
+unless built with `verifyServer(false)`, and `trustStore(file, password)` is `--cacert`.
 
 ### Environment variable defaults
 
@@ -161,6 +198,9 @@ Repeated options can be set once via environment variables:
 | `LDH_CERT_PASSWORD` | `-p`, `--cert-password` |
 | `LDH_BASE` | `BASE_URI`, the positional of the dataspace-addressing commands |
 | `LDH_PROXY` | `--proxy` |
+| `LDH_INSECURE` | `-k`, `--insecure` (`true` or `false`) |
+| `LDH_CACERT` | `--cacert` |
+| `LDH_CACERT_PASSWORD` | `--cacert-password` |
 
 The commands that address no document of their own take the dataspace's base URI as their positional
 argument instead, where every other command puts its target: the `packages` family,
@@ -193,6 +233,7 @@ ldh admin import ontology --file admin/model/ns.ttl
 
 ```bash
 export LDH_CERT_FILE=ssl/owner/keystore.p12 LDH_CERT_PASSWORD=... LDH_BASE=https://localhost:4443/
+export LDH_CACERT=ssl/server/server.crt # the development instance's self-signed certificate
 
 ldh create container --parent "$LDH_BASE" --title "Some" --slug some
 ldh create item --container https://localhost:4443/some/ --title "My item" --slug my-item
@@ -448,6 +489,8 @@ Local certificate tooling (`webid-keygen.sh`, `webid-keygen-pem.sh`, `webid-uri.
   origin), and the ones that act on the dataspace itself take its base URI as the positional argument.
 - `-f/--cert-pem-file` is now `-c/--cert` and takes either the PKCS12 keystore or the PEM the
   scripts fed `curl -E`, whichever is at hand.
+- The server is verified, where the scripts ran `curl -k`: `--cacert ssl/server/server.crt` verifies a
+  development instance, and `-k/--insecure` does what the scripts did.
 - `admin create group` writes the `--name` value into `foaf:name`/`dct:title` (the script wrote an
   unset variable, producing empty literals).
 - `add generic-service` drops the documented-but-unparsed `--slug` option.

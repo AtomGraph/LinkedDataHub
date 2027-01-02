@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { adminBase, endUserBase, ownerKeystore, ownerPassword, remoteAdminBase, remoteEndUserBase } from './stack.mjs';
+import { adminBase, endUserBase, ownerKeystore, ownerPassword, remoteAdminBase, remoteEndUserBase, serverCert } from './stack.mjs';
 
 const slug = 'ui-fixtures';
 // Named once, because a pivot onto the container answers with this title and a spec asserts it.
@@ -147,12 +147,15 @@ export const itemTitle = n => `Fixture item ${String(n).padStart(2, '0')}`;
 export const itemKind = n => kinds[n % kinds.length];
 export const itemNumbers = () => Array.from({ length: itemCount }, (_, i) => i + 1);
 
-function ldhEnv() {
+// LDH_INSECURE=true, for a stack whose certificate is not at hand, turns the verification off instead:
+// ldh refuses the two together
+export function ldhEnv() {
     return {
         ...process.env,
         LDH_CERT_FILE: ownerKeystore,
         LDH_CERT_PASSWORD: ownerPassword(),
         LDH_BASE: endUserBase,
+        ...(process.env.LDH_INSECURE === 'true' ? {} : { LDH_CACERT: serverCert }),
     };
 }
 

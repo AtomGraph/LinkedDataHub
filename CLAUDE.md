@@ -177,6 +177,7 @@ script → command table and the behavioral differences from the scripts.
 
 ```bash
 make cli && export PATH="$PWD/cli/bin:$PATH"
+export LDH_CACERT="$PWD/ssl/server/server.crt" # ldh verifies the server; this is the instance's self-signed certificate
 
 ldh create container --parent "$LDH_BASE" --title "Some" --slug some
 ldh admin add agent --agent "$AGENT_URI" "${ADMIN_BASE}acl/groups/writers/"
@@ -225,7 +226,9 @@ profile attaches the sources and javadoc jars and signs them, which is what
 `<releaseProfiles>release</releaseProfiles>` gets the platform.
 
 `LDH_CERT_FILE`, `LDH_CERT_PASSWORD`, `LDH_BASE` and `LDH_PROXY` supply defaults for `-c`, `-p`,
-`-b` and `--proxy`. `-c/--cert` takes either format the agent's credential comes in — a PKCS12
+`-b` and `--proxy`. The server is verified, as `curl` does: `--cacert` (`LDH_CACERT`) trusts the
+development instance's self-signed `ssl/server/server.crt` in place of the JDK's authorities, and
+`-k/--insecure` (`LDH_INSECURE`) turns verification off; the two together are refused. `-c/--cert` takes either format the agent's credential comes in — a PKCS12
 keystore or a PEM file with the certificate and its PKCS#8 private key — told apart by content, not
 by extension. Commands that create or append to a document print its URL as the only line on
 stdout (diagnostics go to stderr), so `item=$(ldh create item ...)` works; exit codes are `0`

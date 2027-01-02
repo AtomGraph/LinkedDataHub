@@ -4,7 +4,7 @@
 // pointed at the same instance with one set of exports.
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 export const repoRoot = fileURLToPath(new URL('../../..', import.meta.url));
 
@@ -39,6 +39,10 @@ export const remoteAdminBase = () => {
 // ldh reads the PKCS12 keystore; the PEM beside it is what curl -E takes. Playwright
 // wants the keystore too, so the suite never touches the PEM.
 export const ownerKeystore = process.env.OWNER_CERT_KEYSTORE ?? join(repoRoot, 'ssl/owner/keystore.p12');
+
+// ldh verifies the server, so it is given the stack's self-signed certificate, which server-cert-gen.sh
+// writes to ssl/server/ beside ssl/owner/. LDH_CACERT names another one.
+export const serverCert = process.env.LDH_CACERT ?? join(dirname(ownerKeystore), '../server/server.crt');
 const ownerPasswordFile = process.env.OWNER_CERT_PASSWORD_FILE ?? join(repoRoot, 'secrets/owner_cert_password.txt');
 
 // Read, never inline. Every ad-hoc script so far hardcoded this passphrase.

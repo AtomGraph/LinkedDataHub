@@ -1,15 +1,20 @@
 #!/usr/bin/env bash
 set -e
 
-if [ "$#" -ne 3 ]; then
-    echo "Usage:   $0" '$env_file $proxy_host $out_folder' >&2
+if [ "$#" -lt 3 ]; then
+    echo "Usage:   $0" '$env_file $proxy_host $out_folder [$extra_name ...]' >&2
     echo "Example: $0 .env nginx ssl" >&2
+    echo "Example: $0 .env nginx ssl '*.inventory.localhost'" >&2
     exit 1
 fi
 
 env_file="$1"
 proxy_host="$2"
 out_folder="$3"
+shift 3
+# more names for the certificate, e.g. '*.inventory.localhost': a wildcard covers one label, so the admin origin
+# of a dataspace at a subdomain (admin.inventory.localhost) is covered only by a wildcard of its own
+extra_names=("$@")
 server_cert="${out_folder}/server/server.crt"
 server_public_key="${out_folder}/server/server.key"
 
@@ -79,6 +84,16 @@ else
         san="subjectAltName=DNS:$(envProp "HOST"),DNS:*.$(envProp "HOST")" # hostname
     fi
 fi
+
+for name in "${extra_names[@]}"; do
+    if [[ "$name" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+        san="${san},IP:${name}"
+    else
+        san="${san},DNS:${name}"
+    fi
+done
+
+printf "\n### Certificate names: %s\n" "${san#subjectAltName=}"
 
 # openssl <= 1.1.1
 openssl req -x509 -newkey rsa:4096 -sha256 -days 3650 -nodes \

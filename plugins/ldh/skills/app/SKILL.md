@@ -25,11 +25,14 @@ References:
 - A document is not the thing it describes. The topic is `<doc#this>`, linked with
   `foaf:primaryTopic`, and its properties go there.
 - Setup: start every Bash command that runs `ldh` with
-  `export LDH_BASE='${user_config.ldh_base}' LDH_CERT_FILE='${user_config.cert_file}';`, the plugin's
+  `export LDH_BASE='${user_config.ldh_base}' LDH_CERT_FILE='${user_config.cert_file}' LDH_CACERT='${user_config.server_cert}';`, the plugin's
   settings (`/plugin` → ldh → configure); a variable set in one Bash command is gone by the next. The
   certificate's password is the plugin's password setting, which `ldh` already has. If a setting is missing
   or `ldh` reports a missing password, ask the user to set it in the plugin's settings: never read `secrets/`,
-  search the disk for a certificate or a password, or guess one.
+  search the disk for a certificate or a password, or guess one. `ldh` verifies the server: if it reports a
+  certificate error ('PKIX path', 'doesn't match any of the subject alternative names'), ask the user to set
+  the server certificate setting, or to add the dataspace's name to it (ldh:dataspace, step 4); never
+  add `-k` unless the user asks for it.
 - **Use an `ldh` that matches the instance.** Build it from the same LinkedDataHub checkout or release
   as the running image (`ldh --version`). An instance whose end-user responses carry no
   `https://w3id.org/atomgraph/linkeddatahub/dataspaces#admin` `Link` (check with `ldh get --head --accept text/turtle "$LDH_BASE"`)
