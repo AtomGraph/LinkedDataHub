@@ -90,6 +90,57 @@ public final class Credentials
     }
 
     /**
+     * Loads the certificate authorities a server's certificate has to chain to into a trust store.
+     * <p>
+     * Two formats are accepted, told apart by content as in {@link #load(Path, String)}: a PEM file of one
+     * or more certificates, the bundle <code>curl --cacert</code> takes, and a PKCS12 trust store. Every
+     * certificate of a PEM file is trusted, and anything else in it is ignored; a PKCS12 trust store needs
+     * its password.
+     *
+     * @param trustFile PEM file of certificates, or PKCS12 trust store
+     * @param password trust store password; ignored for a PEM file
+     * @return trust store holding the trusted certificates
+     * @throws IllegalArgumentException if the file cannot be read, is of neither format, holds no certificate, or needs a password that is missing or wrong
+     */
+    public static KeyStore loadTrustStore(Path trustFile, String password)
+    {
+        if (isPKCS12(trustFile))
+        {
+            KeyStore trustStore = loadPKCS12(trustFile, password);
+            try
+            {
+                if (trustStore.size() == 0) throw new IllegalArgumentException("No certificate in trust store '" + trustFile + "'");
+            }
+            catch (GeneralSecurityException ex)
+            {
+                throw new IllegalArgumentException("Could not read trust store '" + trustFile + "': " + ex.getMessage(), ex);
+            }
+
+            return trustStore;
+        }
+
+        String pem = readString(trustFile);
+        if (!pem.contains(begin(CERTIFICATE)))
+            throw new IllegalArgumentException("No certificate in '" + trustFile + "': expected a PEM file of certificates, or a PKCS12 trust store");
+
+        try
+        {
+            CertificateFactory certFactory = CertificateFactory.getInstance("X.509");
+            KeyStore trustStore = KeyStore.getInstance("PKCS12");
+            trustStore.load(null, null);
+            int i = 0;
+            for (byte[] der : blocks(pem, CERTIFICATE))
+                trustStore.setCertificateEntry("ca-" + i++, certFactory.generateCertificate(new ByteArrayInputStream(der)));
+
+            return trustStore;
+        }
+        catch (IOException | GeneralSecurityException ex)
+        {
+            throw new IllegalArgumentException("Could not load the certificates from '" + trustFile + "': " + ex.getMessage(), ex);
+        }
+    }
+
+    /**
      * Returns whether opening the credential needs a password: a PKCS12 keystore always does, a PEM
      * only when its private key is encrypted. A file that cannot be read, or one whose key is in a
      * format {@link #load(Path, String)} rejects, reports false and leaves the error to the load.

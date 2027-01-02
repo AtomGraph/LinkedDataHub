@@ -102,6 +102,7 @@ Client client = ClientFactory.builder().
     certificate(certFile, certPassword). // left out: an anonymous client, which presents no certificate
     proxy(proxy).
     verifyServer(true).                  // the JDK's trust store and the host name check
+    trustStore(caFile, null).            // or these authorities instead (implies verifyServer)
     followRedirects(true).               // for reads; a redirected write did not happen where it was sent
     connectTimeout(Duration.ofSeconds(10)).
     readTimeout(Duration.ofSeconds(60)).
@@ -112,6 +113,9 @@ LDHClient ldh = new LDHClient(client, new MediaTypes());
 With `verifyServer(true)` the server's certificate has to chain to an authority the JDK trusts (its default
 trust store, or the one named by `javax.net.ssl.trustStore`) and has to be issued for the host name of the
 request. A program that talks to anything but a development instance should set it.
+
+`trustStore(file, password)` trusts the authorities of a PEM file of certificates, or of a PKCS12 trust store
+(which needs its password), in place of the JDK's, and turns `verifyServer` on.
 
 `Credentials.load(certFile, password)` gives the keystore alone. A PKCS12 keystore is never opened with a
 `null` password: one protected with an empty password takes `""`.
@@ -147,9 +151,31 @@ authentication needs both), a PKCS#1 or SEC1 key (`BEGIN RSA PRIVATE KEY`, `BEGI
 which the JDK cannot read and which the error offers to convert with
 `openssl pkcs8 -topk8`, and a file that is neither format.
 
-Server certificates are not validated (equivalent of `curl -k`), matching the shell scripts'
-behavior against self-signed development instances. A program that uses the CLI [as a library](#as-a-library)
-can build a client that validates them.
+### Server verification
+
+By default server certificates are not validated (equivalent of `curl -k`), matching the shell scripts'
+behavior against self-signed development instances. Against anything else, have the client verify the
+server, as `curl` does without `-k`:
+
+- `--verify-server` checks that the server's certificate chains to an authority the JDK trusts (its
+  default trust store, or the one named by `javax.net.ssl.trustStore`) and that it is issued for the host
+  name of the request. `--no-verify-server` turns it off again, over `LDH_VERIFY_SERVER=true`.
+- `--cacert CA_FILE` trusts the certificates of `CA_FILE` instead of the JDK's, as `curl --cacert` does:
+  a PEM file of one or more certificates (the authority that issued the server's certificate, or a
+  self-signed server certificate itself), or a PKCS12 trust store, whose password goes to
+  `--cacert-password`. It always verifies the server, host name included, even with `--no-verify-server`.
+
+```bash
+ldh get --accept text/turtle \
+  -c ssl/owner/keystore.p12 -p "$OWNER_CERT_PWD" \
+  --cacert ssl/server/server.crt \
+  https://localhost:4443/
+```
+
+A server that fails verification is refused while the connection is set up, before any request is sent.
+The development instance's own certificate, `ssl/server/server.crt`, is issued for its host name, so it
+can be given to `--cacert` as it is. A program that uses the CLI [as a library](#as-a-library)
+sets the same with `verifyServer(true)` and `trustStore(file, password)`.
 
 ### Environment variable defaults
 
@@ -161,6 +187,9 @@ Repeated options can be set once via environment variables:
 | `LDH_CERT_PASSWORD` | `-p`, `--cert-password` |
 | `LDH_BASE` | `BASE_URI`, the positional of the dataspace-addressing commands |
 | `LDH_PROXY` | `--proxy` |
+| `LDH_VERIFY_SERVER` | `--verify-server` (`true` or `false`) |
+| `LDH_CACERT` | `--cacert` |
+| `LDH_CACERT_PASSWORD` | `--cacert-password` |
 
 The commands that address no document of their own take the dataspace's base URI as their positional
 argument instead, where every other command puts its target: the `packages` family,

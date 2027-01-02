@@ -225,7 +225,8 @@ profile attaches the sources and javadoc jars and signs them, which is what
 `<releaseProfiles>release</releaseProfiles>` gets the platform.
 
 `LDH_CERT_FILE`, `LDH_CERT_PASSWORD`, `LDH_BASE` and `LDH_PROXY` supply defaults for `-c`, `-p`,
-`-b` and `--proxy`. `-c/--cert` takes either format the agent's credential comes in — a PKCS12
+`-b` and `--proxy`. The server is not verified unless `--verify-server` or `--cacert` is given
+(`LDH_VERIFY_SERVER`, `LDH_CACERT`), as with `curl -k`. `-c/--cert` takes either format the agent's credential comes in — a PKCS12
 keystore or a PEM file with the certificate and its PKCS#8 private key — told apart by content, not
 by extension. Commands that create or append to a document print its URL as the only line on
 stdout (diagnostics go to stderr), so `item=$(ldh create item ...)` works; exit codes are `0`

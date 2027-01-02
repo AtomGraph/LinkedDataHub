@@ -30,6 +30,7 @@ import javax.net.ssl.KeyManager;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManager;
+import javax.net.ssl.TrustManagerFactory;
 import javax.net.ssl.X509TrustManager;
 import org.apache.http.conn.ssl.NoopHostnameVerifier;
 import org.glassfish.jersey.apache.connector.ApacheConnectorProvider;
@@ -94,6 +95,8 @@ public final class ClientFactory
         private String certPassword;
         private URI proxy;
         private boolean verifyServer;
+        private Path trustFile;
+        private String trustPassword;
         private boolean followRedirects;
         private Duration connectTimeout;
         private Duration readTimeout;
@@ -135,6 +138,8 @@ public final class ClientFactory
          * When it is not, which is the default, any certificate is accepted, as with <code>curl -k</code>:
          * right for a development instance with a self-signed certificate and for nothing else, because
          * the client certificate and every write go to whoever answers at the address.
+         * <p>
+         * {@link #trustStore(Path, String)} replaces the JDK's certificate authorities with others.
          *
          * @param verifyServer true to check the server's certificate and host name
          * @return this builder
@@ -142,6 +147,25 @@ public final class ClientFactory
         public Builder verifyServer(boolean verifyServer)
         {
             this.verifyServer = verifyServer;
+            return this;
+        }
+
+        /**
+         * Sets the certificate authorities the server's certificate has to chain to, in place of the JDK's,
+         * as <code>curl --cacert</code> does: a PEM file of certificates (a self-signed server certificate
+         * itself, or the authority that issued it) or a PKCS12 trust store. Giving one turns
+         * {@link #verifyServer(boolean)} on; the host name is checked as well.
+         *
+         * @param trustFile PEM file of certificates, or PKCS12 trust store; null for the JDK's
+         * @param trustPassword password of a PKCS12 trust store; null for a PEM file
+         * @return this builder
+         * @see Credentials#loadTrustStore(Path, String)
+         */
+        public Builder trustStore(Path trustFile, String trustPassword)
+        {
+            this.trustFile = trustFile;
+            this.trustPassword = trustPassword;
+            if (trustFile != null) this.verifyServer = true;
             return this;
         }
 
@@ -186,10 +210,30 @@ public final class ClientFactory
          * Builds the client instance.
          *
          * @return client instance
-         * @throws IllegalArgumentException if the certificate cannot be loaded
+         * @throws IllegalArgumentException if the certificate or the trust store cannot be loaded
+         * @throws IllegalStateException if a trust store is given and server verification was then turned off
          */
         public Client build()
         {
+            if (trustFile != null && !verifyServer)
+                throw new IllegalStateException("A trust store is given, but the server is not to be verified");
+
+            TrustManager[] trustManagers = null; // null trust managers are the JDK's default ones
+            if (!verifyServer) trustManagers = new TrustManager[] { TRUST_ALL };
+            else if (trustFile != null)
+            {
+                try
+                {
+                    TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+                    tmf.init(Credentials.loadTrustStore(trustFile, trustPassword));
+                    trustManagers = tmf.getTrustManagers();
+                }
+                catch (GeneralSecurityException ex)
+                {
+                    throw new IllegalArgumentException("Could not set up server verification with '" + trustFile + "': " + ex.getMessage(), ex);
+                }
+            }
+
             SSLContext ctx;
             try
             {
@@ -204,8 +248,7 @@ public final class ClientFactory
                 }
 
                 ctx = SSLContext.getInstance("TLS");
-                // null trust managers are the JDK's default ones
-                ctx.init(keyManagers, verifyServer ? null : new TrustManager[] { TRUST_ALL }, new SecureRandom());
+                ctx.init(keyManagers, trustManagers, new SecureRandom());
             }
             catch (GeneralSecurityException ex)
             {
