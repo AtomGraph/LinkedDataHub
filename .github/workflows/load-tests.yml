@@ -29,9 +29,12 @@ jobs:
         working-directory: cli
       - name: Add the ldh launcher to PATH
         run: echo "$GITHUB_WORKSPACE/cli/bin" >> "$GITHUB_PATH"
+      # the names beyond localhost and *.localhost are the admin origins of the suite's other dataspaces
+      # (admin.test.localhost, ...), which a wildcard of localhost does not cover: ldh verifies the server
+      # against this certificate, host name included
       - name: Generating server certificate
         run: |
-          server-cert-gen.sh .env nginx ssl
+          server-cert-gen.sh .env nginx ssl '*.test.localhost' '*.remote.localhost' '*.packages.localhost'
         working-directory: tests/http
       - name: Writing secrets to files
         run: |
@@ -64,6 +67,7 @@ jobs:
           ldh admin make-public \
             -c tests/http/ssl/owner/keystore.p12 \
             -p "$(cat secrets/owner_cert_password.txt)" \
+            --cacert tests/http/ssl/server/server.crt \
             https://localhost:4443/
       - name: Run load test scripts
         run: ./run.sh

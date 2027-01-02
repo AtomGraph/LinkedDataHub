@@ -43,7 +43,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Tests for {@link ClientFactory.Builder}: what each option changes on the wire, and that a client built
- * without any is the one {@link ClientFactory#createClient(Path, String, URI)} builds.
+ * without any is the one {@link ClientFactory#createClient(Path, String, URI)} builds, which verifies the server.
  * <code>test-keystore.p12</code> is a self-signed certificate without a subject alternative name;
  * <code>test-chain.pem</code> is a certificate issued for <code>127.0.0.1</code> and <code>localhost</code>
  * by a test certificate authority, whose certificate follows it in the file.
@@ -69,6 +69,15 @@ public class ClientFactoryBuilderTest
     private static TLSStubServer issuedServer() throws Exception
     {
         return new TLSStubServer(Credentials.load(chainPEMPath(), PASSWORD), PASSWORD);
+    }
+
+    /** The test certificate authority that issued the certificate of <code>test-chain.pem</code>. */
+    private static Certificate issuer() throws Exception
+    {
+        KeyStore identity = Credentials.load(chainPEMPath(), PASSWORD);
+        Certificate[] chain = identity.getCertificateChain(identity.aliases().nextElement());
+
+        return chain[chain.length - 1];
     }
 
     private static int status(Client client, URI uri)
@@ -126,24 +135,26 @@ public class ClientFactoryBuilderTest
     // server verification
 
     @Test
-    public void defaultClientAcceptsAServerItCannotVerify() throws Exception
+    public void clientThatDoesNotVerifyAcceptsAServerItCannotVerify() throws Exception
     {
         try (TLSStubServer server = selfSignedServer())
         {
-            assertEquals(200, status(ClientFactory.createClient(ClientFactoryTest.keyStorePath(), PASSWORD, null), server.baseURI()));
-            assertEquals(200, status(ClientFactory.builder().certificate(ClientFactoryTest.keyStorePath(), PASSWORD).build(), server.baseURI()));
+            assertEquals(200, status(ClientFactory.builder().certificate(ClientFactoryTest.keyStorePath(), PASSWORD).verifyServer(false).build(), server.baseURI()));
         }
     }
 
     @Test
-    public void verifyingClientRefusesASelfSignedServer() throws Exception
+    public void defaultClientRefusesASelfSignedServer() throws Exception
     {
         try (TLSStubServer server = selfSignedServer())
         {
-            Client client = ClientFactory.builder().certificate(ClientFactoryTest.keyStorePath(), PASSWORD).verifyServer(true).build();
-            ProcessingException ex = assertThrows(ProcessingException.class, () -> status(client, server.baseURI()));
-
-            assertTrue(causedBy(ex, SSLHandshakeException.class), String.valueOf(ex.getCause()));
+            for (Client client : List.of(ClientFactory.createClient(ClientFactoryTest.keyStorePath(), PASSWORD, null),
+                ClientFactory.builder().certificate(ClientFactoryTest.keyStorePath(), PASSWORD).build(),
+                ClientFactory.builder().certificate(ClientFactoryTest.keyStorePath(), PASSWORD).verifyServer(true).build()))
+            {
+                ProcessingException ex = assertThrows(ProcessingException.class, () -> status(client, server.baseURI()));
+                assertTrue(causedBy(ex, SSLHandshakeException.class), String.valueOf(ex.getCause()));
+            }
             assertTrue(server.clientChains().isEmpty(), "the request reached a server that was not verified");
         }
     }
@@ -157,7 +168,10 @@ public class ClientFactoryBuilderTest
         try (TLSStubServer server = issuedServer())
         {
             trusting(chain[chain.length - 1], () ->
-                assertEquals(200, status(ClientFactory.builder().verifyServer(true).build(), server.baseURI())));
+            {
+                assertEquals(200, status(ClientFactory.builder().build(), server.baseURI()));
+                assertEquals(200, status(ClientFactory.builder().verifyServer(true).build(), server.baseURI()));
+            });
         }
     }
 
@@ -171,7 +185,7 @@ public class ClientFactoryBuilderTest
         {
             trusting(selfSigned, () ->
             {
-                Client client = ClientFactory.builder().verifyServer(true).build();
+                Client client = ClientFactory.builder().build();
                 ProcessingException ex = assertThrows(ProcessingException.class, () -> status(client, server.baseURI()));
 
                 // trusted, so the handshake passes: what refuses it is the host name check
@@ -189,7 +203,7 @@ public class ClientFactoryBuilderTest
     {
         try (TLSStubServer server = selfSignedServer())
         {
-            assertEquals(200, status(ClientFactory.builder().build(), server.baseURI()));
+            assertEquals(200, status(ClientFactory.builder().verifyServer(false).build(), server.baseURI()));
             assertEquals(List.of(List.of()), server.clientChains());
         }
     }
@@ -200,10 +214,14 @@ public class ClientFactoryBuilderTest
         KeyStore identity = Credentials.load(ClientFactoryTest.keyStorePath(), PASSWORD);
         Certificate cert = identity.getCertificate(identity.aliases().nextElement());
 
-        try (TLSStubServer server = selfSignedServer())
+        try (TLSStubServer server = issuedServer())
         {
-            assertEquals(200, status(ClientFactory.createClient(ClientFactoryTest.keyStorePath(), PASSWORD, null), server.baseURI()));
-            assertEquals(200, status(ClientFactory.builder().certificate(ClientFactoryTest.keyStorePath(), PASSWORD).build(), server.baseURI()));
+            // the server is verified, as by default, against the authority that issued its certificate
+            trusting(issuer(), () ->
+            {
+                assertEquals(200, status(ClientFactory.createClient(ClientFactoryTest.keyStorePath(), PASSWORD, null), server.baseURI()));
+                assertEquals(200, status(ClientFactory.builder().certificate(ClientFactoryTest.keyStorePath(), PASSWORD).build(), server.baseURI()));
+            });
             assertEquals(List.of(List.of(cert), List.of(cert)), server.clientChains());
         }
     }
@@ -216,7 +234,7 @@ public class ClientFactoryBuilderTest
 
         try (TLSStubServer server = selfSignedServer())
         {
-            assertEquals(200, status(ClientFactory.builder().certificate(chainPEMPath(), PASSWORD).build(), server.baseURI()));
+            assertEquals(200, status(ClientFactory.builder().certificate(chainPEMPath(), PASSWORD).verifyServer(false).build(), server.baseURI()));
             assertEquals(2, chain.size());
             assertEquals(List.of(chain), server.clientChains());
         }
@@ -233,13 +251,16 @@ public class ClientFactoryBuilderTest
     @Test
     public void redirectsAreReturnedUnlessFollowed() throws Exception
     {
-        try (TLSStubServer server = selfSignedServer())
+        try (TLSStubServer server = issuedServer())
         {
             URI redirect = UriBuilder.fromUri(server.baseURI()).path(TLSStubServer.REDIRECT_PATH).build();
 
-            assertEquals(303, status(ClientFactory.createClient(ClientFactoryTest.keyStorePath(), PASSWORD, null), redirect));
-            assertEquals(303, status(ClientFactory.builder().build(), redirect));
-            assertEquals(200, status(ClientFactory.builder().followRedirects(true).build(), redirect));
+            trusting(issuer(), () ->
+            {
+                assertEquals(303, status(ClientFactory.createClient(ClientFactoryTest.keyStorePath(), PASSWORD, null), redirect));
+                assertEquals(303, status(ClientFactory.builder().build(), redirect));
+                assertEquals(200, status(ClientFactory.builder().followRedirects(true).build(), redirect));
+            });
         }
     }
 
@@ -251,7 +272,7 @@ public class ClientFactoryBuilderTest
         try (TLSStubServer server = selfSignedServer())
         {
             URI slow = UriBuilder.fromUri(server.baseURI()).path(TLSStubServer.SLOW_PATH).build();
-            Client client = ClientFactory.builder().readTimeout(Duration.ofMillis(300)).build();
+            Client client = ClientFactory.builder().verifyServer(false).readTimeout(Duration.ofMillis(300)).build();
             ProcessingException ex = assertThrows(ProcessingException.class, () -> status(client, slow));
 
             assertTrue(causedBy(ex, SocketTimeoutException.class), String.valueOf(ex.getCause()));

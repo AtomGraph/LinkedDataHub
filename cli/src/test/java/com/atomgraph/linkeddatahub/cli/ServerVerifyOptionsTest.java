@@ -30,9 +30,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Tests for the <code>--verify-server</code> and <code>--cacert</code> options: a command accepts any server by
- * default, as <code>curl -k</code> does, and with either option only one it can verify. The server's
- * certificate is a self-signed one made for the run.
+ * Tests for the <code>-k/--insecure</code> and <code>--cacert</code> options: a command verifies the server by
+ * default, as <code>curl</code> does, so it refuses one with a self-signed certificate the JDK does not trust;
+ * <code>--cacert</code> with that certificate verifies it, host name included, and <code>-k</code> accepts any
+ * server. The servers' certificates are self-signed ones made for the run.
  */
 public class ServerVerifyOptionsTest
 {
@@ -40,8 +41,13 @@ public class ServerVerifyOptionsTest
     @TempDir
     private static Path dir;
 
+    /** Server certificate for the address the stub server listens on. */
     private static Path serverKeyStore;
     private static Path serverCA;
+    /** Server certificate for another host name. */
+    private static Path otherNameKeyStore;
+    private static Path otherNameCA;
+    /** A certificate that vouches for neither. */
     private static Path strangerCA;
 
     @BeforeAll
@@ -49,6 +55,8 @@ public class ServerVerifyOptionsTest
     {
         serverKeyStore = ThrowawayCertificates.selfSigned(dir, "server", "ip:127.0.0.1,dns:localhost");
         serverCA = ThrowawayCertificates.pem(dir.resolve("server.pem"), List.of(ThrowawayCertificates.certificate(serverKeyStore)));
+        otherNameKeyStore = ThrowawayCertificates.selfSigned(dir, "other-name", "dns:other.invalid");
+        otherNameCA = ThrowawayCertificates.pem(dir.resolve("other-name.pem"), List.of(ThrowawayCertificates.certificate(otherNameKeyStore)));
         Path stranger = ThrowawayCertificates.selfSigned(dir, "stranger", "ip:127.0.0.1,dns:localhost");
         strangerCA = ThrowawayCertificates.pem(dir.resolve("stranger.pem"), List.of(ThrowawayCertificates.certificate(stranger)));
     }
@@ -65,22 +73,23 @@ public class ServerVerifyOptionsTest
     }
 
     @Test
-    public void acceptsAnyServerByDefault() throws Exception
+    public void refusesAServerTheJDKDoesNotTrustByDefault() throws Exception
     {
         try (TLSStubServer server = ThrowawayCertificates.server(serverKeyStore))
         {
-            assertEquals(CommandLine.ExitCode.OK, head(server));
-            assertEquals(CommandLine.ExitCode.OK, head(server, "--no-verify-server"));
+            assertEquals(CommandLine.ExitCode.SOFTWARE, head(server));
+            assertEquals(CommandLine.ExitCode.SOFTWARE, head(server, "--no-insecure"));
+            assertTrue(server.clientChains().isEmpty(), "the request reached a server that was not verified");
         }
     }
 
     @Test
-    public void verifyServerRefusesAServerTheJDKDoesNotTrust() throws Exception
+    public void insecureAcceptsAnyServer() throws Exception
     {
-        try (TLSStubServer server = ThrowawayCertificates.server(serverKeyStore))
+        try (TLSStubServer server = ThrowawayCertificates.server(otherNameKeyStore))
         {
-            assertEquals(CommandLine.ExitCode.SOFTWARE, head(server, "--verify-server"));
-            assertTrue(server.clientChains().isEmpty(), "the request reached a server that was not verified");
+            assertEquals(CommandLine.ExitCode.OK, head(server, "-k"));
+            assertEquals(CommandLine.ExitCode.OK, head(server, "--insecure"));
         }
     }
 
@@ -99,9 +108,28 @@ public class ServerVerifyOptionsTest
         try (TLSStubServer server = ThrowawayCertificates.server(serverKeyStore))
         {
             assertEquals(CommandLine.ExitCode.SOFTWARE, head(server, "--cacert", strangerCA.toString()));
-            // a given trust store is never ignored
-            assertEquals(CommandLine.ExitCode.SOFTWARE, head(server, "--no-verify-server", "--cacert", strangerCA.toString()));
             assertTrue(server.clientChains().isEmpty(), "the request reached a server that was not verified");
+        }
+    }
+
+    @Test
+    public void cacertRefusesATrustedServerIssuedForAnotherName() throws Exception
+    {
+        try (TLSStubServer server = ThrowawayCertificates.server(otherNameKeyStore))
+        {
+            assertEquals(CommandLine.ExitCode.SOFTWARE, head(server, "--cacert", otherNameCA.toString()));
+            assertTrue(server.clientChains().isEmpty(), "the request reached a server with another name");
+        }
+    }
+
+    @Test
+    public void cacertWithInsecureIsRefused() throws Exception
+    {
+        try (TLSStubServer server = ThrowawayCertificates.server(serverKeyStore))
+        {
+            assertEquals(CommandLine.ExitCode.USAGE, head(server, "-k", "--cacert", serverCA.toString()));
+            assertEquals(CommandLine.ExitCode.USAGE, head(server, "--cacert", strangerCA.toString(), "--insecure"));
+            assertTrue(server.clientChains().isEmpty(), "a refused command sent a request");
         }
     }
 

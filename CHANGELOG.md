@@ -1,3 +1,13 @@
+## [Unreleased]
+### Migration
+- **BREAKING**: `ldh` verifies the server by default, as `curl` does: its certificate has to chain to an authority the JDK trusts and be issued for the host name of the request. Against a development instance's self-signed certificate, give it with `--cacert ssl/server/server.crt` (or `LDH_CACERT`); `-k/--insecure` (or `LDH_INSECURE=true`) turns verification off, as the CLI did before (#691)
+- **BREAKING**: the CLI library's `ClientFactory.createClient` and `ClientFactory.builder()` verify the server unless built with `verifyServer(false)` (#691)
+- A dataspace at a subdomain has its admin origin one level further down (`admin.inventory.localhost`), which the `*.HOST` of the generated server certificate does not cover: generate it again with the dataspace's wildcard, `bin/server-cert-gen.sh .env nginx ssl '*.inventory.localhost'` (or `make cert CERT_NAMES=...`), for `ldh` to reach that admin origin (#691)
+
+### Added
+- `ldh --cacert` and `--cacert-password` verify the server against a PEM file of certificates or a PKCS12 trust store in place of the JDK's authorities, as `curl --cacert` does; `--cacert` with `-k` is refused (#691)
+- `bin/server-cert-gen.sh` takes more names for the certificate after its three arguments, and `make cert` takes them as `CERT_NAMES` (#691)
+
 ## [6.9.0] - 2026-12-30
 ### Migration
 - The assistant needs Web-Algebra 3.0.0: a deployment that pins `WEBALGEBRA_VERSION` to an earlier version moves it to `3.0.0` or `latest` (#689)

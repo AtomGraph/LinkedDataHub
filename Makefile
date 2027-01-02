@@ -23,6 +23,8 @@ SHELL := /bin/bash
 
 COMPOSE             ?= docker compose
 CERT_GEN            ?= ./bin/server-cert-gen.sh
+CERT_NAMES          ?=
+SERVER_CERT         ?= ssl/server/server.crt
 LDH_HOME            ?= ../LinkedDataHub
 LDH                 ?= $(LDH_HOME)/cli/bin/ldh
 OWNER_CERT          ?= ssl/owner/keystore.p12
@@ -111,11 +113,12 @@ $(MODEL_KEY_FILES):
 	: > $@
 
 # Generate the server SSL certificate from .env. A file target, so `make up` does not regenerate
-# it on every start.
+# it on every start. CERT_NAMES adds names beyond HOST and *.HOST, such as '*.inventory.HOST' for the
+# admin origin of a dataspace at inventory.HOST, which ldh checks the certificate against.
 cert: ssl/server/server.crt
 
 ssl/server/server.crt:
-	$(CERT_GEN) .env nginx ssl
+	$(CERT_GEN) .env nginx ssl $(foreach name,$(CERT_NAMES),'$(name)')
 
 # --- client stylesheet --------------------------------------------------------
 
@@ -178,6 +181,7 @@ public:
 	LDH_CERT_FILE="$(OWNER_CERT)" \
 	LDH_CERT_PASSWORD="$$(cat $(OWNER_PASSWORD_FILE))" \
 	LDH_PROXY="$(PROXY_URI)" \
+	$(if $(filter true,$(LDH_INSECURE)),,LDH_CACERT="$(SERVER_CERT)") \
 	$(LDH) admin make-public
 
 endif

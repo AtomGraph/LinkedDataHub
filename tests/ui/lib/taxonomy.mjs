@@ -13,7 +13,7 @@
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { get } from './http.mjs';
-import { ldh } from './fixtures.mjs';
+import { ldh, ldhEnv } from './fixtures.mjs';
 import { READ_MODE, inMode } from './mode.mjs';
 import { adminBase, endUserBase, ownerKeystore, ownerPassword, repoRoot } from './stack.mjs';
 
@@ -133,7 +133,7 @@ let addedPackage = false;
 export async function seedTaxonomy() {
     if (fixturePackage) {
         execFileSync(join(repoRoot, 'tests/packages/publish.sh'), [packagesBase, ownerKeystore, ownerPassword()],
-            { stdio: ['ignore', 'ignore', 'inherit'] });
+            { stdio: ['ignore', 'ignore', 'inherit'], env: ldhEnv() });
     }
 
     if (!await packageInstalled()) {

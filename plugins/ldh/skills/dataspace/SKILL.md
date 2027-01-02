@@ -25,11 +25,14 @@ https://docs.linkeddatahub.com/reference/configuration/
 - A document is not the thing it describes: the described resource is `<doc#this>`, linked with
   `foaf:primaryTopic`.
 - Setup: start every Bash command that runs `ldh` with
-  `export LDH_BASE='${user_config.ldh_base}' LDH_CERT_FILE='${user_config.cert_file}';`, the plugin's
+  `export LDH_BASE='${user_config.ldh_base}' LDH_CERT_FILE='${user_config.cert_file}' LDH_CACERT='${user_config.server_cert}';`, the plugin's
   settings (`/plugin` → ldh → configure); a variable set in one Bash command is gone by the next. The
   certificate's password is the plugin's password setting, which `ldh` already has. If a setting is missing
   or `ldh` reports a missing password, ask the user to set it in the plugin's settings: never read `secrets/`,
-  search the disk for a certificate or a password, or guess one.
+  search the disk for a certificate or a password, or guess one. `ldh` verifies the server: if it reports a
+  certificate error ('PKIX path', 'doesn't match any of the subject alternative names'), ask the user to set
+  the server certificate setting, or to add the dataspace's name to it (ldh:dataspace, step 4); never
+  add `-k` unless the user asks for it.
   `LDH_PROXY` comes from the environment.
   Commands that create a document print its URL as the only stdout line.
 - **Use an `ldh` that matches the instance.** Build it from the same LinkedDataHub checkout or release
@@ -150,7 +153,28 @@ loads graph by graph into `a:graphStore`.
 Several dataspaces may share one service, but then they share one dataset and see each other's
 documents. Give each dataspace its own pair unless that is the point.
 
-### 4. Validate, then restart
+### 4. The server certificate
+
+`ldh` verifies the server against the instance's certificate, `ssl/server/server.crt` (the plugin's server
+certificate setting), host name included. `bin/server-cert-gen.sh` names the host and `*.localhost`, which
+covers `inventory.localhost` but not its admin origin, `admin.inventory.localhost`: a wildcard stands for
+one label. Check the names the certificate has:
+
+```bash
+openssl x509 -in ssl/server/server.crt -noout -text | grep -A1 "Subject Alternative Name"
+```
+
+If `*.inventory.localhost` is not among them, generate the certificate again with it, and with the wildcard
+of every other dataspace at a subdomain, since the new certificate replaces the old one:
+
+```bash
+./bin/server-cert-gen.sh .env nginx ssl '*.inventory.localhost'
+```
+
+nginx and the platform read the certificate when they start, so it takes effect with the restart below,
+which then includes `nginx`.
+
+### 5. Validate, then restart
 
 ```bash
 riot --validate config/dataspaces.trig config/system.trig config/fuseki/config.ttl
@@ -159,7 +183,8 @@ riot --validate config/dataspaces.trig config/system.trig config/fuseki/config.t
 A syntax error, or a dataspace with no matching service, stops the platform at startup.
 
 The new datasets and apps only take effect after `fuseki` and `linkeddatahub` restart
-(`docker compose restart fuseki linkeddatahub` from the checkout). **Restarting is the
+(`docker compose restart fuseki linkeddatahub` from the checkout, with `nginx` when the certificate was
+generated again). **Restarting is the
 operator's decision — ask before doing it**: it interrupts every dataspace on the instance, and it
 drops package imports that were added live with `ldh packages add` rather than declared in
 `dataspaces.trig`.
@@ -170,7 +195,7 @@ the marker `/var/linkeddatahub/based-datasets/<origin-folder>/.seeded`, which it
 upload has succeeded: an existing dataspace is never reseeded, and one whose seed failed partway is
 seeded again on the next start.
 
-### 5. Verify
+### 6. Verify
 
 Wait for Tomcat's startup to finish (the root URL can answer from cache before it does), then:
 
@@ -194,8 +219,10 @@ host, so it needs no change.
 - The configured origins must match `PROTOCOL`, `HOST` and `HTTPS_PORT` in `.env`. Changing the port
   in `.env` alone makes the platform exit with "Root end-user app with origin … not found".
 - Use `urn:` URIs for apps and services. A blank node breaks the lookup.
-- The server certificate from `bin/server-cert-gen.sh` names the base host only, so browsers warn on
-  the new subdomains. `ldh` does not validate server certificates, so the CLI is unaffected.
+- The server certificate from `bin/server-cert-gen.sh` is self-signed, so browsers warn on every origin
+  until it is trusted. `ldh` verifies it, host name included: a dataspace whose admin origin the certificate
+  does not name (step 4) fails every `ldh admin` command with a certificate error. `-k` skips the check, and
+  is for nothing but a throwaway instance.
 
 ## Next
 

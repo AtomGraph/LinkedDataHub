@@ -18,13 +18,14 @@ CLI (`make cli` in this repository).
 
 ## Configure
 
-`/plugin` → ldh → configure asks for three settings, which the plugin passes to `ldh`:
+`/plugin` → ldh → configure asks for four settings, which the plugin passes to `ldh`:
 
 | Setting | `ldh` reads it as |
 |---|---|
 | LinkedDataHub base URL: the end-user base of the dataspace, e.g. `https://inventory.localhost:4443/` | `LDH_BASE` |
 | WebID certificate: the path to the owner's keystore, which the `linkeddatahub` container generates at `ssl/owner/keystore.p12` in the checkout (`ssl/owner/cert.pem` works too) | `LDH_CERT_FILE` |
 | Certificate password: the one in `secrets/owner_cert_password.txt`. Kept in the system keychain and set for the session by the plugin's `SessionStart` hook | `LDH_CERT_PASSWORD` |
+| Server certificate: the path to the instance's server certificate, `ssl/server/server.crt` in the checkout, which `ldh` verifies the server against. Left empty, the server has to have a certificate a public authority issued | `LDH_CACERT` |
 
 Provisioning a dataspace needs none of them.
 

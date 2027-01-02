@@ -143,12 +143,26 @@ public class ClientFactoryTrustStoreTest
     }
 
     @Test
-    public void theDefaultClientStillAcceptsAnyServer() throws Exception
+    public void theDefaultClientRefusesAServerTheJDKDoesNotTrust() throws Exception
+    {
+        try (TLSStubServer stub = ThrowawayCertificates.server(server))
+        {
+            for (Client client : List.of(ClientFactory.createClient(ClientFactoryTest.keyStorePath(), PASSWORD, null), ClientFactory.builder().build()))
+            {
+                ProcessingException ex = assertThrows(ProcessingException.class, () -> status(client, stub.baseURI()));
+                assertTrue(causedBy(ex, SSLHandshakeException.class), String.valueOf(ex.getCause()));
+            }
+            assertTrue(stub.clientChains().isEmpty(), "the request reached a server that was not verified");
+        }
+    }
+
+    @Test
+    public void aClientThatDoesNotVerifyAcceptsAnyServer() throws Exception
     {
         try (TLSStubServer stub = ThrowawayCertificates.server(otherName))
         {
-            assertEquals(200, status(ClientFactory.createClient(ClientFactoryTest.keyStorePath(), PASSWORD, null), stub.baseURI()));
-            assertEquals(200, status(ClientFactory.builder().build(), stub.baseURI()));
+            assertEquals(200, status(ClientFactory.builder().certificate(ClientFactoryTest.keyStorePath(), PASSWORD).verifyServer(false).build(), stub.baseURI()));
+            assertEquals(200, status(ClientFactory.builder().verifyServer(false).build(), stub.baseURI()));
         }
     }
 
@@ -158,6 +172,7 @@ public class ClientFactoryTrustStoreTest
         Path ca = pem(server);
 
         assertThrows(IllegalStateException.class, () -> ClientFactory.builder().trustStore(ca, null).verifyServer(false).build());
+        assertThrows(IllegalStateException.class, () -> ClientFactory.builder().verifyServer(false).trustStore(ca, null).build());
     }
 
     @Test

@@ -98,7 +98,7 @@ The [`ldh` command line interface](#command-line-interface) is attached to every
      curl -k -E ./ssl/owner/cert.pem:<your cert password> -H "Accept: text/turtle" 'https://localhost:4443/'
      ```
      ```shell
-     ldh get -c ./ssl/owner/keystore.p12 -p <your cert password> --accept text/turtle 'https://localhost:4443/'
+     ldh get -c ./ssl/owner/keystore.p12 -p <your cert password> --cacert ./ssl/server/server.crt --accept text/turtle 'https://localhost:4443/'
      ```
 
   ### Notes
@@ -323,12 +323,13 @@ make cli
 
 which prints the `export PATH=...` line to run afterwards. If you will be using LinkedDataHub's CLI regularly, add that `export` to your shell profile.
 
-Commands authenticate with a WebID client certificate, read from a **PKCS12 keystore** or a **PEM file** holding the certificate and its private key — `ssl/owner/keystore.p12` and `ssl/owner/cert.pem` are the owner's, either works. Options that repeat across commands can be set once as environment variables:
+Commands authenticate with a WebID client certificate, read from a **PKCS12 keystore** or a **PEM file** holding the certificate and its private key — `ssl/owner/keystore.p12` and `ssl/owner/cert.pem` are the owner's, either works. `ldh` verifies the server, as `curl` does without `-k`: `--cacert` (or `LDH_CACERT`) gives it the instance's self-signed certificate, `ssl/server/server.crt`, and `-k` turns verification off. Options that repeat across commands can be set once as environment variables:
 
 ```shell
 export LDH_CERT_FILE=./ssl/owner/keystore.p12
 export LDH_CERT_PASSWORD=$(cat secrets/owner_cert_password.txt)
 export LDH_BASE=https://localhost:4443/
+export LDH_CACERT=./ssl/server/server.crt
 
 ldh create container --parent "$LDH_BASE" --title "Concepts" --slug concepts
 ldh create item --container "${LDH_BASE}concepts/" --title "Example" --slug example

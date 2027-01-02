@@ -87,9 +87,12 @@ jobs:
       - name: Build ldh-uploads
         run: lake build ldh-uploads
         working-directory: formal/uploads
+      # the names beyond localhost and *.localhost are the admin origins of the suite's other dataspaces
+      # (admin.test.localhost, ...), which a wildcard of localhost does not cover: ldh verifies the server
+      # against this certificate, host name included
       - name: Generating server certificate
         run: |
-          server-cert-gen.sh .env nginx ssl
+          server-cert-gen.sh .env nginx ssl '*.test.localhost' '*.remote.localhost' '*.packages.localhost'
         working-directory: tests/http
       - name: Writing secrets to files
         run: |

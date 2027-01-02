@@ -37,6 +37,11 @@
       "title": "Certificate password",
       "description": "The WebID certificate's password, the one in secrets/owner_cert_password.txt in the LinkedDataHub checkout",
       "sensitive": true
+    },
+    "server_cert": {
+      "type": "string",
+      "title": "Server certificate",
+      "description": "Path to the instance's server certificate, which ldh verifies the server against: ssl/server/server.crt in the LinkedDataHub checkout. Leave it empty for an instance whose certificate a public authority issued"
     }
   }
 }

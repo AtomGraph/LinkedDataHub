@@ -92,6 +92,7 @@ public abstract class BaseCommand implements Callable<Integer>
         if (client == null)
         {
             getCertAuth().validate(getSpec());
+            getServerVerify().validate(getSpec());
             client = new LDHClient(ClientFactory.builder().
                 certificate(getCertAuth().getCertFile(), getCertAuth().getCertPassword()).
                 proxy(getProxyMixin().getProxy()).
